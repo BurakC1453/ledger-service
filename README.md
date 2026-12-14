@@ -27,7 +27,10 @@ ledger-service/
 │   ├── password.mjs     ← makes and checks password fingerprints
 │   ├── login.mjs        ← Case #5
 │   ├── open-account.mjs ← Case #6
-│   └── guard.mjs        ← Case #7: who is asking, and is it their account?
+│   ├── guard.mjs        ← Case #7: who is asking, and is it their account?
+│   ├── server.mjs       ← Case #7: receives the messages and calls the functions above
+│   └── bank-error.mjs   ← errors the customer may see
+├── package.json         ← what the project uses (Express) and how to start it
 ├── javascript/          ← JavaScript practice (not part of the bank)
 │   ├── practice.mjs     ← playground
 │   ├── exercises/       ← 13 exercises, same numbers as the guide's sections
@@ -42,6 +45,20 @@ ledger-service/
 **Rule:** never edit `bank.db` by hand to change tables. Change `schema.sql`, then run `reset-db.bat`.
 `schema.sql` is the source of truth; `bank.db` can always be thrown away and rebuilt.
 Later, the Node.js code will connect to `db/bank.db`.
+
+---
+
+## Starting the server
+
+```powershell
+npm install
+```
+
+```powershell
+npm start
+```
+
+`npm install` is only needed once on a new computer. Ctrl+C stops the server.
 
 ---
 
@@ -64,8 +81,8 @@ Later, the Node.js code will connect to `db/bank.db`.
 | 2 | Connect from Node | `node:sqlite`, running SQL from JS, prepared statements | ✅ |
 | 3 | Deposit & withdraw | Transactions (`BEGIN` / `COMMIT` / `ROLLBACK`) | ✅ |
 | 4 | Transfers | Atomic operations, before-check and after-check, balance log | ✅ |
-| 5 | HTTP API | Express, routes, JSON, status codes, input validation | ☐ |
-| 6 | Auth | Password hashing (`scrypt`, built into Node), login tokens | ☐ |
+| 5 | HTTP API | Express, routes, JSON, status codes, input validation | ✅ |
+| 6 | Auth | Password hashing (`scrypt`, built into Node), login tokens | ✅ |
 | 7 | Concurrency test | Many requests at once, SQLite locking (`BEGIN IMMEDIATE`) | ☐ |
 | 8 | Statements & audit log | Queries, indexes, pagination (the new `dekont.txt`) | ☐ |
 | 9 | Tests | Automated tests with `node:test` | ☐ |

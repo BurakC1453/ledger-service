@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
+import { BankError } from './bank-error.mjs';
 import { db } from './db.mjs';
 
 function fingerprint(token) {
@@ -17,7 +18,7 @@ export function startSession(userId) {
 
 // With every message: who is this? Every use starts the 5 minutes again
 export function checkSession(token) {
-  if (typeof token !== 'string') throw new Error('please log in again');
+  if (typeof token !== 'string') throw new BankError('please log in again', 401);
 
   const hash = fingerprint(token);
   const session = db.prepare(`
@@ -25,7 +26,7 @@ export function checkSession(token) {
     JOIN users ON users.id = sessions.user_id
     WHERE token_hash = ? AND expires_at > datetime('now') AND users.status = 'active'
   `).get(hash);
-  if (session === undefined) throw new Error('please log in again');
+  if (session === undefined) throw new BankError('please log in again', 401);
 
   db.prepare("UPDATE sessions SET expires_at = datetime('now', '+5 minutes') WHERE token_hash = ?").run(hash);
   return session.user_id;
@@ -33,8 +34,10 @@ export function checkSession(token) {
 
 // Is this account really theirs?
 export function checkOwner(userId, accountId) {
+  if (!Number.isSafeInteger(accountId)) throw new BankError('account not found');
+
   const account = db.prepare('SELECT id FROM accounts WHERE id = ? AND user_id = ?').get(accountId, userId);
-  if (account === undefined) throw new Error('account not found');
+  if (account === undefined) throw new BankError('account not found');
 }
 
 export function endSession(token) {

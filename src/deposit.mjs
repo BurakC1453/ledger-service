@@ -1,15 +1,16 @@
+import { BankError } from './bank-error.mjs';
 import { db } from './db.mjs';
 
 export function deposit(accountId, amount) {
   if (!Number.isSafeInteger(amount) || amount <= 0) {
-    throw new Error('amount must be a whole number above 0');
+    throw new BankError('amount must be a whole number above 0');
   }
 
   db.exec('BEGIN IMMEDIATE');
   try {
     const account = db.prepare('SELECT balance, status FROM accounts WHERE id = ?').get(accountId);
-    if (account === undefined) throw new Error('account not found');
-    if (account.status !== 'active') throw new Error('account is closed');
+    if (account === undefined) throw new BankError('account not found');
+    if (account.status !== 'active') throw new BankError('account is closed');
 
     const newBalance = account.balance + amount;
     db.prepare('UPDATE accounts SET balance = ? WHERE id = ?').run(newBalance, accountId);

@@ -1,10 +1,12 @@
+import { BankError } from './bank-error.mjs';
 import { db } from './db.mjs';
 
 export function transfer(senderId, receiverId, amount, shownBalance) {
   if (!Number.isSafeInteger(amount) || amount <= 0) {
-    throw new Error('amount must be a whole number above 0');
+    throw new BankError('amount must be a whole number above 0');
   }
-  if (senderId === receiverId) throw new Error('sender and receiver must be different');
+  if (!Number.isSafeInteger(senderId) || !Number.isSafeInteger(receiverId)) throw new BankError('account not found');
+  if (senderId === receiverId) throw new BankError('sender and receiver must be different');
 
   db.exec('BEGIN IMMEDIATE');
   try {
@@ -12,12 +14,12 @@ export function transfer(senderId, receiverId, amount, shownBalance) {
     const find = db.prepare('SELECT balance, status, currency FROM accounts WHERE id = ?');
     const sender = find.get(senderId);
     const receiver = find.get(receiverId);
-    if (sender === undefined || receiver === undefined) throw new Error('account not found');
-    if (sender.status !== 'active' || receiver.status !== 'active') throw new Error('account is closed');
-    if (sender.currency !== receiver.currency) throw new Error('accounts have different currencies');
+    if (sender === undefined || receiver === undefined) throw new BankError('account not found');
+    if (sender.status !== 'active' || receiver.status !== 'active') throw new BankError('account is closed');
+    if (sender.currency !== receiver.currency) throw new BankError('accounts have different currencies');
     // Before-check: the sender's screen must show the real balance (stops double taps)
-    if (sender.balance !== shownBalance) throw new Error('your balance has changed, please check it and try again');
-    if (sender.balance < amount) throw new Error('not enough balance');
+    if (sender.balance !== shownBalance) throw new BankError('your balance has changed, please check it and try again');
+    if (sender.balance < amount) throw new BankError('not enough balance');
 
     // Phase 1 and phase 2
     const senderAfter = sender.balance - amount;

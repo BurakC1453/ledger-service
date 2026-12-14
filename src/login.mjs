@@ -1,3 +1,4 @@
+import { BankError } from './bank-error.mjs';
 import { db } from './db.mjs';
 import { checkPassword, hashPassword } from './password.mjs';
 
@@ -8,7 +9,7 @@ const REFUSED = 'wrong username or password. After 3 wrong tries you have to wai
 const nobody = hashPassword('nobody');
 
 export function login(username, password) {
-  if (typeof username !== 'string' || typeof password !== 'string') throw new Error(REFUSED);
+  if (typeof username !== 'string' || typeof password !== 'string') throw new BankError(REFUSED, 401);
 
   const user = db.prepare(`
     SELECT id, password_hash, status, failed_logins, locked_until > datetime('now') AS is_locked
@@ -17,7 +18,7 @@ export function login(username, password) {
   const correct = checkPassword(password, user === undefined ? nobody : user.password_hash);
 
   // Still waiting: refuse, even if the password is right
-  if (user === undefined || user.is_locked) throw new Error(REFUSED);
+  if (user === undefined || user.is_locked) throw new BankError(REFUSED, 401);
 
   if (!correct) {
     const tries = user.failed_logins + 1;
@@ -27,10 +28,10 @@ export function login(username, password) {
       db.prepare("UPDATE users SET failed_logins = 0, locked_until = datetime('now', '+15 minutes') WHERE id = ?")
         .run(user.id);
     }
-    throw new Error(REFUSED);
+    throw new BankError(REFUSED, 401);
   }
 
-  if (user.status !== 'active') throw new Error('this user is closed');
+  if (user.status !== 'active') throw new BankError('this user is closed');
 
   db.prepare('UPDATE users SET failed_logins = 0, locked_until = NULL WHERE id = ?').run(user.id);
   return user.id;
