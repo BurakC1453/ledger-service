@@ -16,7 +16,8 @@ PRAGMA foreign_keys = ON;
 --   accounts    belongs to one user, currency, balance, status, created date
 --   transfers   sender account, receiver account, amount,
 --               both accounts' balance before/after, date
---   entries     deposits / withdrawals: account, type, amount,
+--   atms        the machines: place, fingerprint of the secret key, status
+--   entries     deposits / withdrawals: account, ATM, type, amount,
 --               balance before/after, date
 --
 -- Rules to remember:
@@ -79,11 +80,22 @@ CREATE TABLE transfers
     CHECK (receiver_balance_after = receiver_balance_before + amount)
 );
 
+-- atms
+CREATE TABLE atms
+(
+    id INTEGER PRIMARY KEY,
+    place TEXT NOT NULL,
+    key_hash TEXT NOT NULL UNIQUE,
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'closed')),
+    created_date TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
 -- entries
 CREATE TABLE entries
 (
     id INTEGER PRIMARY KEY,
     account_id INTEGER NOT NULL REFERENCES accounts(id),
+    atm_id INTEGER NOT NULL REFERENCES atms(id),
     type TEXT NOT NULL CHECK (type IN ('deposit', 'withdrawal')),
     amount BIGINT NOT NULL CHECK (typeof(amount) = 'integer' AND amount > 0),
     balance_before BIGINT NOT NULL CHECK (typeof(balance_before) = 'integer' AND balance_before >= 0),

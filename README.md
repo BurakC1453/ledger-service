@@ -29,7 +29,10 @@ ledger-service/
 │   ├── open-account.mjs ← Case #6
 │   ├── guard.mjs        ← Case #7: who is asking, and is it their account?
 │   ├── server.mjs       ← Case #7: receives the messages and calls the functions above
+│   ├── atm.mjs          ← Case #8: the machines and their secret keys
 │   └── bank-error.mjs   ← errors the customer may see
+├── tools/
+│   └── atm.mjs          ← for the bank's staff: npm run atm add <place>, npm run atm close <id>
 ├── package.json         ← what the project uses (Express) and how to start it
 ├── javascript/          ← JavaScript practice (not part of the bank)
 │   ├── practice.mjs     ← playground
@@ -127,7 +130,8 @@ every change keep the balance and the log correct.
 | `sessions` | who is logged in: fingerprint of the token, user, expires at (5 minutes after the last use) |
 | `accounts` | owner (user), currency, balance, status. One user can have several accounts |
 | `transfers` | sender account, receiver account, amount, sender's balance before/after, receiver's balance before/after, date |
-| deposits / withdrawals | account, amount, type (deposit or withdrawal), balance before/after, date. One table with a type column, or two tables: my choice |
+| `atms` | place, fingerprint of the machine's secret key, status |
+| `entries` | deposits and withdrawals: account, ATM, type, amount, balance before/after, date |
 
 ### Rules the database enforces (constraints in `schema.sql`)
 

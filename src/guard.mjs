@@ -2,8 +2,9 @@ import { createHash, randomBytes } from 'node:crypto';
 import { BankError } from './bank-error.mjs';
 import { db } from './db.mjs';
 
-function fingerprint(token) {
-  return createHash('sha256').update(token).digest('hex');
+// For long random secrets only. Passwords need the slow fingerprint in password.mjs
+export function fingerprint(secret) {
+  return createHash('sha256').update(secret).digest('hex');
 }
 
 // After a correct login: make a token and save only its fingerprint

@@ -4,7 +4,8 @@
   "private": true,
   "description": "A banking backend built from scratch",
   "scripts": {
-    "start": "node src/server.mjs"
+    "start": "node src/server.mjs",
+    "atm": "node tools/atm.mjs"
   },
   "dependencies": {
     "express": "^5.3.0"

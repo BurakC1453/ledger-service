@@ -1,11 +1,14 @@
 import express from 'express';
+import { checkAtm } from './atm.mjs';
 import { BankError } from './bank-error.mjs';
 import { createUser } from './create-user.mjs';
 import { db } from './db.mjs';
+import { deposit } from './deposit.mjs';
 import { checkOwner, checkSession, endSession, startSession } from './guard.mjs';
 import { login } from './login.mjs';
 import { openAccount } from './open-account.mjs';
 import { transfer } from './transfer.mjs';
+import { withdraw } from './withdraw.mjs';
 
 const PORT = Number(process.env.PORT ?? 3000);
 const app = express();
@@ -65,7 +68,22 @@ app.post('/transfers', (req, res) => {
   res.status(201).json({ balance });
 });
 
-// Deposits and withdrawals are not here on purpose: they need real cash, so only an ATM may ask for them
+// Cash only moves through an ATM, so the machine and the customer must both prove who they are
+app.post('/deposits', (req, res) => {
+  const atmId = checkAtm(req.get('Atm-Key'));
+  const userId = checkSession(tokenFrom(req));
+  checkOwner(userId, req.body.accountId);
+  const balance = deposit(req.body.accountId, req.body.amount, atmId);
+  res.status(201).json({ balance });
+});
+
+app.post('/withdrawals', (req, res) => {
+  const atmId = checkAtm(req.get('Atm-Key'));
+  const userId = checkSession(tokenFrom(req));
+  checkOwner(userId, req.body.accountId);
+  const balance = withdraw(req.body.accountId, req.body.amount, atmId);
+  res.status(201).json({ balance });
+});
 
 app.use((req, res) => {
   res.status(404).json({ error: 'this address does not exist' });
