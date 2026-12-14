@@ -19,7 +19,10 @@ ledger-service/
 │   ├── reset-db.bat     ← double-click: rebuilds bank.db from schema.sql
 │   └── reset-db.ps1     ← the script reset-db.bat runs
 ├── src/
-│   └── db.mjs           ← Step 2: the code that connects to bank.db goes here
+│   ├── db.mjs           ← opens bank.db
+│   ├── deposit.mjs      ← Case #1
+│   ├── withdraw.mjs     ← Case #2
+│   └── transfer.mjs     ← Case #3
 ├── javascript/          ← JavaScript practice (not part of the bank)
 │   ├── practice.mjs     ← playground
 │   ├── exercises/       ← 13 exercises, same numbers as the guide's sections
@@ -52,10 +55,10 @@ Later, the Node.js code will connect to `db/bank.db`.
 
 | Step | Topic | What I learn | Done |
 |------|-------|--------------|------|
-| 1 | Database design | Tables, primary/foreign keys, constraints | ☐ |
-| 2 | Connect from Node | `node:sqlite`, running SQL from JS, prepared statements | ☐ |
-| 3 | Deposit & withdraw | Transactions (`BEGIN` / `COMMIT` / `ROLLBACK`) | ☐ |
-| 4 | Transfers | Atomic operations, before-check and after-check, balance log | ☐ |
+| 1 | Database design | Tables, primary/foreign keys, constraints | ✅ |
+| 2 | Connect from Node | `node:sqlite`, running SQL from JS, prepared statements | ✅ |
+| 3 | Deposit & withdraw | Transactions (`BEGIN` / `COMMIT` / `ROLLBACK`) | ✅ |
+| 4 | Transfers | Atomic operations, before-check and after-check, balance log | ✅ |
 | 5 | HTTP API | Express, routes, JSON, status codes, input validation | ☐ |
 | 6 | Auth | Password hashing (bcrypt), login tokens | ☐ |
 | 7 | Concurrency test | Many requests at once, SQLite locking (`BEGIN IMMEDIATE`) | ☐ |
@@ -127,7 +130,8 @@ every change keep the balance and the log correct.
   Transfers start with `BEGIN IMMEDIATE`, so they are processed strictly one at a time.
 - **Before-check (stops duplicates and double-clicks):** the request carries the balance
   the app showed. If the current balance is different, the transfer is rejected.
-- **After-check (stops bugs):** sender + receiver total must be the same before and after.
+- **After-check (stops bugs):** both balances are read again before `COMMIT`, and each one must be
+  exactly what it should be. That also keeps the sender + receiver total the same.
   If not → `ROLLBACK`. The database already checks that the transfer row adds up; the code must
   also check that the "before" values match the real `accounts.balance`, and that the new
   balances in `accounts` match the "after" values. The database can't see that link by itself.
