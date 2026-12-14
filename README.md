@@ -26,7 +26,8 @@ ledger-service/
 │   ├── create-user.mjs  ← Case #4
 │   ├── password.mjs     ← makes and checks password fingerprints
 │   ├── login.mjs        ← Case #5
-│   └── open-account.mjs ← Case #6
+│   ├── open-account.mjs ← Case #6
+│   └── guard.mjs        ← Case #7: who is asking, and is it their account?
 ├── javascript/          ← JavaScript practice (not part of the bank)
 │   ├── practice.mjs     ← playground
 │   ├── exercises/       ← 13 exercises, same numbers as the guide's sections
@@ -106,6 +107,7 @@ every change keep the balance and the log correct.
 | Table | Holds |
 |-------|-------|
 | `users` | username, password hash, created date, status, failed logins, locked until |
+| `sessions` | who is logged in: fingerprint of the token, user, expires at (5 minutes after the last use) |
 | `accounts` | owner (user), currency, balance, status. One user can have several accounts |
 | `transfers` | sender account, receiver account, amount, sender's balance before/after, receiver's balance before/after, date |
 | deposits / withdrawals | account, amount, type (deposit or withdrawal), balance before/after, date. One table with a type column, or two tables: my choice |

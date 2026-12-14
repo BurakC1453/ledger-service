@@ -12,6 +12,7 @@ PRAGMA foreign_keys = ON;
 -- Tables needed (full list of rules: README, Step 1):
 --   users       username (unique, ignoring case), password hash, created date, status,
 --               failed logins, locked until (empty = not locked)
+--   sessions    who is logged in: fingerprint of the token, user, expires at
 --   accounts    belongs to one user, currency, balance, status, created date
 --   transfers   sender account, receiver account, amount,
 --               both accounts' balance before/after, date
@@ -41,6 +42,14 @@ CREATE TABLE users
     status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'closed')),
     failed_logins INTEGER NOT NULL DEFAULT 0 CHECK (typeof(failed_logins) = 'integer' AND failed_logins >= 0),
     locked_until TEXT
+);
+
+-- sessions
+CREATE TABLE sessions
+(
+    token_hash TEXT NOT NULL PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    expires_at TEXT NOT NULL
 );
 
 -- accounts
