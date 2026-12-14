@@ -1,6 +1,6 @@
 // Starts a temporary bank for the tests. Your real bank.db is never touched.
 
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -9,6 +9,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { promisify } from 'node:util';
 
 const root = process.env.BANK_ROOT ?? join(import.meta.dirname, '..');
 export const PASSWORD = 'mavi-kedi-dans';
@@ -51,6 +52,12 @@ export async function startBank({ servers = 1, loginLimit = 100_000, messageLimi
   bank.holdTheFile = () => {
     db.exec('BEGIN EXCLUSIVE'); // the strongest lock there is
     return () => db.exec('ROLLBACK');
+  };
+
+  // The commands of the bank's staff, like: npm run atm waiting
+  bank.tool = async (name, ...words) => {
+    const command = [join(root, 'tools', `${name}.mjs`), ...words];
+    return (await promisify(execFile)(process.execPath, command, { env: { ...process.env, BANK_DB: file } })).stdout;
   };
 
   let next = 0;
@@ -97,6 +104,9 @@ export async function startBank({ servers = 1, loginLimit = 100_000, messageLimi
     token: customer.token, atm, body: { accountId: customer.accountId, amount, requestId },
   });
 
+  // The ATM says what happened to the cash: 'paid' or 'jammed'
+  bank.result = (requestId, result, atm = bank.atm.key) => bank.send('POST', '/withdrawals/result', { atm, body: { requestId, result } });
+
   bank.transfer = (customer, body) => bank.send('POST', '/transfers', {
     token: customer.token, body: { senderId: customer.accountId, requestId: randomUUID(), ...body },
   });
@@ -105,7 +115,7 @@ export async function startBank({ servers = 1, loginLimit = 100_000, messageLimi
   // Adds up the logs of every account: the result must be exactly its balance
   bank.wrongAccounts = () => db.prepare(`
     SELECT id, balance FROM accounts WHERE balance <>
-      (SELECT COALESCE(SUM(CASE type WHEN 'deposit' THEN amount ELSE -amount END), 0) FROM entries WHERE account_id = accounts.id)
+      (SELECT COALESCE(SUM(CASE type WHEN 'withdrawal' THEN -amount ELSE amount END), 0) FROM entries WHERE account_id = accounts.id)
       + (SELECT COALESCE(SUM(amount), 0) FROM transfers WHERE receiver_account_id = accounts.id)
       - (SELECT COALESCE(SUM(amount), 0) FROM transfers WHERE sender_account_id = accounts.id)
   `).all();

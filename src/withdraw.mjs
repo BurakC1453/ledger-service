@@ -21,10 +21,12 @@ export async function withdraw(accountId, amount, atmId, requestId) {
 
     const newBalance = account.balance - amount;
     db.prepare('UPDATE accounts SET balance = ? WHERE id = ?').run(newBalance, accountId);
-    db.prepare(`
+    const { lastInsertRowid } = db.prepare(`
       INSERT INTO entries (number, account_id, atm_id, request_id, type, amount, balance_before, balance_after)
       VALUES (?, ?, ?, ?, 'withdrawal', ?, ?, ?)
     `).run(nextNumber(), accountId, atmId, requestId, amount, account.balance, newBalance);
+    // The money is on hold until we know if the cash came out, see withdrawal-result.mjs
+    db.prepare('INSERT INTO withdrawals (entry_id) VALUES (?)').run(lastInsertRowid);
     return newBalance;
   });
 }

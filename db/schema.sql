@@ -11,7 +11,7 @@ PRAGMA foreign_keys = ON;
 
 -- Make this number 1 higher when the tables change (also in src/db.mjs),
 -- so the server notices an old bank.db
-PRAGMA user_version = 2;
+PRAGMA user_version = 3;
 
 -- Tables needed (full list of rules: README, Step 1):
 --   users       username (unique, ignoring case), password hash, name (what others see),
@@ -28,6 +28,7 @@ PRAGMA user_version = 2;
 --               type, amount,
 --               balance before/after, date
 --
+--   withdrawals  did the cash really come out? waiting / paid / jammed, who said so, when
 --   number (transfers and entries): which movement of the whole bank it was, one line for both tables.
 --               Two movements can have the same time, but never the same number
 --
@@ -132,14 +133,29 @@ CREATE TABLE entries
     account_id INTEGER NOT NULL REFERENCES accounts(id),
     atm_id INTEGER NOT NULL REFERENCES atms(id),
     request_id TEXT NOT NULL,
-    type TEXT NOT NULL CHECK (type IN ('deposit', 'withdrawal')),
+    type TEXT NOT NULL CHECK (type IN ('deposit', 'withdrawal', 'money back')),
+    cancels INTEGER UNIQUE REFERENCES entries(id),
     amount BIGINT NOT NULL CHECK (typeof(amount) = 'integer' AND amount > 0),
     balance_before BIGINT NOT NULL CHECK (typeof(balance_before) = 'integer' AND balance_before >= 0),
     balance_after BIGINT NOT NULL CHECK (typeof(balance_after) = 'integer' AND balance_after >= 0),
     created_date TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now')),
-    CHECK ((type = 'deposit' AND balance_after = balance_before + amount) OR (type = 'withdrawal' AND balance_after = balance_before - amount)),
+    CHECK ((type = 'money back') = (cancels IS NOT NULL)),
+    CHECK ((type IN ('deposit', 'money back') AND balance_after = balance_before + amount) OR (type = 'withdrawal' AND balance_after = balance_before - amount)),
     UNIQUE (atm_id, request_id)
 );
+
+-- withdrawals: the log says the money left the account, this table says if the cash came out.
+-- waiting = the money is on hold until the ATM or the bank's staff says what happened
+CREATE TABLE withdrawals
+(
+    entry_id INTEGER PRIMARY KEY REFERENCES entries(id),
+    state TEXT NOT NULL DEFAULT 'waiting' CHECK (state IN ('waiting', 'paid', 'jammed')),
+    decided_by TEXT CHECK (decided_by IN ('atm', 'staff')),
+    decided_date TEXT,
+    CHECK ((state = 'waiting') = (decided_by IS NULL)),
+    CHECK ((state = 'waiting') = (decided_date IS NULL))
+);
+CREATE INDEX withdrawals_waiting ON withdrawals (entry_id) WHERE state = 'waiting';
 
 -- indexes: find one account's history without reading every row in the bank.
 -- The amount is in there too, so adding up an account's log doesn't have to open every row
@@ -150,5 +166,7 @@ CREATE INDEX transfers_receiver ON transfers (receiver_account_id, number, amoun
 -- Logs can't be changed or deleted, not even by a mistake in our own code
 CREATE TRIGGER entries_no_update BEFORE UPDATE ON entries BEGIN SELECT RAISE(ABORT, 'logs are never changed'); END;
 CREATE TRIGGER entries_no_delete BEFORE DELETE ON entries BEGIN SELECT RAISE(ABORT, 'logs are never deleted'); END;
+CREATE TRIGGER withdrawals_once BEFORE UPDATE ON withdrawals WHEN OLD.state <> 'waiting'
+  BEGIN SELECT RAISE(ABORT, 'this was already decided'); END;
 CREATE TRIGGER transfers_no_update BEFORE UPDATE ON transfers BEGIN SELECT RAISE(ABORT, 'logs are never changed'); END;
 CREATE TRIGGER transfers_no_delete BEFORE DELETE ON transfers BEGIN SELECT RAISE(ABORT, 'logs are never deleted'); END;

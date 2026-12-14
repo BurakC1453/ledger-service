@@ -693,3 +693,99 @@ attack('an account with 300 000 rows is still fast', async (bank) => {
     assert.ok(ms < 150, `took ${Math.round(ms)} ms`);
   }
 });
+
+// ---------- Case 12: the ATM jams ----------
+
+attack('the ATM jams: Ali gets his money back once, and the log keeps everything', { servers: 4 }, async (bank) => {
+  const ali = await bank.customer('ali', 1000);
+  await bank.cash('withdrawals', ali, 500, 'W-001');
+  const account = async () => (await bank.send('GET', '/accounts', { token: ali.token })).body[0];
+  assert.deepEqual([(await account()).balance, (await account()).onHold], [500, 500]);
+
+  const answers = await many(30, () => bank.result('W-001', 'jammed'));
+  assert.equal(count(answers, 200), 30);
+  assert.deepEqual([(await account()).balance, (await account()).onHold], [1000, 0]);
+  const { rows } = (await bank.send('GET', `/accounts/${ali.accountId}/history`, { token: ali.token })).body;
+  assert.deepEqual(rows.map((row) => [row.type, row.amount, row.balance, row.state]), [
+    ['money back', 500, 1000, null], ['withdrawal', 500, 500, 'jammed'], ['deposit', 1000, 1000, null],
+  ]);
+  assert.deepEqual(bank.wrongAccounts(), []);
+});
+
+attack('the ATM loses power: the money stays on hold and nobody can spend it', async (bank) => {
+  const ali = await bank.customer('ali', 1000);
+  const ayse = await bank.customer('ayse');
+  await bank.cash('withdrawals', ali, 500, 'W-001');
+  assert.equal((await bank.cash('withdrawals', ali, 600, 'W-002')).status, 400);
+  assert.equal((await bank.transfer(ali, { receiverId: ayse.accountId, amount: 600, shownBalance: 500 })).status, 400);
+  assert.equal((await bank.transfer(ali, { receiverId: ayse.accountId, amount: 500, shownBalance: 1000 })).status, 400);
+  // The answer got lost, so the ATM asks again before it pays: still the first answer
+  assert.deepEqual((await bank.cash('withdrawals', ali, 500, 'W-001')).body, { balance: 500 });
+  assert.equal((await bank.result('W-001', 'paid')).status, 200);
+  assert.equal((await bank.send('GET', '/accounts', { token: ali.token })).body[0].onHold, 0);
+  assert.equal(bank.balance(ali), 500);
+});
+
+attack('a finished withdrawal never makes the ATM pay again', async (bank) => {
+  const ali = await bank.customer('ali', 1000);
+  for (const [id, result, other] of [['W-001', 'jammed', 'paid'], ['W-002', 'paid', 'jammed']]) {
+    await bank.cash('withdrawals', ali, 500, id);
+    await bank.result(id, result);
+    assert.equal((await bank.cash('withdrawals', ali, 500, id)).status, 409, `the ATM would pay after "${result}"`);
+    assert.equal((await bank.result(id, other)).status, 409);
+  }
+  assert.equal(bank.balance(ali), 500);
+});
+
+attack('"paid" and "jammed" at the same moment at 4 servers: only one counts', { servers: 4 }, async (bank) => {
+  const ali = await bank.customer('ali', 10_000);
+  for (let i = 0; i < 10; i++) {
+    const before = bank.balance(ali);
+    await bank.cash('withdrawals', ali, 100, `W-${i}`);
+    const answers = await many(12, (n) => bank.result(`W-${i}`, n % 2 ? 'paid' : 'jammed'));
+    assert.equal(count(answers, 200), 6);
+    assert.equal(count(answers, 409), 6);
+    const { state } = bank.db.prepare('SELECT state FROM withdrawals ORDER BY entry_id DESC').get();
+    assert.equal(bank.balance(ali), state === 'jammed' ? before : before - 100);
+  }
+  assert.deepEqual(bank.wrongAccounts(), []);
+});
+
+attack("nobody but the same ATM can say that it jammed", async (bank) => {
+  const ali = await bank.customer('ali', 1000);
+  const otherAtm = bank.addAtm();
+  await bank.cash('withdrawals', ali, 500, 'W-001');
+  await bank.cash('deposits', ali, 100, 'D-001');
+  assert.equal((await bank.send('POST', '/withdrawals/result', { token: ali.token, body: { requestId: 'W-001', result: 'jammed' } })).status, 401);
+  assert.equal((await bank.result('W-001', 'jammed', otherAtm.key)).status, 400);
+  assert.equal((await bank.result('D-001', 'jammed')).status, 400, 'a deposit was given back');
+  for (const result of [undefined, null, '', 'waiting', 'JAMMED', 1, {}, ['jammed']]) {
+    assert.equal((await bank.result('W-001', result)).status, 400);
+  }
+  for (const requestId of [undefined, 1, {}, 'W-999', 'cancels:1', "' OR 1=1 --"]) {
+    assert.equal((await bank.result(requestId, 'jammed')).status, 400);
+  }
+  assert.equal(bank.balance(ali), 600);
+});
+
+attack('money on hold comes back even if the login ran out and the account was closed', async (bank) => {
+  const ali = await bank.customer('ali', 1000);
+  await bank.cash('withdrawals', ali, 500, 'W-001');
+  bank.db.exec("DELETE FROM sessions; UPDATE accounts SET status = 'closed'");
+  assert.equal((await bank.result('W-001', 'jammed')).status, 200);
+  assert.equal(bank.balance(ali), 1000);
+});
+
+attack('the staff can decide when the ATM never answers, and the ATM is too late then', async (bank) => {
+  const ali = await bank.customer('ali', 1000);
+  await bank.cash('withdrawals', ali, 500, 'W-001');
+  await bank.cash('withdrawals', ali, 200, 'W-002');
+  assert.match(await bank.tool('atm', 'waiting'), /5\.00[\s\S]*2\.00[\s\S]*2 on hold/);
+  const { id } = bank.db.prepare("SELECT id FROM entries WHERE request_id = 'W-001'").get();
+  await bank.tool('atm', 'jammed', String(id));
+  assert.equal(bank.balance(ali), 800);
+  await assert.rejects(bank.tool('atm', 'paid', String(id)), /already finished/);
+  assert.equal((await bank.result('W-001', 'paid')).status, 409);
+  assert.match(await bank.tool('atm', 'waiting'), /2\.00[\s\S]*1 on hold/);
+  assert.match(await bank.tool('check'), /1 accounts checked, 0 wrong/);
+});

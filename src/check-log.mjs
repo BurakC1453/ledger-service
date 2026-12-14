@@ -16,7 +16,7 @@ export function nextNumber() {
 export function checkLog(accountId, balance) {
   const { total } = db.prepare(`
     SELECT
-      (SELECT COALESCE(SUM(CASE type WHEN 'deposit' THEN amount ELSE -amount END), 0) FROM entries WHERE account_id = :id)
+      (SELECT COALESCE(SUM(CASE type WHEN 'withdrawal' THEN -amount ELSE amount END), 0) FROM entries WHERE account_id = :id)
       + (SELECT COALESCE(SUM(amount), 0) FROM transfers WHERE receiver_account_id = :id)
       - (SELECT COALESCE(SUM(amount), 0) FROM transfers WHERE sender_account_id = :id) AS total
   `).get({ id: accountId });

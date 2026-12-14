@@ -11,6 +11,7 @@ import { limitTries, login } from './login.mjs';
 import { openAccount } from './open-account.mjs';
 import { transfer } from './transfer.mjs';
 import { withdraw } from './withdraw.mjs';
+import { atmResult } from './withdrawal-result.mjs';
 
 const PORT = readLimit('PORT', 3000);
 const OUR_NAMES = ['127.0.0.1', 'localhost'];
@@ -90,10 +91,16 @@ app.post('/accounts', async (req, res) => {
   res.status(201).json({ accountId });
 });
 
-// See my accounts
+// See my accounts. onHold = withdrawals where we don't know yet if the cash came out
 app.get('/accounts', (req, res) => {
   const userId = checkSession(tokenFrom(req));
-  res.json(db.prepare('SELECT id, currency, balance, status FROM accounts WHERE user_id = ?').all(userId));
+  res.json(db.prepare(`
+    SELECT id, currency, balance, status, (
+      SELECT COALESCE(SUM(amount), 0) FROM withdrawals JOIN entries ON entries.id = entry_id
+      WHERE state = 'waiting' AND account_id = accounts.id
+    ) AS onHold
+    FROM accounts WHERE user_id = ?
+  `).all(userId));
 });
 
 // See what happened on my account: /accounts/1/history, and older rows with ?before=<next>
@@ -131,6 +138,12 @@ function cashRequest(type, moveMoney) {
 
 app.post('/deposits', cashRequest('deposit', deposit));
 app.post('/withdrawals', cashRequest('withdrawal', withdraw));
+
+// The ATM tells if the cash came out. No customer login needed: it may have run out by now
+app.post('/withdrawals/result', async (req, res) => {
+  const atmId = checkAtm(req.get('Atm-Key'));
+  res.json({ result: await atmResult(atmId, req.body.requestId, req.body.result) });
+});
 
 app.use((req, res) => {
   res.status(404).json({ error: 'this address does not exist' });

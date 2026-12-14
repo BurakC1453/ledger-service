@@ -31,12 +31,15 @@ export function findRepeat(atmId, requestId, type, accountId, amount) {
   checkRequestId(requestId);
 
   const entry = db.prepare(`
-    SELECT type, account_id, amount, balance_after FROM entries WHERE atm_id = ? AND request_id = ?
+    SELECT type, account_id, amount, balance_after, state FROM entries
+    LEFT JOIN withdrawals ON entry_id = entries.id WHERE atm_id = ? AND request_id = ?
   `).get(atmId, requestId);
   if (entry === undefined) return undefined;
 
   if (entry.type !== type || entry.account_id !== accountId || entry.amount !== amount) {
     throw new BankError('this receipt number belongs to something else');
   }
+  // Our answer makes the ATM give out cash, so after "paid" or "jammed" it must not get that answer again
+  if (entry.state === 'paid' || entry.state === 'jammed') throw new BankError('this withdrawal is already finished', 409);
   return entry.balance_after;
 }
