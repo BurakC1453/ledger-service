@@ -1,7 +1,7 @@
 import { BankError } from './bank-error.mjs';
 import { db } from './db.mjs';
 
-export function deposit(accountId, amount, atmId) {
+export function deposit(accountId, amount, atmId, requestId) {
   if (!Number.isSafeInteger(amount) || amount <= 0) {
     throw new BankError('amount must be a whole number above 0');
   }
@@ -15,9 +15,9 @@ export function deposit(accountId, amount, atmId) {
     const newBalance = account.balance + amount;
     db.prepare('UPDATE accounts SET balance = ? WHERE id = ?').run(newBalance, accountId);
     db.prepare(`
-      INSERT INTO entries (account_id, atm_id, type, amount, balance_before, balance_after)
-      VALUES (?, ?, 'deposit', ?, ?, ?)
-    `).run(accountId, atmId, amount, account.balance, newBalance);
+      INSERT INTO entries (account_id, atm_id, request_id, type, amount, balance_before, balance_after)
+      VALUES (?, ?, ?, 'deposit', ?, ?, ?)
+    `).run(accountId, atmId, requestId, amount, account.balance, newBalance);
 
     db.exec('COMMIT');
     return newBalance;

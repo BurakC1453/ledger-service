@@ -23,3 +23,21 @@ export function checkAtm(key) {
   if (atm === undefined) throw new BankError('this machine is not allowed', 401);
   return atm.id;
 }
+
+// Every deposit and withdrawal has its own receipt number (requestId). If the answer got lost, the ATM
+// sends the same message again. Then we give the first answer again, and the money doesn't move twice
+export function findRepeat(atmId, requestId, type, accountId, amount) {
+  if (typeof requestId !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(requestId)) {
+    throw new BankError('a receipt number is needed');
+  }
+
+  const entry = db.prepare(`
+    SELECT type, account_id, amount, balance_after FROM entries WHERE atm_id = ? AND request_id = ?
+  `).get(atmId, requestId);
+  if (entry === undefined) return undefined;
+
+  if (entry.type !== type || entry.account_id !== accountId || entry.amount !== amount) {
+    throw new BankError('this receipt number belongs to something else');
+  }
+  return entry.balance_after;
+}

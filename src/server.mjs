@@ -1,5 +1,5 @@
 import express from 'express';
-import { checkAtm } from './atm.mjs';
+import { checkAtm, findRepeat } from './atm.mjs';
 import { BankError } from './bank-error.mjs';
 import { createUser } from './create-user.mjs';
 import { db } from './db.mjs';
@@ -69,21 +69,23 @@ app.post('/transfers', (req, res) => {
 });
 
 // Cash only moves through an ATM, so the machine and the customer must both prove who they are
-app.post('/deposits', (req, res) => {
-  const atmId = checkAtm(req.get('Atm-Key'));
-  const userId = checkSession(tokenFrom(req));
-  checkOwner(userId, req.body.accountId);
-  const balance = deposit(req.body.accountId, req.body.amount, atmId);
-  res.status(201).json({ balance });
-});
+function cashRequest(type, moveMoney) {
+  return (req, res) => {
+    const { accountId, amount, requestId } = req.body;
+    const atmId = checkAtm(req.get('Atm-Key'));
 
-app.post('/withdrawals', (req, res) => {
-  const atmId = checkAtm(req.get('Atm-Key'));
-  const userId = checkSession(tokenFrom(req));
-  checkOwner(userId, req.body.accountId);
-  const balance = withdraw(req.body.accountId, req.body.amount, atmId);
-  res.status(201).json({ balance });
-});
+    // Before the login check: an error must mean "nothing happened", even if the login has run out since
+    const firstAnswer = findRepeat(atmId, requestId, type, accountId, amount);
+    if (firstAnswer !== undefined) return res.status(201).json({ balance: firstAnswer });
+
+    const userId = checkSession(tokenFrom(req));
+    checkOwner(userId, accountId);
+    res.status(201).json({ balance: moveMoney(accountId, amount, atmId, requestId) });
+  };
+}
+
+app.post('/deposits', cashRequest('deposit', deposit));
+app.post('/withdrawals', cashRequest('withdrawal', withdraw));
 
 app.use((req, res) => {
   res.status(404).json({ error: 'this address does not exist' });

@@ -131,7 +131,7 @@ every change keep the balance and the log correct.
 | `accounts` | owner (user), currency, balance, status. One user can have several accounts |
 | `transfers` | sender account, receiver account, amount, sender's balance before/after, receiver's balance before/after, date |
 | `atms` | place, fingerprint of the machine's secret key, status |
-| `entries` | deposits and withdrawals: account, ATM, type, amount, balance before/after, date |
+| `entries` | deposits and withdrawals: account, ATM, receipt number, type, amount, balance before/after, date |
 
 ### Rules the database enforces (constraints in `schema.sql`)
 
@@ -162,6 +162,9 @@ every change keep the balance and the log correct.
   If not → `ROLLBACK`. The database already checks that the transfer row adds up; the code must
   also check that the "before" values match the real `accounts.balance`, and that the new
   balances in `accounts` match the "after" values. The database can't see that link by itself.
+- **Lost answers:** an ATM sends a receipt number with every deposit and withdrawal. If the same number
+  comes again, the money doesn't move again and the ATM gets the first answer again. An error always
+  means "nothing happened".
 - **No transfers between different currencies** (TRY → USD). Exchange comes later.
 - **Closed accounts** can't send or receive: that one request is rejected with an error;
   the server keeps running for everyone else.

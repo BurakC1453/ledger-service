@@ -17,7 +17,8 @@ PRAGMA foreign_keys = ON;
 --   transfers   sender account, receiver account, amount,
 --               both accounts' balance before/after, date
 --   atms        the machines: place, fingerprint of the secret key, status
---   entries     deposits / withdrawals: account, ATM, type, amount,
+--   entries     deposits / withdrawals: account, ATM, receipt number (request_id),
+--               type, amount,
 --               balance before/after, date
 --
 -- Rules to remember:
@@ -96,10 +97,12 @@ CREATE TABLE entries
     id INTEGER PRIMARY KEY,
     account_id INTEGER NOT NULL REFERENCES accounts(id),
     atm_id INTEGER NOT NULL REFERENCES atms(id),
+    request_id TEXT NOT NULL,
     type TEXT NOT NULL CHECK (type IN ('deposit', 'withdrawal')),
     amount BIGINT NOT NULL CHECK (typeof(amount) = 'integer' AND amount > 0),
     balance_before BIGINT NOT NULL CHECK (typeof(balance_before) = 'integer' AND balance_before >= 0),
     balance_after BIGINT NOT NULL CHECK (typeof(balance_after) = 'integer' AND balance_after >= 0),
     created_date TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CHECK ((type = 'deposit' AND balance_after = balance_before + amount) OR (type = 'withdrawal' AND balance_after = balance_before - amount))
+    CHECK ((type = 'deposit' AND balance_after = balance_before + amount) OR (type = 'withdrawal' AND balance_after = balance_before - amount)),
+    UNIQUE (atm_id, request_id)
 );
