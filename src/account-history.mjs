@@ -13,14 +13,14 @@ export function accountHistory(accountId, page = 1) {
       FROM entries WHERE account_id = :accountId
 
       UNION ALL
-      SELECT 'sent', users.username, amount, sender_balance_after, transfers.created_date, transfers.id
+      SELECT 'sent', users.name, amount, sender_balance_after, transfers.created_date, transfers.id
       FROM transfers
       JOIN accounts ON accounts.id = receiver_account_id
       JOIN users ON users.id = accounts.user_id
       WHERE sender_account_id = :accountId
 
       UNION ALL
-      SELECT 'received', users.username, amount, receiver_balance_after, transfers.created_date, transfers.id
+      SELECT 'received', users.name, amount, receiver_balance_after, transfers.created_date, transfers.id
       FROM transfers
       JOIN accounts ON accounts.id = sender_account_id
       JOIN users ON users.id = accounts.user_id

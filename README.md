@@ -31,10 +31,13 @@ ledger-service/
 │   ├── server.mjs       ← Case #7: receives the messages and calls the functions above
 │   ├── atm.mjs          ← Case #8: the machines and their secret keys
 │   ├── account-history.mjs ← Case #10: what happened on an account, 20 per page
+│   ├── receipt.mjs      ← checks the receipt number of a message
+│   ├── rate-limit.mjs   ← only so many logins per minute
 │   └── bank-error.mjs   ← errors the customer may see
 ├── tools/
 │   └── atm.mjs          ← for the bank's staff: npm run atm add <place>, npm run atm close <id>
 ├── package.json         ← what the project uses (Express) and how to start it
+├── tests/               ← Case #11: every attack we know, run with npm test
 ├── javascript/          ← JavaScript practice (not part of the bank)
 │   ├── practice.mjs     ← playground
 │   ├── exercises/       ← 13 exercises, same numbers as the guide's sections
@@ -64,6 +67,23 @@ npm start
 
 `npm install` is only needed once on a new computer. Ctrl+C stops the server.
 
+## Attacking the bank
+
+```powershell
+npm test
+```
+
+Starts temporary banks and runs every attack in `tests/attack.test.mjs` against them. The real `bank.db` is never touched.
+Run it after every change. If a new weakness is found, add the attack first, then fix it.
+
+### Before this bank may ever be on the internet
+
+- **HTTPS.** Messages aren't encrypted yet, so the server only accepts this computer (`127.0.0.1`).
+- **Locking somebody out on purpose.** Anyone who knows a username can type 3 wrong passwords every 15 minutes, and the
+  real customer can't log in. Looking at the IP address or asking the customer's phone would help.
+- **A stolen ATM key** can create money until the machine is closed. A limit per machine and per day would help.
+- **Signing up tells if a username is taken.** Only the limit of 20 tries per minute slows that down.
+
 ---
 
 ## Golden rules (read before every step)
@@ -89,7 +109,7 @@ npm start
 | 6 | Auth | Password hashing (`scrypt`, built into Node), login tokens | ✅ |
 | 7 | Concurrency test | Many requests at once, SQLite locking (`BEGIN IMMEDIATE`) | ✅ |
 | 8 | Statements & audit log | Queries, indexes, pagination (the new `dekont.txt`) | ✅ |
-| 9 | Tests | Automated tests with `node:test` | ☐ |
+| 9 | Tests | Automated tests with `node:test` | ✅ |
 | 10 | Migrate to PostgreSQL | Differences between databases, row locking, `BIGINT` ids | ☐ |
 
 ---
@@ -127,10 +147,10 @@ every change keep the balance and the log correct.
 
 | Table | Holds |
 |-------|-------|
-| `users` | username, password hash, created date, status, failed logins, locked until |
-| `sessions` | who is logged in: fingerprint of the token, user, expires at (5 minutes after the last use) |
+| `users` | username, password hash, name (what other customers see), created date, status, failed logins, locked until |
+| `sessions` | who is logged in: fingerprint of the token, user, started at (8 hours at most), expires at (5 minutes after the last use) |
 | `accounts` | owner (user), currency, balance, status. One user can have several accounts |
-| `transfers` | sender account, receiver account, amount, sender's balance before/after, receiver's balance before/after, date |
+| `transfers` | sender account, receiver account, receipt number, amount, sender's balance before/after, receiver's balance before/after, date |
 | `atms` | place, fingerprint of the machine's secret key, status |
 | `entries` | deposits and withdrawals: account, ATM, receipt number, type, amount, balance before/after, date |
 
@@ -163,8 +183,8 @@ every change keep the balance and the log correct.
   If not → `ROLLBACK`. The database already checks that the transfer row adds up; the code must
   also check that the "before" values match the real `accounts.balance`, and that the new
   balances in `accounts` match the "after" values. The database can't see that link by itself.
-- **Lost answers:** an ATM sends a receipt number with every deposit and withdrawal. If the same number
-  comes again, the money doesn't move again and the ATM gets the first answer again. An error always
+- **Lost and repeated messages:** every deposit, withdrawal and transfer has a receipt number. If the same number
+  comes again, the money doesn't move again and the first answer is given again. An error always
   means "nothing happened".
 - **No transfers between different currencies** (TRY → USD). Exchange comes later.
 - **Closed accounts** can't send or receive: that one request is rejected with an error;

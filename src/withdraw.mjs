@@ -1,3 +1,4 @@
+import { findRepeat } from './atm.mjs';
 import { BankError } from './bank-error.mjs';
 import { db } from './db.mjs';
 
@@ -8,6 +9,13 @@ export function withdraw(accountId, amount, atmId, requestId) {
 
   db.exec('BEGIN IMMEDIATE');
   try {
+    // Check again now that the door is locked: the same message may have just been handled by another server
+    const firstAnswer = findRepeat(atmId, requestId, 'withdrawal', accountId, amount);
+    if (firstAnswer !== undefined) {
+      db.exec('COMMIT');
+      return firstAnswer;
+    }
+
     const account = db.prepare('SELECT balance, status FROM accounts WHERE id = ?').get(accountId);
     if (account === undefined) throw new BankError('account not found');
     if (account.status !== 'active') throw new BankError('account is closed');

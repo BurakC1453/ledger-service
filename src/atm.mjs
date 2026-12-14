@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { BankError } from './bank-error.mjs';
 import { db } from './db.mjs';
 import { fingerprint } from './guard.mjs';
+import { checkRequestId } from './receipt.mjs';
 
 // When a machine is installed: make its own secret key and save only the fingerprint
 export function addAtm(place) {
@@ -27,9 +28,7 @@ export function checkAtm(key) {
 // Every deposit and withdrawal has its own receipt number (requestId). If the answer got lost, the ATM
 // sends the same message again. Then we give the first answer again, and the money doesn't move twice
 export function findRepeat(atmId, requestId, type, accountId, amount) {
-  if (typeof requestId !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(requestId)) {
-    throw new BankError('a receipt number is needed');
-  }
+  checkRequestId(requestId);
 
   const entry = db.prepare(`
     SELECT type, account_id, amount, balance_after FROM entries WHERE atm_id = ? AND request_id = ?

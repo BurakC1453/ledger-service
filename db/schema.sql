@@ -10,11 +10,12 @@
 PRAGMA foreign_keys = ON;
 
 -- Tables needed (full list of rules: README, Step 1):
---   users       username (unique, ignoring case), password hash, created date, status,
+--   users       username (unique, ignoring case), password hash, name (what others see),
+--               created date, status,
 --               failed logins, locked until (empty = not locked)
---   sessions    who is logged in: fingerprint of the token, user, expires at
+--   sessions    who is logged in: fingerprint of the token, user, started at, expires at
 --   accounts    belongs to one user, currency, balance, status, created date
---   transfers   sender account, receiver account, amount,
+--   transfers   sender account, receiver account, receipt number (request_id), amount,
 --               both accounts' balance before/after, date
 --   atms        the machines: place, fingerprint of the secret key, status
 --   entries     deposits / withdrawals: account, ATM, receipt number (request_id),
@@ -40,6 +41,7 @@ CREATE TABLE users
     id INTEGER PRIMARY KEY,
     username TEXT NOT NULL UNIQUE COLLATE NOCASE,
     password_hash TEXT NOT NULL,
+    name TEXT NOT NULL,
     created_date TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'closed')),
     failed_logins INTEGER NOT NULL DEFAULT 0 CHECK (typeof(failed_logins) = 'integer' AND failed_logins >= 0),
@@ -51,6 +53,7 @@ CREATE TABLE sessions
 (
     token_hash TEXT NOT NULL PRIMARY KEY,
     user_id INTEGER NOT NULL REFERENCES users(id),
+    started_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     expires_at TEXT NOT NULL
 );
 
@@ -70,6 +73,7 @@ CREATE TABLE transfers
 (
     id INTEGER PRIMARY KEY,
     sender_account_id INTEGER NOT NULL REFERENCES accounts(id),
+    request_id TEXT NOT NULL,
     receiver_account_id INTEGER NOT NULL REFERENCES accounts(id) CHECK (sender_account_id <> receiver_account_id),
     amount BIGINT NOT NULL CHECK (typeof(amount) = 'integer' AND amount > 0),
     sender_balance_before BIGINT NOT NULL CHECK (typeof(sender_balance_before) = 'integer' AND sender_balance_before >= 0),
@@ -78,7 +82,8 @@ CREATE TABLE transfers
     receiver_balance_after BIGINT NOT NULL CHECK (typeof(receiver_balance_after) = 'integer' AND receiver_balance_after >= 0),
     created_date TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CHECK (sender_balance_after = sender_balance_before - amount),
-    CHECK (receiver_balance_after = receiver_balance_before + amount)
+    CHECK (receiver_balance_after = receiver_balance_before + amount),
+    UNIQUE (sender_account_id, request_id)
 );
 
 -- atms
@@ -109,5 +114,5 @@ CREATE TABLE entries
 
 -- indexes: find one account's history without reading every row in the bank
 CREATE INDEX entries_account ON entries (account_id);
-CREATE INDEX transfers_sender ON transfers (sender_account_id);
+-- (the sender doesn't need one: UNIQUE (sender_account_id, request_id) already made it)
 CREATE INDEX transfers_receiver ON transfers (receiver_account_id);

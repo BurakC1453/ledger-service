@@ -8,12 +8,22 @@ import { deposit } from './deposit.mjs';
 import { checkOwner, checkSession, endSession, startSession } from './guard.mjs';
 import { login } from './login.mjs';
 import { openAccount } from './open-account.mjs';
+import { rateLimit } from './rate-limit.mjs';
 import { transfer } from './transfer.mjs';
 import { withdraw } from './withdraw.mjs';
 
 const PORT = Number(process.env.PORT ?? 3000);
 const app = express();
 app.disable('x-powered-by');
+
+// Joining and logging in are slow on purpose, so nobody may ask for them nonstop
+const loginLimit = rateLimit(Number(process.env.LOGIN_LIMIT ?? 20));
+
+// Browsers and programs in between must not keep private answers
+app.use((req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  next();
+});
 
 // Turn the message's JSON text into an object in req.body
 app.use(express.json());
@@ -28,14 +38,14 @@ function tokenFrom(req) {
 }
 
 // Join
-app.post('/users', (req, res) => {
-  const userId = createUser(req.body.username, req.body.password);
+app.post('/users', loginLimit, async (req, res) => {
+  const userId = await createUser(req.body.username, req.body.password, req.body.name);
   res.status(201).json({ userId });
 });
 
 // Log in
-app.post('/sessions', (req, res) => {
-  const userId = login(req.body.username, req.body.password);
+app.post('/sessions', loginLimit, async (req, res) => {
+  const userId = await login(req.body.username, req.body.password);
   res.status(201).json({ token: startSession(userId) });
 });
 
@@ -70,10 +80,10 @@ app.get('/accounts/:id/history', (req, res) => {
 
 // Send money
 app.post('/transfers', (req, res) => {
-  const { senderId, receiverId, amount, shownBalance } = req.body;
+  const { senderId, receiverId, amount, shownBalance, requestId } = req.body;
   const userId = checkSession(tokenFrom(req));
   checkOwner(userId, senderId);
-  const balance = transfer(senderId, receiverId, amount, shownBalance);
+  const balance = transfer(senderId, receiverId, amount, shownBalance, requestId);
   res.status(201).json({ balance });
 });
 

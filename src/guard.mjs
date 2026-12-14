@@ -17,7 +17,8 @@ export function startSession(userId) {
   return token;
 }
 
-// With every message: who is this? Every use starts the 5 minutes again
+// With every message: who is this? Every use starts the 5 minutes again,
+// but after 8 hours it's over anyway, so a stolen token can't be kept alive forever
 export function checkSession(token) {
   if (typeof token !== 'string') throw new BankError('please log in again', 401);
 
@@ -25,7 +26,8 @@ export function checkSession(token) {
   const session = db.prepare(`
     SELECT sessions.user_id FROM sessions
     JOIN users ON users.id = sessions.user_id
-    WHERE token_hash = ? AND expires_at > datetime('now') AND users.status = 'active'
+    WHERE token_hash = ? AND users.status = 'active'
+      AND expires_at > datetime('now') AND started_at > datetime('now', '-8 hours')
   `).get(hash);
   if (session === undefined) throw new BankError('please log in again', 401);
 

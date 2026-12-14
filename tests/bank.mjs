@@ -1,0 +1,116 @@
+// Starts a temporary bank for the tests. Your real bank.db is never touched.
+
+import { spawn } from 'node:child_process';
+import { createHash, randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+
+const root = process.env.BANK_ROOT ?? join(import.meta.dirname, '..');
+export const PASSWORD = 'kedi12345';
+
+async function freePort() {
+  const server = createServer().listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const { port } = server.address();
+  server.close();
+  await once(server, 'close');
+  return port;
+}
+
+// servers: how many copies of the server share the same database
+export async function startBank({ servers = 1, loginLimit = 100_000 } = {}) {
+  const folder = mkdtempSync(join(tmpdir(), 'bank-test-'));
+  const file = join(folder, 'bank.db');
+  const db = new DatabaseSync(file, { timeout: 5000 });
+  db.exec(readFileSync(join(root, 'db', 'schema.sql'), 'utf8'));
+
+  const programs = [];
+  const urls = [];
+  const bank = { db, urls, errors: '' };
+
+  for (let i = 0; i < servers; i++) {
+    const port = await freePort();
+    const program = spawn(process.execPath, [join(root, 'src', 'server.mjs')], {
+      env: { ...process.env, PORT: String(port), BANK_DB: file, LOGIN_LIMIT: String(loginLimit) },
+    });
+    program.stderr.on('data', (text) => { bank.errors += text; });
+    await Promise.race([
+      once(program.stdout, 'data'),
+      once(program, 'exit').then(() => { throw new Error(`the server didn't start: ${bank.errors}`); }),
+    ]);
+    programs.push(program);
+    urls.push(`http://127.0.0.1:${port}`);
+  }
+
+  let next = 0;
+  // Sends one message. text: send exactly this instead of JSON
+  bank.send = async (method, path, { body, token, atm, text, headers: extra } = {}) => {
+    const url = urls[next++ % urls.length];
+    const headers = { 'Content-Type': 'application/json', ...extra };
+    if (token !== undefined) headers.Authorization = `Bearer ${token}`;
+    if (atm !== undefined) headers['Atm-Key'] = atm;
+    const response = await fetch(url + path, { method, headers, body: text ?? (body && JSON.stringify(body)) });
+    return { status: response.status, headers: response.headers, body: await response.json() };
+  };
+
+  bank.addAtm = (key = randomUUID()) => {
+    const hash = createHash('sha256').update(key).digest('hex');
+    const { lastInsertRowid } = db.prepare("INSERT INTO atms (place, key_hash) VALUES ('Test', ?)").run(hash);
+    return { id: lastInsertRowid, key };
+  };
+  bank.atm = bank.addAtm();
+
+  bank.login = (username, password = PASSWORD) => bank.send('POST', '/sessions', { body: { username, password } });
+
+  // A customer with one account and some money in it
+  bank.customer = async (username, money = 0, currency = 'TRY') => {
+    const joined = await bank.send('POST', '/users', { body: { username, password: PASSWORD, name: 'Test Customer' } });
+    if (joined.status !== 201) throw new Error(`can't join: ${JSON.stringify(joined.body)}`);
+    const { token } = (await bank.login(username)).body;
+    const { accountId } = (await bank.send('POST', '/accounts', { token, body: { currency } })).body;
+    if (money > 0) await bank.cash('deposits', { token, accountId }, money);
+    return { userId: joined.body.userId, username, token, accountId };
+  };
+
+  bank.cash = (what, customer, amount, requestId = randomUUID(), atm = bank.atm.key) => bank.send('POST', `/${what}`, {
+    token: customer.token, atm, body: { accountId: customer.accountId, amount, requestId },
+  });
+
+  bank.transfer = (customer, body) => bank.send('POST', '/transfers', {
+    token: customer.token, body: { senderId: customer.accountId, requestId: randomUUID(), ...body },
+  });
+
+  bank.balance = (customer) => db.prepare('SELECT balance FROM accounts WHERE id = ?').get(customer.accountId).balance;
+  // Adds up the logs of every account: the result must be exactly its balance
+  bank.wrongAccounts = () => db.prepare(`
+    SELECT id, balance FROM accounts WHERE balance <>
+      (SELECT COALESCE(SUM(CASE type WHEN 'deposit' THEN amount ELSE -amount END), 0) FROM entries WHERE account_id = accounts.id)
+      + (SELECT COALESCE(SUM(amount), 0) FROM transfers WHERE receiver_account_id = accounts.id)
+      - (SELECT COALESCE(SUM(amount), 0) FROM transfers WHERE sender_account_id = accounts.id)
+  `).all();
+  bank.total = () => db.prepare('SELECT COALESCE(SUM(balance), 0) AS total FROM accounts').get().total;
+
+  // Like a power cut: the server gets no time to finish anything
+  bank.pullThePlug = async (i) => {
+    const [program] = programs.splice(i, 1);
+    urls.splice(i, 1);
+    const ended = once(program, 'exit');
+    program.kill('SIGKILL');
+    await ended;
+  };
+
+  bank.stop = async () => {
+    db.close();
+    await Promise.all(programs.map((program) => {
+      const ended = once(program, 'exit');
+      program.kill();
+      return ended;
+    }));
+    rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  };
+  return bank;
+}
