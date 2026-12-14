@@ -86,7 +86,7 @@ npm start
 | 4 | Transfers | Atomic operations, before-check and after-check, balance log | ✅ |
 | 5 | HTTP API | Express, routes, JSON, status codes, input validation | ✅ |
 | 6 | Auth | Password hashing (`scrypt`, built into Node), login tokens | ✅ |
-| 7 | Concurrency test | Many requests at once, SQLite locking (`BEGIN IMMEDIATE`) | ☐ |
+| 7 | Concurrency test | Many requests at once, SQLite locking (`BEGIN IMMEDIATE`) | ✅ |
 | 8 | Statements & audit log | Queries, indexes, pagination (the new `dekont.txt`) | ☐ |
 | 9 | Tests | Automated tests with `node:test` | ☐ |
 | 10 | Migrate to PostgreSQL | Differences between databases, row locking, `BIGINT` ids | ☐ |
