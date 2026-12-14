@@ -3,30 +3,45 @@ import { db } from './db.mjs';
 
 const PAGE_SIZE = 20;
 
-// Newest first. The other person's balance is never in here, only their name
-export function accountHistory(accountId, page = 1) {
-  if (!Number.isSafeInteger(page) || page < 1 || page > 1_000_000) throw new BankError('page must be 1 or more');
+// Newest first, 20 rows. next = send this as "before" to get the 20 older ones.
+// A bookmark instead of a page number: new money can't push rows onto the next page.
+// The other person's balance is never in here, only their name
+export function accountHistory(accountId, bookmark) {
+  if (bookmark !== undefined && (typeof bookmark !== 'string' || !/^[0-9]{1,15}$/.test(bookmark))) {
+    throw new BankError('this bookmark is not valid');
+  }
+  const before = bookmark === undefined ? Number.MAX_SAFE_INTEGER : Number(bookmark);
 
-  return db.prepare(`
-    SELECT type, name, amount, balance, date FROM (
-      SELECT type, NULL AS name, amount, balance_after AS balance, created_date AS date, id
-      FROM entries WHERE account_id = :accountId
-
-      UNION ALL
-      SELECT 'sent', users.name, amount, sender_balance_after, transfers.created_date, transfers.id
+  // Each part takes only its own newest rows and stops, even if the account has a million of them.
+  // We ask for one row more than we show, to know if there are older ones
+  const newest = `AND number < :before ORDER BY number DESC LIMIT ${PAGE_SIZE + 1}`;
+  const rows = db.prepare(`
+    SELECT * FROM (
+      SELECT number, type, NULL AS name, amount, balance_after AS balance, created_date AS date
+      FROM entries WHERE account_id = :accountId ${newest}
+    )
+    UNION ALL
+    SELECT * FROM (
+      SELECT number, 'sent', users.name, amount, sender_balance_after, transfers.created_date
       FROM transfers
       JOIN accounts ON accounts.id = receiver_account_id
       JOIN users ON users.id = accounts.user_id
-      WHERE sender_account_id = :accountId
-
-      UNION ALL
-      SELECT 'received', users.name, amount, receiver_balance_after, transfers.created_date, transfers.id
+      WHERE sender_account_id = :accountId ${newest}
+    )
+    UNION ALL
+    SELECT * FROM (
+      SELECT number, 'received', users.name, amount, receiver_balance_after, transfers.created_date
       FROM transfers
       JOIN accounts ON accounts.id = sender_account_id
       JOIN users ON users.id = accounts.user_id
-      WHERE receiver_account_id = :accountId
+      WHERE receiver_account_id = :accountId ${newest}
     )
-    ORDER BY date DESC, id DESC
-    LIMIT :size OFFSET :skip
-  `).all({ accountId, size: PAGE_SIZE, skip: (page - 1) * PAGE_SIZE });
+    ORDER BY number DESC LIMIT ${PAGE_SIZE + 1}
+  `).all({ accountId, before });
+
+  const shown = rows.slice(0, PAGE_SIZE);
+  return {
+    rows: shown.map(({ type, name, amount, balance, date }) => ({ type, name, amount, balance, date })),
+    next: rows.length > PAGE_SIZE ? String(shown.at(-1).number) : null,
+  };
 }

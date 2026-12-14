@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { BankError } from './bank-error.mjs';
-import { db } from './db.mjs';
+import { change, db, isBusy } from './db.mjs';
 
 // For long random secrets only. Passwords need the slow fingerprint in password.mjs
 export function fingerprint(secret) {
@@ -8,30 +8,42 @@ export function fingerprint(secret) {
 }
 
 // After a correct login: make a token and save only its fingerprint
-export function startSession(userId) {
-  db.exec("DELETE FROM sessions WHERE expires_at <= datetime('now')");
-
+export async function startSession(userId) {
   const token = randomBytes(32).toString('hex');
-  db.prepare("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, datetime('now', '+5 minutes'))")
-    .run(fingerprint(token), userId);
+  await change(() => {
+    db.exec("DELETE FROM sessions WHERE expires_at <= datetime('now')");
+    db.prepare("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, datetime('now', '+5 minutes'))")
+      .run(fingerprint(token), userId);
+  });
   return token;
+}
+
+// Whose token is this? undefined = nobody's
+export function findSession(token) {
+  if (typeof token !== 'string') return undefined;
+  return db.prepare(`
+    SELECT user_id, token_hash, expires_at <= datetime('now', '+4 minutes') AS needs_time FROM sessions
+    JOIN users ON users.id = sessions.user_id
+    WHERE token_hash = ? AND users.status = 'active'
+      AND expires_at > datetime('now') AND started_at > datetime('now', '-8 hours')
+  `).get(fingerprint(token));
 }
 
 // With every message: who is this? Every use starts the 5 minutes again,
 // but after 8 hours it's over anyway, so a stolen token can't be kept alive forever
 export function checkSession(token) {
-  if (typeof token !== 'string') throw new BankError('please log in again', 401);
-
-  const hash = fingerprint(token);
-  const session = db.prepare(`
-    SELECT sessions.user_id FROM sessions
-    JOIN users ON users.id = sessions.user_id
-    WHERE token_hash = ? AND users.status = 'active'
-      AND expires_at > datetime('now') AND started_at > datetime('now', '-8 hours')
-  `).get(hash);
+  const session = findSession(token);
   if (session === undefined) throw new BankError('please log in again', 401);
 
-  db.prepare("UPDATE sessions SET expires_at = datetime('now', '+5 minutes') WHERE token_hash = ?").run(hash);
+  // Writing is slow, so we do it at most once a minute. If somebody else is writing right now,
+  // skip it: looking at a balance must work even then. The next message tries again
+  if (session.needs_time) {
+    try {
+      db.prepare("UPDATE sessions SET expires_at = datetime('now', '+5 minutes') WHERE token_hash = ?").run(session.token_hash);
+    } catch (error) {
+      if (!isBusy(error)) throw error;
+    }
+  }
   return session.user_id;
 }
 
@@ -43,6 +55,11 @@ export function checkOwner(userId, accountId) {
   if (account === undefined) throw new BankError('account not found');
 }
 
-export function endSession(token) {
-  db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(fingerprint(token));
+export async function endSession(token) {
+  await change(() => db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(fingerprint(token)));
+}
+
+// "Log out everywhere", for when somebody stole a login
+export async function endAllSessions(userId) {
+  await change(() => db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId));
 }

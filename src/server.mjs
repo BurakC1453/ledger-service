@@ -5,19 +5,17 @@ import { BankError } from './bank-error.mjs';
 import { createUser } from './create-user.mjs';
 import { db } from './db.mjs';
 import { deposit } from './deposit.mjs';
-import { checkOwner, checkSession, endSession, startSession } from './guard.mjs';
-import { login } from './login.mjs';
+import { checkOwner, checkSession, endAllSessions, endSession, findSession, startSession } from './guard.mjs';
+import { floodLimit, readLimit } from './limits.mjs';
+import { limitTries, login } from './login.mjs';
 import { openAccount } from './open-account.mjs';
-import { rateLimit } from './rate-limit.mjs';
 import { transfer } from './transfer.mjs';
 import { withdraw } from './withdraw.mjs';
 
-const PORT = Number(process.env.PORT ?? 3000);
+const PORT = readLimit('PORT', 3000);
+const OUR_NAMES = ['127.0.0.1', 'localhost'];
 const app = express();
 app.disable('x-powered-by');
-
-// Joining and logging in are slow on purpose, so nobody may ask for them nonstop
-const loginLimit = rateLimit(Number(process.env.LOGIN_LIMIT ?? 20));
 
 // Browsers and programs in between must not keep private answers
 app.use((req, res, next) => {
@@ -25,8 +23,29 @@ app.use((req, res, next) => {
   next();
 });
 
-// Turn the message's JSON text into an object in req.body
-app.use(express.json());
+// Only our own programs may talk to the bank, not a website that is open in somebody's browser.
+// Browsers add these headers by themselves, and a website can't remove them
+app.use((req, res, next) => {
+  const site = req.get('Sec-Fetch-Site') ?? 'none';
+  if (!OUR_NAMES.includes(req.hostname) || req.get('Origin') !== undefined || site !== 'none') {
+    throw new BankError('websites may not talk to the bank', 403);
+  }
+  next();
+});
+
+// Somebody who is logged in has their own counter, so a flood of strangers can't use it up.
+// Joining and logging in have their own, much lower limit
+const flood = floodLimit(readLimit('MESSAGE_LIMIT', 1000), (req) => {
+  const session = findSession(tokenFrom(req));
+  return session === undefined ? `address ${req.ip}` : `user ${session.user_id}`;
+});
+app.use((req, res, next) => {
+  if (req.method === 'POST' && ['/users', '/sessions'].includes(req.path)) return next();
+  flood(req, res, next);
+});
+
+// Turn the message's JSON text into an object in req.body. Our messages are all short
+app.use(express.json({ limit: '2kb' }));
 app.use((req, res, next) => {
   req.body ??= {};
   next();
@@ -38,29 +57,36 @@ function tokenFrom(req) {
 }
 
 // Join
-app.post('/users', loginLimit, async (req, res) => {
+app.post('/users', async (req, res) => {
+  await limitTries('join', req.ip);
   const userId = await createUser(req.body.username, req.body.password, req.body.name);
   res.status(201).json({ userId });
 });
 
 // Log in
-app.post('/sessions', loginLimit, async (req, res) => {
-  const userId = await login(req.body.username, req.body.password);
-  res.status(201).json({ token: startSession(userId) });
+app.post('/sessions', async (req, res) => {
+  const userId = await login(req.body.username, req.body.password, req.ip);
+  res.status(201).json({ token: await startSession(userId) });
 });
 
 // Log out
-app.delete('/sessions', (req, res) => {
+app.delete('/sessions', async (req, res) => {
   const token = tokenFrom(req);
   checkSession(token);
-  endSession(token);
+  await endSession(token);
   res.json({ message: 'logged out' });
 });
 
+// Log out on every device
+app.delete('/sessions/all', async (req, res) => {
+  await endAllSessions(checkSession(tokenFrom(req)));
+  res.json({ message: 'logged out everywhere' });
+});
+
 // Open an account
-app.post('/accounts', (req, res) => {
+app.post('/accounts', async (req, res) => {
   const userId = checkSession(tokenFrom(req));
-  const accountId = openAccount(userId, req.body.currency);
+  const accountId = await openAccount(userId, req.body.currency);
   res.status(201).json({ accountId });
 });
 
@@ -70,26 +96,26 @@ app.get('/accounts', (req, res) => {
   res.json(db.prepare('SELECT id, currency, balance, status FROM accounts WHERE user_id = ?').all(userId));
 });
 
-// See what happened on my account: /accounts/1/history?page=2
+// See what happened on my account: /accounts/1/history, and older rows with ?before=<next>
 app.get('/accounts/:id/history', (req, res) => {
   const userId = checkSession(tokenFrom(req));
   const accountId = Number(req.params.id);
   checkOwner(userId, accountId);
-  res.json(accountHistory(accountId, Number(req.query.page ?? 1)));
+  res.json(accountHistory(accountId, req.query.before));
 });
 
 // Send money
-app.post('/transfers', (req, res) => {
+app.post('/transfers', async (req, res) => {
   const { senderId, receiverId, amount, shownBalance, requestId } = req.body;
   const userId = checkSession(tokenFrom(req));
   checkOwner(userId, senderId);
-  const balance = transfer(senderId, receiverId, amount, shownBalance, requestId);
+  const balance = await transfer(userId, senderId, receiverId, amount, shownBalance, requestId);
   res.status(201).json({ balance });
 });
 
 // Cash only moves through an ATM, so the machine and the customer must both prove who they are
 function cashRequest(type, moveMoney) {
-  return (req, res) => {
+  return async (req, res) => {
     const { accountId, amount, requestId } = req.body;
     const atmId = checkAtm(req.get('Atm-Key'));
 
@@ -99,7 +125,7 @@ function cashRequest(type, moveMoney) {
 
     const userId = checkSession(tokenFrom(req));
     checkOwner(userId, accountId);
-    res.status(201).json({ balance: moveMoney(accountId, amount, atmId, requestId) });
+    res.status(201).json({ balance: await moveMoney(accountId, amount, atmId, requestId) });
   };
 }
 

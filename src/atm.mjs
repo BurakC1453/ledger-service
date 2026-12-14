@@ -1,19 +1,19 @@
 import { randomBytes } from 'node:crypto';
 import { BankError } from './bank-error.mjs';
-import { db } from './db.mjs';
+import { change, db } from './db.mjs';
 import { fingerprint } from './guard.mjs';
 import { checkRequestId } from './receipt.mjs';
 
 // When a machine is installed: make its own secret key and save only the fingerprint
-export function addAtm(place) {
+export async function addAtm(place) {
   const key = randomBytes(32).toString('hex');
-  const result = db.prepare('INSERT INTO atms (place, key_hash) VALUES (?, ?)').run(place, fingerprint(key));
+  const result = await change(() => db.prepare('INSERT INTO atms (place, key_hash) VALUES (?, ?)').run(place, fingerprint(key)));
   return { atmId: result.lastInsertRowid, key };
 }
 
 // When a machine is stolen: its key stops working, the other machines don't notice
-export function closeAtm(atmId) {
-  const result = db.prepare("UPDATE atms SET status = 'closed' WHERE id = ?").run(atmId);
+export async function closeAtm(atmId) {
+  const result = await change(() => db.prepare("UPDATE atms SET status = 'closed' WHERE id = ?").run(atmId));
   if (result.changes === 0) throw new BankError('ATM not found');
 }
 

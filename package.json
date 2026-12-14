@@ -6,6 +6,7 @@
   "scripts": {
     "start": "node src/server.mjs",
     "atm": "node tools/atm.mjs",
+    "check": "node tools/check.mjs",
     "test": "node --test \"tests/*.test.mjs\""
   },
   "dependencies": {

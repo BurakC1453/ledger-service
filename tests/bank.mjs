@@ -4,13 +4,14 @@ import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { request } from 'node:http';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 const root = process.env.BANK_ROOT ?? join(import.meta.dirname, '..');
-export const PASSWORD = 'kedi12345';
+export const PASSWORD = 'mavi-kedi-dans';
 
 async function freePort() {
   const server = createServer().listen(0, '127.0.0.1');
@@ -22,7 +23,7 @@ async function freePort() {
 }
 
 // servers: how many copies of the server share the same database
-export async function startBank({ servers = 1, loginLimit = 100_000 } = {}) {
+export async function startBank({ servers = 1, loginLimit = 100_000, messageLimit = 1_000_000 } = {}) {
   const folder = mkdtempSync(join(tmpdir(), 'bank-test-'));
   const file = join(folder, 'bank.db');
   const db = new DatabaseSync(file, { timeout: 5000 });
@@ -35,7 +36,7 @@ export async function startBank({ servers = 1, loginLimit = 100_000 } = {}) {
   for (let i = 0; i < servers; i++) {
     const port = await freePort();
     const program = spawn(process.execPath, [join(root, 'src', 'server.mjs')], {
-      env: { ...process.env, PORT: String(port), BANK_DB: file, LOGIN_LIMIT: String(loginLimit) },
+      env: { ...process.env, PORT: String(port), BANK_DB: file, LOGIN_LIMIT: String(loginLimit), MESSAGE_LIMIT: String(messageLimit) },
     });
     program.stderr.on('data', (text) => { bank.errors += text; });
     await Promise.race([
@@ -45,6 +46,12 @@ export async function startBank({ servers = 1, loginLimit = 100_000 } = {}) {
     programs.push(program);
     urls.push(`http://127.0.0.1:${port}`);
   }
+
+  // Like another program that has unsaved changes in bank.db. Gives back a function that lets go
+  bank.holdTheFile = () => {
+    db.exec('BEGIN EXCLUSIVE'); // the strongest lock there is
+    return () => db.exec('ROLLBACK');
+  };
 
   let next = 0;
   // Sends one message. text: send exactly this instead of JSON
@@ -56,6 +63,16 @@ export async function startBank({ servers = 1, loginLimit = 100_000 } = {}) {
     const response = await fetch(url + path, { method, headers, body: text ?? (body && JSON.stringify(body)) });
     return { status: response.status, headers: response.headers, body: await response.json() };
   };
+
+  // For headers that fetch doesn't let us change. from: another address of this computer, like 127.0.0.2
+  bank.rawSend = (method, path, { headers = {}, text, from } = {}) => new Promise((resolve, reject) => {
+    const message = request(urls[0] + path, { method, headers, localAddress: from }, (answer) => {
+      answer.resume();
+      answer.on('end', () => resolve({ status: answer.statusCode }));
+    });
+    message.on('error', reject);
+    message.end(text);
+  });
 
   bank.addAtm = (key = randomUUID()) => {
     const hash = createHash('sha256').update(key).digest('hex');

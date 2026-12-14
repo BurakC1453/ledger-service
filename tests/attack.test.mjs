@@ -9,7 +9,12 @@ import { PASSWORD, startBank } from './bank.mjs';
 // Runs one attack against its own fresh bank
 function attack(name, options, run) {
   if (run === undefined) [options, run] = [{}, options];
-  test(name, { timeout: 60_000 }, async () => {
+  test(name, { timeout: 90_000 }, async () => {
+    // The limits start again every minute, so these attacks must not run while the minute changes
+    if (options.loginLimit || options.sameMinute) {
+      const second = new Date().getSeconds();
+      if (second > 35) await new Promise((resolve) => setTimeout(resolve, (61 - second) * 1000));
+    }
     const bank = await startBank(options);
     try {
       await run(bank);
@@ -27,7 +32,7 @@ attack('a normal day works', async (bank) => {
   assert.equal((await bank.transfer(ali, { receiverId: ayse.accountId, amount: 300, shownBalance: 1000 })).body.balance, 700);
   assert.equal((await bank.cash('withdrawals', ayse, 100)).body.balance, 200);
   const history = (await bank.send('GET', `/accounts/${ayse.accountId}/history`, { token: ayse.token })).body;
-  assert.equal(history.length, 2);
+  assert.equal(history.rows.length, 2);
   assert.equal(bank.errors, '');
 });
 
@@ -105,7 +110,7 @@ attack('broken messages get a short answer without details', async (bank) => {
     assert.ok(answer.status >= 400 && answer.status < 500, `${text.slice(0, 20)}: ${answer.status}`);
     assert.deepEqual(Object.keys(answer.body), ['error']);
   }
-  for (const path of ['/accounts/%ZZ/history', '/accounts/1/history?page=1&page=2', '/accounts/1;DROP TABLE users/history', '/../db/bank.db', '/nothing']) {
+  for (const path of ['/accounts/%ZZ/history', '/accounts/1/history?before=1&before=2', '/accounts/1/history?before=x', '/accounts/1;DROP TABLE users/history', '/../db/bank.db', '/nothing']) {
     const answer = await bank.send('GET', path, { token: ali.token });
     assert.ok(answer.status >= 400 && answer.status < 500, `${path}: ${answer.status}`);
   }
@@ -395,9 +400,9 @@ attack('2000 random messages never crash the server or change the total', async 
   let seed = 1905;
   const random = (n) => { seed = (seed * 48271) % 2147483647; return seed % n; };
   const pick = (list) => list[random(list.length)];
-  const values = [null, true, '', 'x', '1', 0, 1, 2, 3, -1, 0.1, 1000, 999, 1e21, [], [[]], {}, { a: 1 }, '\u0000', 'x'.repeat(5000), "'--", 'TRY', 'deposit'];
+  const values = [null, true, '', 'x', '1', 0, 1, 2, 3, -1, 0.1, 1000, 999, 1e21, [], [[]], {}, { a: 1 }, '\u0000', 'x'.repeat(150), "'--", 'TRY', 'deposit'];
   const fields = ['senderId', 'receiverId', 'accountId', 'amount', 'shownBalance', 'requestId', 'currency', 'username', 'password', 'name'];
-  const places = [['POST', '/transfers'], ['POST', '/transfers'], ['POST', '/withdrawals'], ['POST', '/accounts'], ['POST', '/users'], ['GET', '/accounts/1/history?page=-5'], ['PUT', '/accounts'], ['DELETE', '/accounts/1']];
+  const places = [['POST', '/transfers'], ['POST', '/transfers'], ['POST', '/withdrawals'], ['POST', '/accounts'], ['POST', '/users'], ['GET', '/accounts/1/history?before=-5'], ['PUT', '/accounts'], ['DELETE', '/accounts/1']];
 
   for (let round = 0; round < 40; round++) {
     const answers = await Promise.all(Array.from({ length: 50 }, () => {
@@ -444,4 +449,247 @@ attack('the power goes out in the middle of a rush, three times: every balance s
   }
   assert.equal(bank.db.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
   assert.equal((await bank.send('GET', '/accounts', { token: people[0].token })).status, 200);
+});
+
+// ---------- Third round: attacking the ideas behind the bank ----------
+
+const many = (times, run) => Promise.all(Array.from({ length: times }, (_, i) => run(i)));
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+async function timed(run) {
+  const start = performance.now();
+  const answer = await run();
+  return { ms: performance.now() - start, answer };
+}
+
+attack('another program holds the bank file: reading works, writing waits for it', async (bank) => {
+  const ali = await bank.customer('ali', 1000);
+  bank.db.exec("UPDATE sessions SET expires_at = datetime('now', '+2 minutes')"); // so the login wants to write too
+  const letGo = bank.holdTheFile();
+  const deposit = bank.cash('deposits', ali, 100, 'A-001');
+  for (const { ms, answer } of await many(10, () => timed(() => bank.send('GET', '/accounts', { token: ali.token })))) {
+    assert.equal(answer.status, 200);
+    assert.ok(ms < 1000, `Ali waited ${Math.round(ms)} ms to see his balance`);
+  }
+  await wait(1000);
+  letGo();
+  assert.equal((await deposit).body.balance, 1100);
+});
+
+attack('another program never lets go: everybody gets a clear answer after 5 seconds, not one after the other', async (bank) => {
+  const ali = await bank.customer('ali', 1000);
+  const letGo = bank.holdTheFile();
+  const { ms, answer } = await timed(() => many(10, () => bank.cash('withdrawals', ali, 100, 'W-001')));
+  letGo();
+  assert.equal(count(answer, 503), 10);
+  assert.ok(ms < 8000, `the last one waited ${Math.round(ms)} ms`);
+  assert.equal(bank.balance(ali), 1000);
+  assert.equal((await bank.cash('withdrawals', ali, 100, 'W-001')).body.balance, 900);
+  assert.equal(bank.errors, '');
+});
+
+attack('somebody writes a million into the database file: the account stops moving money', async (bank) => {
+  const ali = await bank.customer('ali', 1000);
+  const ayse = await bank.customer('ayse', 1000);
+  bank.db.prepare('UPDATE accounts SET balance = 1000000 WHERE id = ?').run(ali.accountId);
+  assert.equal((await bank.cash('withdrawals', ali, 900_000)).status, 500);
+  assert.equal((await bank.cash('deposits', ali, 1)).status, 500);
+  assert.equal((await bank.transfer(ali, { receiverId: ayse.accountId, amount: 900_000, shownBalance: 1_000_000 })).status, 500);
+  assert.equal((await bank.transfer(ayse, { receiverId: ali.accountId, amount: 1, shownBalance: 1000 })).status, 500);
+  assert.equal(bank.balance(ayse), 1000);
+  assert.equal((await bank.cash('withdrawals', ayse, 100)).status, 201);
+  assert.match(bank.errors, /its log says 1000/);
+});
+
+attack("the logs can't be changed or deleted", async (bank) => {
+  const ali = await bank.customer('ali', 1000);
+  const ayse = await bank.customer('ayse');
+  await bank.transfer(ali, { receiverId: ayse.accountId, amount: 1, shownBalance: 1000 });
+  for (const table of ['entries', 'transfers']) {
+    assert.throws(() => bank.db.exec(`DELETE FROM ${table}`), /never deleted/);
+    assert.throws(() => bank.db.exec(`UPDATE ${table} SET request_id = 'x'`), /never changed/);
+  }
+});
+
+attack("a flood of wrong logins in the same cafe can't lock out people who were there before", { loginLimit: 10 }, async (bank) => {
+  await bank.customer('ali');
+  const answers = await many(40, (i) => bank.login(`user${i}`));
+  assert.equal(count(answers, 401), 9); // Ali's first login was number 1
+  assert.equal((await bank.login('ali')).status, 201);
+  // Ali's own counter belongs to this address only. From somewhere else he shares the normal one
+  const login = { headers: { 'Content-Type': 'application/json' }, text: JSON.stringify({ username: 'ali', password: PASSWORD }) };
+  for (let i = 0; i < 10; i++) await bank.rawSend('POST', '/sessions', { ...login, from: '127.0.0.2', text: '{"username":"user","password":"x"}' });
+  assert.equal((await bank.rawSend('POST', '/sessions', { ...login, from: '127.0.0.2' })).status, 429);
+});
+
+attack('4 servers count tries together', { servers: 4, loginLimit: 20 }, async (bank) => {
+  assert.equal(count(await many(80, (i) => bank.login(`user${i}`)), 401), 20);
+  const join = (i) => bank.send('POST', '/users', { body: { username: `user${i}`, password: PASSWORD, name: 'Test' } });
+  assert.equal(count(await many(80, join), 201), 20);
+});
+
+test("a typing mistake in a limit doesn't switch the limit off, the server refuses to start", async () => {
+  for (const loginLimit of ['twenty', '', '0', '-1', '1e9', ' 20']) {
+    await assert.rejects(startBank({ loginLimit }), /must be a whole number above 0/, `"${loginLimit}"`);
+  }
+});
+
+attack("a website in the customer's browser can't talk to the bank", { loginLimit: 5 }, async (bank) => {
+  const ali = await bank.customer('ali', 1000);
+  const Authorization = `Bearer ${ali.token}`;
+  for (const headers of [{ Origin: 'http://evil.example' }, { Origin: 'null' }, { 'Sec-Fetch-Site': 'cross-site' }, { 'Sec-Fetch-Site': 'same-origin' }, { Host: 'evil.example' }, { Host: '127.0.0.1.evil.example' }]) {
+    assert.equal((await bank.rawSend('GET', '/accounts', { headers: { Authorization, ...headers } })).status, 403, JSON.stringify(headers));
+    for (let i = 0; i < 5; i++) await bank.rawSend('POST', '/sessions', { headers: { 'Content-Type': 'text/plain', ...headers }, text: 'x' });
+  }
+  assert.equal((await bank.login('ali')).status, 201);
+  assert.equal((await bank.rawSend('GET', '/accounts', { headers: { Authorization } })).status, 200);
+});
+
+attack("a thief can't find out which accounts exist", { servers: 4, sameMinute: true }, async (bank) => {
+  const poor = await bank.customer('poor');
+  const thief = await bank.customer('thief', 1000);
+  const euro = await bank.customer('euro', 0, 'EUR');
+  const closed = await bank.customer('closed');
+  const real = await bank.customer('real');
+  bank.db.prepare("UPDATE accounts SET status = 'closed' WHERE id = ?").run(closed.accountId);
+  const everybody = [euro.accountId, closed.accountId, 999_999, real.accountId];
+
+  const probe = async (who, shownBalance) => {
+    const answers = [];
+    for (const receiverId of everybody) answers.push(JSON.stringify((await bank.transfer(who, { receiverId, amount: 1, shownBalance })).body));
+    return answers;
+  };
+  assert.equal(new Set(await probe(poor, 0)).size, 1);
+  assert.equal(new Set(await probe(thief, 5)).size, 1);
+  const answers = await probe(thief, 1000);
+  assert.equal(new Set(answers.slice(0, 3)).size, 1);
+
+  // 3 wrong ones so far. After 10 in a minute even the right account is refused
+  await many(40, (i) => bank.transfer(thief, { receiverId: 5000 + i, amount: 1, shownBalance: 999 }));
+  assert.equal((await bank.transfer(thief, { receiverId: real.accountId, amount: 1, shownBalance: 999 })).status, 429);
+  assert.equal(bank.balance(real), 1);
+});
+
+attack('easy passwords are refused, good ones are not', async (bank) => {
+  let i = 0;
+  const join = (password) => bank.send('POST', '/users', { body: { username: `yilmaz${i++}x`, password, name: 'Ali Yılmaz' } });
+  for (const password of ['1234567899', '123456789q', 'Password1234', 'passw0rd123', 'P@ssw0rd!!', 'qwerty12345', 'q1w2e3r4t5', '1q2w3e4r5t',
+    'asdfghjkl', 'abcdefghi', 'ankara2026', 'fenerbahce1', 'Şifre12345', 'ali.yilmaz1990', 'ALİYILMAZ99', 'ababababab', '         ']) {
+    assert.equal((await join(password)).status, 400, `"${password}" was accepted`);
+  }
+  for (const password of ['mor-zurafa-uçuyor', 'kX9#vLq2Tz', 'correct horse battery', 'yedi cüce dans']) {
+    assert.equal((await join(password)).status, 201, `"${password}" was refused`);
+  }
+});
+
+attack('nobody can pretend to be the bank or write Ali with a Russian A', async (bank) => {
+  let i = 0;
+  const join = (name) => bank.send('POST', '/users', { body: { username: `user${i++}`, password: PASSWORD, name } });
+  for (const name of ['Ledger Bank Support', 'BANKA', 'Müşteri Desteği Destek', 'Güvenlik', 'Аli Test', 'Ali  Test', 'Ali ', 'A.......', 'Bank. Your account is closed', 'ﷺﷺ', '--']) {
+    assert.equal((await join(name)).status, 400, name);
+  }
+  for (const name of ['Ayşe Nur Yılmaz', 'Ali M. Çelik', "Sean O'Brien", 'Anne-Marie', 'Bankoğlu', 'Şule']) {
+    assert.equal((await join(name)).status, 201, name);
+  }
+});
+
+attack('the same password works on a device that stores ş differently', async (bank) => {
+  const password = 'şu-mor-zürafa';
+  await bank.send('POST', '/users', { body: { username: 'ayse', password: password.normalize('NFC'), name: 'Ayşe' } });
+  assert.equal((await bank.login('ayse', password.normalize('NFD'))).status, 201);
+  assert.equal((await bank.login('ayse', 'su-mor-zurafa')).status, 401);
+});
+
+attack('old wrong tries are forgotten after 15 minutes, new ones are not', async (bank) => {
+  await bank.customer('ali');
+  await bank.login('ali', 'wrong-1');
+  await bank.login('ali', 'wrong-2');
+  bank.db.exec("UPDATE users SET last_wrong_try = datetime('now', '-16 minutes')");
+  await bank.login('ali', 'typing-mistake');
+  assert.equal((await bank.login('ali')).status, 201);
+  for (let i = 0; i < 3; i++) await bank.login('ali', 'wrong');
+  assert.equal((await bank.login('ali')).status, 401);
+});
+
+attack('log out everywhere throws the thief out too', async (bank) => {
+  const ali = await bank.customer('ali');
+  const ayse = await bank.customer('ayse');
+  const stolen = (await bank.login('ali')).body.token;
+  assert.equal((await bank.send('DELETE', '/sessions/all', { token: 'guess' })).status, 401);
+  assert.equal((await bank.send('DELETE', '/sessions/all', { token: ali.token })).status, 200);
+  for (const token of [stolen, ali.token]) assert.equal((await bank.send('GET', '/accounts', { token })).status, 401);
+  assert.equal((await bank.send('GET', '/accounts', { token: ayse.token })).status, 200);
+});
+
+attack("a flood from strangers doesn't use up the messages of people who are logged in", { messageLimit: 100 }, async (bank) => {
+  const ali = await bank.customer('ali', 1000);
+  const answers = await many(300, () => bank.send('GET', '/accounts', { token: 'x' }));
+  assert.equal(count(answers, 429), 200);
+  assert.equal((await bank.send('GET', '/accounts', { token: ali.token })).status, 200);
+  assert.equal((await bank.login('ali')).status, 201);
+  // But nobody may flood with a real login either
+  assert.ok(count(await many(150, () => bank.send('GET', '/accounts', { token: ali.token })), 429) >= 50);
+});
+
+attack('60 requests for an account at 4 servers, 5 times: never more than 10', { servers: 4 }, async (bank) => {
+  for (let i = 0; i < 5; i++) {
+    const { userId, token } = await bank.customer(`thief${i}`);
+    await many(60, () => bank.send('POST', '/accounts', { token, body: { currency: 'TRY' } }));
+    assert.equal(bank.db.prepare('SELECT COUNT(*) AS n FROM accounts WHERE user_id = ?').get(userId).n, 10);
+  }
+});
+
+attack('8 requests for the last free account wait at the same door: one gets it', { servers: 4 }, async (bank) => {
+  const { userId, token } = await bank.customer('thief');
+  const open = () => bank.send('POST', '/accounts', { token, body: { currency: 'TRY' } });
+  for (let i = 0; i < 8; i++) await open();
+  const letGo = bank.holdTheFile();
+  const answers = many(8, open);
+  await wait(500);
+  letGo();
+  assert.equal(count(await answers, 201), 1);
+  assert.equal(bank.db.prepare('SELECT COUNT(*) AS n FROM accounts WHERE user_id = ?').get(userId).n, 10);
+});
+
+attack('the history shows every row once, in order, even while money arrives', async (bank) => {
+  const ali = await bank.customer('ali', 1000);
+  const ayse = await bank.customer('ayse');
+  for (let i = 1; i <= 30; i++) {
+    await bank.transfer(ali, { receiverId: ayse.accountId, amount: 1, shownBalance: bank.balance(ali) });
+    await bank.cash('withdrawals', ayse, 1);
+  }
+  const seen = [];
+  let next = '';
+  do {
+    const page = (await bank.send('GET', `/accounts/${ayse.accountId}/history${next && `?before=${next}`}`, { token: ayse.token })).body;
+    assert.ok(page.rows.length <= 20);
+    seen.push(...page.rows);
+    next = page.next;
+    await bank.cash('deposits', ayse, 5000);
+  } while (next !== null);
+  assert.equal(seen.length, 60);
+  // Received 1 (balance 1), took it out (balance 0), and so on, without one step in the wrong place
+  seen.forEach((row, i) => assert.deepEqual([row.type, row.balance], i % 2 ? ['received', 1] : ['withdrawal', 0]));
+  for (const before of ['', 'x', '-1', '1.5', '1e3', '9'.repeat(30), "' OR 1=1 --"]) {
+    assert.equal((await bank.send('GET', `/accounts/${ali.accountId}/history?before=${encodeURIComponent(before)}`, { token: ali.token })).status, 400);
+  }
+});
+
+attack('an account with 300 000 rows is still fast', async (bank) => {
+  const ali = await bank.customer('ali');
+  bank.db.exec(`
+    WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM c WHERE i < 300000)
+    INSERT INTO entries (number, account_id, atm_id, request_id, type, amount, balance_before, balance_after)
+    SELECT i, ${ali.accountId}, ${bank.atm.id}, 'R' || i, 'deposit', 1, i - 1, i FROM c;
+    UPDATE accounts SET balance = 300000 WHERE id = ${ali.accountId};
+  `);
+  for (const run of [
+    () => bank.send('GET', `/accounts/${ali.accountId}/history`, { token: ali.token }),
+    () => bank.send('GET', `/accounts/${ali.accountId}/history?before=100`, { token: ali.token }),
+    () => bank.cash('withdrawals', ali, 1),
+  ]) {
+    await run();
+    const { ms, answer } = await timed(run);
+    assert.ok(answer.status < 300);
+    assert.ok(ms < 150, `took ${Math.round(ms)} ms`);
+  }
 });

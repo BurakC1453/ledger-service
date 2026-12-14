@@ -9,11 +9,17 @@
 
 PRAGMA foreign_keys = ON;
 
+-- Make this number 1 higher when the tables change (also in src/db.mjs),
+-- so the server notices an old bank.db
+PRAGMA user_version = 2;
+
 -- Tables needed (full list of rules: README, Step 1):
 --   users       username (unique, ignoring case), password hash, name (what others see),
 --               created date, status,
---               failed logins, locked until (empty = not locked)
+--               failed logins, last wrong try, locked until (empty = not locked)
 --   sessions    who is logged in: fingerprint of the token, user, started at, expires at
+--   known_places  addresses where a user has logged in before
+--   tries       how often somebody tried something this minute (shared by all servers)
 --   accounts    belongs to one user, currency, balance, status, created date
 --   transfers   sender account, receiver account, receipt number (request_id), amount,
 --               both accounts' balance before/after, date
@@ -21,6 +27,9 @@ PRAGMA foreign_keys = ON;
 --   entries     deposits / withdrawals: account, ATM, receipt number (request_id),
 --               type, amount,
 --               balance before/after, date
+--
+--   number (transfers and entries): which movement of the whole bank it was, one line for both tables.
+--               Two movements can have the same time, but never the same number
 --
 -- Rules to remember:
 --   * ids = exactly INTEGER PRIMARY KEY (BIGINT PRIMARY KEY won't auto-number)
@@ -45,6 +54,7 @@ CREATE TABLE users
     created_date TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'closed')),
     failed_logins INTEGER NOT NULL DEFAULT 0 CHECK (typeof(failed_logins) = 'integer' AND failed_logins >= 0),
+    last_wrong_try TEXT,
     locked_until TEXT
 );
 
@@ -55,6 +65,23 @@ CREATE TABLE sessions
     user_id INTEGER NOT NULL REFERENCES users(id),
     started_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     expires_at TEXT NOT NULL
+);
+
+-- known_places
+CREATE TABLE known_places
+(
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    address TEXT NOT NULL,
+    PRIMARY KEY (user_id, address)
+);
+
+-- tries
+CREATE TABLE tries
+(
+    who TEXT NOT NULL,
+    minute INTEGER NOT NULL,
+    count INTEGER NOT NULL,
+    PRIMARY KEY (who, minute)
 );
 
 -- accounts
@@ -72,6 +99,7 @@ CREATE TABLE accounts
 CREATE TABLE transfers
 (
     id INTEGER PRIMARY KEY,
+    number INTEGER NOT NULL UNIQUE,
     sender_account_id INTEGER NOT NULL REFERENCES accounts(id),
     request_id TEXT NOT NULL,
     receiver_account_id INTEGER NOT NULL REFERENCES accounts(id) CHECK (sender_account_id <> receiver_account_id),
@@ -80,7 +108,7 @@ CREATE TABLE transfers
     sender_balance_after BIGINT NOT NULL CHECK (typeof(sender_balance_after) = 'integer' AND sender_balance_after >= 0),
     receiver_balance_before BIGINT NOT NULL CHECK (typeof(receiver_balance_before) = 'integer' AND receiver_balance_before >= 0),
     receiver_balance_after BIGINT NOT NULL CHECK (typeof(receiver_balance_after) = 'integer' AND receiver_balance_after >= 0),
-    created_date TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    created_date TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now')),
     CHECK (sender_balance_after = sender_balance_before - amount),
     CHECK (receiver_balance_after = receiver_balance_before + amount),
     UNIQUE (sender_account_id, request_id)
@@ -100,6 +128,7 @@ CREATE TABLE atms
 CREATE TABLE entries
 (
     id INTEGER PRIMARY KEY,
+    number INTEGER NOT NULL UNIQUE,
     account_id INTEGER NOT NULL REFERENCES accounts(id),
     atm_id INTEGER NOT NULL REFERENCES atms(id),
     request_id TEXT NOT NULL,
@@ -107,12 +136,19 @@ CREATE TABLE entries
     amount BIGINT NOT NULL CHECK (typeof(amount) = 'integer' AND amount > 0),
     balance_before BIGINT NOT NULL CHECK (typeof(balance_before) = 'integer' AND balance_before >= 0),
     balance_after BIGINT NOT NULL CHECK (typeof(balance_after) = 'integer' AND balance_after >= 0),
-    created_date TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    created_date TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now')),
     CHECK ((type = 'deposit' AND balance_after = balance_before + amount) OR (type = 'withdrawal' AND balance_after = balance_before - amount)),
     UNIQUE (atm_id, request_id)
 );
 
--- indexes: find one account's history without reading every row in the bank
-CREATE INDEX entries_account ON entries (account_id);
--- (the sender doesn't need one: UNIQUE (sender_account_id, request_id) already made it)
-CREATE INDEX transfers_receiver ON transfers (receiver_account_id);
+-- indexes: find one account's history without reading every row in the bank.
+-- The amount is in there too, so adding up an account's log doesn't have to open every row
+CREATE INDEX entries_account ON entries (account_id, number, type, amount);
+CREATE INDEX transfers_sender ON transfers (sender_account_id, number, amount);
+CREATE INDEX transfers_receiver ON transfers (receiver_account_id, number, amount);
+
+-- Logs can't be changed or deleted, not even by a mistake in our own code
+CREATE TRIGGER entries_no_update BEFORE UPDATE ON entries BEGIN SELECT RAISE(ABORT, 'logs are never changed'); END;
+CREATE TRIGGER entries_no_delete BEFORE DELETE ON entries BEGIN SELECT RAISE(ABORT, 'logs are never deleted'); END;
+CREATE TRIGGER transfers_no_update BEFORE UPDATE ON transfers BEGIN SELECT RAISE(ABORT, 'logs are never changed'); END;
+CREATE TRIGGER transfers_no_delete BEFORE DELETE ON transfers BEGIN SELECT RAISE(ABORT, 'logs are never deleted'); END;
