@@ -24,7 +24,7 @@ async function freePort() {
 }
 
 // servers: how many copies of the server share the same database
-export async function startBank({ servers = 1, loginLimit = 100_000, messageLimit = 1_000_000 } = {}) {
+export async function startBank({ servers = 1, loginLimit = 100_000, messageLimit = 1_000_000, freePerDay = 100_000 } = {}) {
   const folder = mkdtempSync(join(tmpdir(), 'bank-test-'));
   const file = join(folder, 'bank.db');
   const db = new DatabaseSync(file, { timeout: 5000 });
@@ -37,7 +37,7 @@ export async function startBank({ servers = 1, loginLimit = 100_000, messageLimi
   for (let i = 0; i < servers; i++) {
     const port = await freePort();
     const program = spawn(process.execPath, [join(root, 'src', 'server.mjs')], {
-      env: { ...process.env, PORT: String(port), BANK_DB: file, LOGIN_LIMIT: String(loginLimit), MESSAGE_LIMIT: String(messageLimit) },
+      env: { ...process.env, PORT: String(port), BANK_DB: file, LOGIN_LIMIT: String(loginLimit), MESSAGE_LIMIT: String(messageLimit), FREE_PER_DAY: String(freePerDay) },
     });
     program.stderr.on('data', (text) => { bank.errors += text; });
     await Promise.race([

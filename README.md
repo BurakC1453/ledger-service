@@ -32,6 +32,7 @@ ledger-service/
 │   ├── atm.mjs          ← Case #8: the machines and their secret keys
 │   ├── withdrawal-result.mjs ← Case #12: did the cash come out? If not, give the money back
 │   ├── account-history.mjs ← Case #10: what happened on an account, 20 rows at a time
+│   ├── approval.mjs     ← Case #13: the password for more than 1000 in 24 hours
 │   ├── receipt.mjs      ← checks the receipt number of a message
 │   ├── check-log.mjs    ← is the balance exactly what the log says?
 │   ├── limits.mjs       ← only so many logins, messages and wrong receivers per minute
@@ -87,7 +88,8 @@ Run it after every change. If a new weakness is found, add the attack first, the
   could get their own 3 tries. Asking the customer's phone would help too.
 - **Who may open the file `bank.db`.** Every Windows user of this computer can change it. A changed balance is noticed
   (`npm run check`, and the account stops moving money), but somebody who also adds a fitting log row isn't.
-- **No highest amount** for one deposit, withdrawal or transfer.
+- **A stolen phone at an ATM.** Transfers above 1000 a day need the password, but a withdrawal doesn't yet.
+- **No highest amount** for one deposit or withdrawal.
 - **Two customers can have the same name**, and the history shows only the name.
 - **A stolen ATM key** can create money until the machine is closed. A limit per machine and per day would help.
 - **Signing up tells if a username is taken.** Only the limit of 20 per minute slows that down.
@@ -156,11 +158,11 @@ every change keep the balance and the log correct.
 | Table | Holds |
 |-------|-------|
 | `users` | username, password hash, name (what other customers see), created date, status, failed logins, last wrong try, locked until |
-| `sessions` | who is logged in: fingerprint of the token, user, started at (8 hours at most), expires at (5 minutes after the last use) |
+| `sessions` | who is logged in: fingerprint of the token, user, started at (8 hours at most), expires at (5 minutes after the last use), wrong approvals |
 | `accounts` | owner (user), currency, balance, status. One user can have several accounts |
 | `known_places` | addresses where a user has logged in before |
 | `tries` | how often somebody tried something this minute |
-| `transfers` | sender account, receiver account, receipt number, amount, sender's balance before/after, receiver's balance before/after, number, date |
+| `transfers` | sender account, receiver account, receipt number, amount, approved, sender's balance before/after, receiver's balance before/after, number, date |
 | `atms` | place, fingerprint of the machine's secret key, status |
 | `withdrawals` | did the cash come out: waiting (on hold), paid or jammed, who said so, when |
 | `entries` | deposits, withdrawals and money back: account, ATM, receipt number, type, amount, balance before/after, number, date |
@@ -203,6 +205,9 @@ every change keep the balance and the log correct.
 - **Jammed ATM:** after a withdrawal the money is **on hold** until the ATM says `paid` or `jammed`. Jammed → a new row
   `money back`. If the ATM never answers (power cut), it stays on hold until the staff has counted the machine
   (`npm run atm waiting`, then `paid` or `jammed`). The first answer counts.
+- **Approval:** a customer can send 1000 in 24 hours without the password (for each currency, all their accounts
+  together). Above that, every transfer needs the password. Approved transfers and money between their own accounts
+  don't count. 3 wrong passwords log that phone out.
 - **The log check:** before money moves, the account's whole log is added up. It must be exactly the balance, or
   somebody changed the database by hand, and the account stops until a person has looked at it.
 - **Waiting for a busy database** never stops the server: people can keep reading, and a change is tried again for

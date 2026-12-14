@@ -11,17 +11,19 @@ PRAGMA foreign_keys = ON;
 
 -- Make this number 1 higher when the tables change (also in src/db.mjs),
 -- so the server notices an old bank.db
-PRAGMA user_version = 3;
+PRAGMA user_version = 4;
 
 -- Tables needed (full list of rules: README, Step 1):
 --   users       username (unique, ignoring case), password hash, name (what others see),
 --               created date, status,
 --               failed logins, last wrong try, locked until (empty = not locked)
---   sessions    who is logged in: fingerprint of the token, user, started at, expires at
+--   sessions    who is logged in: fingerprint of the token, user, started at, expires at,
+--               wrong approvals (3 = logged out)
 --   known_places  addresses where a user has logged in before
 --   tries       how often somebody tried something this minute (shared by all servers)
 --   accounts    belongs to one user, currency, balance, status, created date
 --   transfers   sender account, receiver account, receipt number (request_id), amount,
+--               approved (1 = the customer typed the password for it),
 --               both accounts' balance before/after, date
 --   atms        the machines: place, fingerprint of the secret key, status
 --   entries     deposits / withdrawals: account, ATM, receipt number (request_id),
@@ -65,7 +67,8 @@ CREATE TABLE sessions
     token_hash TEXT NOT NULL PRIMARY KEY,
     user_id INTEGER NOT NULL REFERENCES users(id),
     started_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    expires_at TEXT NOT NULL
+    expires_at TEXT NOT NULL,
+    wrong_approvals INTEGER NOT NULL DEFAULT 0
 );
 
 -- known_places
@@ -105,6 +108,7 @@ CREATE TABLE transfers
     request_id TEXT NOT NULL,
     receiver_account_id INTEGER NOT NULL REFERENCES accounts(id) CHECK (sender_account_id <> receiver_account_id),
     amount BIGINT NOT NULL CHECK (typeof(amount) = 'integer' AND amount > 0),
+    approved INTEGER NOT NULL CHECK (approved IN (0, 1)),
     sender_balance_before BIGINT NOT NULL CHECK (typeof(sender_balance_before) = 'integer' AND sender_balance_before >= 0),
     sender_balance_after BIGINT NOT NULL CHECK (typeof(sender_balance_after) = 'integer' AND sender_balance_after >= 0),
     receiver_balance_before BIGINT NOT NULL CHECK (typeof(receiver_balance_before) = 'integer' AND receiver_balance_before >= 0),
@@ -161,6 +165,9 @@ CREATE INDEX withdrawals_waiting ON withdrawals (entry_id) WHERE state = 'waitin
 -- The amount is in there too, so adding up an account's log doesn't have to open every row
 CREATE INDEX entries_account ON entries (account_id, number, type, amount);
 CREATE INDEX transfers_sender ON transfers (sender_account_id, number, amount);
+-- for adding up what a customer sent without the password in the last 24 hours
+CREATE INDEX accounts_user ON accounts (user_id);
+CREATE INDEX transfers_not_approved ON transfers (sender_account_id, created_date) WHERE approved = 0;
 CREATE INDEX transfers_receiver ON transfers (receiver_account_id, number, amount);
 
 -- Logs can't be changed or deleted, not even by a mistake in our own code

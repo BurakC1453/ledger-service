@@ -1,5 +1,6 @@
 import express from 'express';
 import { accountHistory } from './account-history.mjs';
+import { approve } from './approval.mjs';
 import { checkAtm, findRepeat } from './atm.mjs';
 import { BankError } from './bank-error.mjs';
 import { createUser } from './create-user.mjs';
@@ -111,12 +112,14 @@ app.get('/accounts/:id/history', (req, res) => {
   res.json(accountHistory(accountId, req.query.before));
 });
 
-// Send money
+// Send money. Above 1000 in 24 hours the customer has to type the password too
 app.post('/transfers', async (req, res) => {
-  const { senderId, receiverId, amount, shownBalance, requestId } = req.body;
-  const userId = checkSession(tokenFrom(req));
+  const { senderId, receiverId, amount, shownBalance, requestId, password } = req.body;
+  const token = tokenFrom(req);
+  const userId = checkSession(token);
   checkOwner(userId, senderId);
-  const balance = await transfer(userId, senderId, receiverId, amount, shownBalance, requestId);
+  const checkApproval = password === undefined ? undefined : () => approve(userId, token, password);
+  const balance = await transfer(userId, senderId, receiverId, amount, shownBalance, requestId, checkApproval);
   res.status(201).json({ balance });
 });
 

@@ -493,7 +493,7 @@ attack('somebody writes a million into the database file: the account stops movi
   bank.db.prepare('UPDATE accounts SET balance = 1000000 WHERE id = ?').run(ali.accountId);
   assert.equal((await bank.cash('withdrawals', ali, 900_000)).status, 500);
   assert.equal((await bank.cash('deposits', ali, 1)).status, 500);
-  assert.equal((await bank.transfer(ali, { receiverId: ayse.accountId, amount: 900_000, shownBalance: 1_000_000 })).status, 500);
+  assert.equal((await bank.transfer(ali, { receiverId: ayse.accountId, amount: 900_000, shownBalance: 1_000_000, password: PASSWORD })).status, 500);
   assert.equal((await bank.transfer(ayse, { receiverId: ali.accountId, amount: 1, shownBalance: 1000 })).status, 500);
   assert.equal(bank.balance(ayse), 1000);
   assert.equal((await bank.cash('withdrawals', ayse, 100)).status, 201);
@@ -788,4 +788,113 @@ attack('the staff can decide when the ATM never answers, and the ATM is too late
   assert.equal((await bank.result('W-001', 'paid')).status, 409);
   assert.match(await bank.tool('atm', 'waiting'), /2\.00[\s\S]*1 on hold/);
   assert.match(await bank.tool('check'), /1 accounts checked, 0 wrong/);
+});
+
+// ---------- Case 13: the thief has Ali's phone, and Ali is still logged in ----------
+
+const LIRA = 100;
+const send = (bank, from, to, lira, more) => bank.transfer(from, { receiverId: to.accountId, amount: lira * LIRA, shownBalance: bank.balance(from), ...more });
+
+attack('the thief gets at most 1000, in one piece, in slices or slowly', async (bank) => {
+  const ali = await bank.customer('ali', 50_000 * LIRA);
+  const thief = await bank.customer('thief');
+  assert.equal((await send(bank, ali, thief, 50_000)).status, 403);
+  assert.equal((await send(bank, ali, thief, 1001)).status, 403);
+  assert.equal(bank.balance(thief), 0);
+  let sent = 0;
+  for (let i = 0; i < 60; i++) sent += (await send(bank, ali, thief, 99)).status === 201 ? 99 : 0;
+  assert.equal(sent, 990);
+  assert.equal((await send(bank, ali, thief, 10)).status, 201);
+  assert.equal((await bank.transfer(ali, { receiverId: thief.accountId, amount: 1, shownBalance: bank.balance(ali) })).status, 403);
+  assert.equal(bank.balance(thief), 1000 * LIRA);
+});
+
+attack('slices at the same moment, from many accounts, at 4 servers: still at most 1000', { servers: 4 }, async (bank) => {
+  const ali = await bank.customer('ali', 900 * LIRA);
+  const thief = await bank.customer('thief');
+  const accounts = [ali];
+  for (let i = 0; i < 9; i++) {
+    const { accountId } = (await bank.send('POST', '/accounts', { token: ali.token, body: { currency: 'TRY' } })).body;
+    accounts.push({ ...ali, accountId });
+    await bank.cash('deposits', accounts.at(-1), 900 * LIRA);
+  }
+  const letGo = bank.holdTheFile(); // everybody waits at the door, then all at once
+  const answers = many(40, (i) => send(bank, accounts[i % 10], thief, 300));
+  await wait(500);
+  letGo();
+  assert.equal(count(await answers, 201), 3);
+  assert.equal(bank.balance(thief), 900 * LIRA);
+});
+
+attack('Ali can pay his rent with the password, and his coffee without it', async (bank) => {
+  const ali = await bank.customer('ali', 50_000 * LIRA);
+  const ayse = await bank.customer('ayse');
+  assert.equal((await send(bank, ali, ayse, 15_000, { password: PASSWORD })).status, 201);
+  assert.equal((await send(bank, ali, ayse, 999)).status, 201);
+  assert.equal((await send(bank, ali, ayse, 2)).status, 403);
+  // A day later
+  bank.db.exec("DROP TRIGGER transfers_no_update; UPDATE transfers SET created_date = strftime('%Y-%m-%d %H:%M:%f', 'now', '-23 hours', '-59 minutes')");
+  assert.equal((await send(bank, ali, ayse, 2)).status, 403);
+  bank.db.exec("UPDATE transfers SET created_date = strftime('%Y-%m-%d %H:%M:%f', 'now', '-24 hours', '-1 second')");
+  assert.equal((await send(bank, ali, ayse, 2)).status, 201);
+});
+
+attack("the thief can't guess the password in the approval screen", { servers: 4 }, async (bank) => {
+  const ali = await bank.customer('ali', 50_000 * LIRA);
+  const thief = await bank.customer('thief');
+  const own = (await bank.login('ali')).body.token;
+  // The right password is the last of 30 guesses at the same moment
+  const guesses = [...Array.from({ length: 29 }, (_, i) => `wrong-${i}`), PASSWORD];
+  bank.db.exec(`
+    CREATE TABLE checked (n INTEGER);
+    CREATE TRIGGER count_approvals AFTER UPDATE OF wrong_approvals ON sessions WHEN NEW.wrong_approvals > 0 BEGIN INSERT INTO checked VALUES (1); END;
+  `);
+  await many(29, (i) => send(bank, ali, thief, 5000, { password: guesses[i] }));
+  assert.equal(bank.db.prepare('SELECT COUNT(*) AS n FROM checked').get().n, 3);
+  assert.equal((await send(bank, ali, thief, 5000, { password: PASSWORD })).status, 401);
+  assert.equal(bank.balance(thief), 0);
+  // Only the stolen phone is logged out, and Ali can still log in
+  assert.equal((await bank.send('GET', '/accounts', { token: own })).status, 200);
+  assert.equal((await bank.login('ali')).status, 201);
+});
+
+attack("strange approvals don't work", async (bank) => {
+  const ali = await bank.customer('ali', 50_000 * LIRA);
+  const thief = await bank.customer('thief', 50_000 * LIRA);
+  for (const password of [null, true, 1, {}, [PASSWORD], { password: PASSWORD }]) {
+    assert.equal((await send(bank, ali, thief, 5000, { password })).status, 403, JSON.stringify(password));
+  }
+  assert.equal((await send(bank, ali, thief, 5000, { approved: true, approved_by: 'ali', userId: thief.userId })).status, 403);
+  assert.equal((await send(bank, ali, thief, 5000, { password: '' })).status, 403);
+  assert.equal(bank.balance(ali), 50_000 * LIRA);
+});
+
+attack('asking for the password happens before anything about the receiver is told', async (bank) => {
+  const ali = await bank.customer('ali', 50_000 * LIRA);
+  const real = await bank.customer('real');
+  const answers = [];
+  for (const accountId of [real.accountId, 999_999]) answers.push((await send(bank, ali, { accountId }, 5000)).body);
+  assert.deepEqual(answers[0], answers[1]);
+});
+
+attack('moving money between your own accounts is free, and is no way around the limit', async (bank) => {
+  const ali = await bank.customer('ali', 50_000 * LIRA);
+  const thief = await bank.customer('thief');
+  const { accountId } = (await bank.send('POST', '/accounts', { token: ali.token, body: { currency: 'TRY' } })).body;
+  const second = { ...ali, accountId };
+  assert.equal((await send(bank, ali, second, 20_000)).status, 201);
+  assert.equal((await send(bank, second, thief, 1000)).status, 201);
+  assert.equal((await send(bank, ali, thief, 1)).status, 403);
+});
+
+attack('an approved transfer sent again gets the first answer, even with a wrong password', async (bank) => {
+  const ali = await bank.customer('ali', 50_000 * LIRA);
+  const ayse = await bank.customer('ayse');
+  const message = { receiverId: ayse.accountId, amount: 5000 * LIRA, shownBalance: 50_000 * LIRA, requestId: 'T-001' };
+  const first = await bank.transfer(ali, { ...message, password: PASSWORD });
+  assert.equal(first.status, 201);
+  for (const password of [PASSWORD, 'wrong', undefined]) {
+    assert.deepEqual((await bank.transfer(ali, { ...message, password })).body, first.body);
+  }
+  assert.equal(bank.balance(ayse), 5000 * LIRA);
 });

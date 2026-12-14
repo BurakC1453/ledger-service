@@ -1,0 +1,47 @@
+import { BankError } from './bank-error.mjs';
+import { change, db } from './db.mjs';
+import { endSession, fingerprint } from './guard.mjs';
+import { readLimit } from './limits.mjs';
+import { limitTries } from './login.mjs';
+import { checkPassword } from './password.mjs';
+
+// So much may leave in 24 hours without the password, in kurus. 100 000 = 1000.00
+const FREE_PER_DAY = readLimit('FREE_PER_DAY', 100_000);
+const MAX_WRONG = 3;
+
+// A thief with the phone has the login, but not the password.
+// All accounts of the customer count together, and slices count as one sum. Money that stayed with
+// the same customer doesn't count, and neither does what was already approved
+export function needsApproval(userId, currency, amount) {
+  const { sent } = db.prepare(`
+    SELECT COALESCE(SUM(transfers.amount), 0) AS sent
+    FROM accounts AS mine
+    JOIN transfers ON transfers.sender_account_id = mine.id
+    JOIN accounts AS other ON other.id = transfers.receiver_account_id
+    WHERE mine.user_id = :userId AND mine.currency = :currency AND other.user_id <> :userId
+      AND approved = 0 AND transfers.created_date > strftime('%Y-%m-%d %H:%M:%f', 'now', '-24 hours')
+  `).get({ userId, currency });
+  return sent + amount > FREE_PER_DAY;
+}
+
+// Is it really the customer? The 3rd wrong password logs this phone out.
+// Strangers can't use this up, because they don't have the login
+export async function approve(userId, token, password) {
+  if (typeof password !== 'string') throw new BankError('wrong password', 403);
+  await limitTries('approval', userId);
+
+  // Counted BEFORE checking, like in login: 100 guesses at the same moment are still only 3 tries
+  const session = await change(() => db.prepare(`
+    UPDATE sessions SET wrong_approvals = wrong_approvals + 1
+    WHERE token_hash = ? AND wrong_approvals < ${MAX_WRONG} RETURNING wrong_approvals
+  `).get(fingerprint(token)));
+  if (session === undefined) throw new BankError('wrong password', 403);
+
+  const user = db.prepare('SELECT password_hash FROM users WHERE id = ?').get(userId);
+  if (!await checkPassword(password, user.password_hash)) {
+    if (session.wrong_approvals < MAX_WRONG) throw new BankError('wrong password', 403);
+    await endSession(token);
+    throw new BankError('3 wrong passwords, please log in again', 401);
+  }
+  await change(() => db.prepare('UPDATE sessions SET wrong_approvals = 0 WHERE token_hash = ?').run(fingerprint(token)));
+}
