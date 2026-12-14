@@ -22,7 +22,10 @@ ledger-service/
 │   ├── db.mjs           ← opens bank.db
 │   ├── deposit.mjs      ← Case #1
 │   ├── withdraw.mjs     ← Case #2
-│   └── transfer.mjs     ← Case #3
+│   ├── transfer.mjs     ← Case #3
+│   ├── create-user.mjs  ← Case #4
+│   ├── password.mjs     ← makes and checks password fingerprints
+│   └── login.mjs        ← Case #5
 ├── javascript/          ← JavaScript practice (not part of the bank)
 │   ├── practice.mjs     ← playground
 │   ├── exercises/       ← 13 exercises, same numbers as the guide's sections
@@ -60,7 +63,7 @@ Later, the Node.js code will connect to `db/bank.db`.
 | 3 | Deposit & withdraw | Transactions (`BEGIN` / `COMMIT` / `ROLLBACK`) | ✅ |
 | 4 | Transfers | Atomic operations, before-check and after-check, balance log | ✅ |
 | 5 | HTTP API | Express, routes, JSON, status codes, input validation | ☐ |
-| 6 | Auth | Password hashing (bcrypt), login tokens | ☐ |
+| 6 | Auth | Password hashing (`scrypt`, built into Node), login tokens | ☐ |
 | 7 | Concurrency test | Many requests at once, SQLite locking (`BEGIN IMMEDIATE`) | ☐ |
 | 8 | Statements & audit log | Queries, indexes, pagination (the new `dekont.txt`) | ☐ |
 | 9 | Tests | Automated tests with `node:test` | ☐ |
@@ -101,7 +104,7 @@ every change keep the balance and the log correct.
 
 | Table | Holds |
 |-------|-------|
-| `users` | username, password hash, created date, status |
+| `users` | username, password hash, created date, status, failed logins, locked until |
 | `accounts` | owner (user), currency, balance, status. One user can have several accounts |
 | `transfers` | sender account, receiver account, amount, sender's balance before/after, receiver's balance before/after, date |
 | deposits / withdrawals | account, amount, type (deposit or withdrawal), balance before/after, date. One table with a type column, or two tables: my choice |

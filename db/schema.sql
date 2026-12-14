@@ -10,7 +10,8 @@
 PRAGMA foreign_keys = ON;
 
 -- Tables needed (full list of rules: README, Step 1):
---   users       username (unique, ignoring case), password hash, created date, status
+--   users       username (unique, ignoring case), password hash, created date, status,
+--               failed logins, locked until (empty = not locked)
 --   accounts    belongs to one user, currency, balance, status, created date
 --   transfers   sender account, receiver account, amount,
 --               both accounts' balance before/after, date
@@ -37,7 +38,9 @@ CREATE TABLE users
     username TEXT NOT NULL UNIQUE COLLATE NOCASE,
     password_hash TEXT NOT NULL,
     created_date TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'closed'))
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'closed')),
+    failed_logins INTEGER NOT NULL DEFAULT 0 CHECK (typeof(failed_logins) = 'integer' AND failed_logins >= 0),
+    locked_until TEXT
 );
 
 -- accounts
