@@ -25,7 +25,8 @@ ledger-service/
 │   ├── transfer.mjs     ← Case #3
 │   ├── create-user.mjs  ← Case #4
 │   ├── password.mjs     ← makes and checks password fingerprints
-│   └── login.mjs        ← Case #5
+│   ├── login.mjs        ← Case #5
+│   └── open-account.mjs ← Case #6
 ├── javascript/          ← JavaScript practice (not part of the bank)
 │   ├── practice.mjs     ← playground
 │   ├── exercises/       ← 13 exercises, same numbers as the guide's sections
