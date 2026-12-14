@@ -1,7 +1,4 @@
-const book = { title: 'Dune', pages: 412 };
+import { DatabaseSync } from 'node:sqlite';
+import { join } from 'node:path';
 
-console.log(book.title);
-
-if (book.pages > 300) {
-  console.log('long book');
-}
+export const db = new DatabaseSync(join(import.meta.dirname, '..', 'db', 'bank.db'));

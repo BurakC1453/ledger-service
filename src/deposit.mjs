@@ -1,0 +1,27 @@
+import { db } from './db.mjs';
+
+export function deposit(accountId, amount) {
+  if (!Number.isSafeInteger(amount) || amount <= 0) {
+    throw new Error('amount must be a whole number above 0');
+  }
+
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const account = db.prepare('SELECT balance, status FROM accounts WHERE id = ?').get(accountId);
+    if (account === undefined) throw new Error('account not found');
+    if (account.status !== 'active') throw new Error('account is closed');
+
+    const newBalance = account.balance + amount;
+    db.prepare('UPDATE accounts SET balance = ? WHERE id = ?').run(newBalance, accountId);
+    db.prepare(`
+      INSERT INTO entries (account_id, type, amount, balance_before, balance_after)
+      VALUES (?, 'deposit', ?, ?, ?)
+    `).run(accountId, amount, account.balance, newBalance);
+
+    db.exec('COMMIT');
+    return newBalance;
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}

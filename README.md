@@ -1,7 +1,8 @@
 # Ledger Service
 
 A banking backend built from scratch: the grown-up version of `bankmechanism.c`.
-All code in this project is written by me. Claude only gives the plan, answers questions and reviews.
+I design it, and I must be able to explain every line. I wrote most of the database schema myself.
+From Step 2 on, Claude writes the code from my decisions, and I explain it and try to break it.
 
 **Stack:** Node.js (v26) · SQLite (built-in `node:sqlite` module, no install needed) → PostgreSQL later
 
