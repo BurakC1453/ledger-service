@@ -30,6 +30,7 @@ ledger-service/
 │   ├── guard.mjs        ← Case #7: who is asking, and is it their account?
 │   ├── server.mjs       ← Case #7: receives the messages and calls the functions above
 │   ├── atm.mjs          ← Case #8: the machines and their secret keys
+│   ├── account-history.mjs ← Case #10: what happened on an account, 20 per page
 │   └── bank-error.mjs   ← errors the customer may see
 ├── tools/
 │   └── atm.mjs          ← for the bank's staff: npm run atm add <place>, npm run atm close <id>
@@ -87,7 +88,7 @@ npm start
 | 5 | HTTP API | Express, routes, JSON, status codes, input validation | ✅ |
 | 6 | Auth | Password hashing (`scrypt`, built into Node), login tokens | ✅ |
 | 7 | Concurrency test | Many requests at once, SQLite locking (`BEGIN IMMEDIATE`) | ✅ |
-| 8 | Statements & audit log | Queries, indexes, pagination (the new `dekont.txt`) | ☐ |
+| 8 | Statements & audit log | Queries, indexes, pagination (the new `dekont.txt`) | ✅ |
 | 9 | Tests | Automated tests with `node:test` | ☐ |
 | 10 | Migrate to PostgreSQL | Differences between databases, row locking, `BIGINT` ids | ☐ |
 

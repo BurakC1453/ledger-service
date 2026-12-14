@@ -106,3 +106,8 @@ CREATE TABLE entries
     CHECK ((type = 'deposit' AND balance_after = balance_before + amount) OR (type = 'withdrawal' AND balance_after = balance_before - amount)),
     UNIQUE (atm_id, request_id)
 );
+
+-- indexes: find one account's history without reading every row in the bank
+CREATE INDEX entries_account ON entries (account_id);
+CREATE INDEX transfers_sender ON transfers (sender_account_id);
+CREATE INDEX transfers_receiver ON transfers (receiver_account_id);

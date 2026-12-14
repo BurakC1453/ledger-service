@@ -1,4 +1,5 @@
 import express from 'express';
+import { accountHistory } from './account-history.mjs';
 import { checkAtm, findRepeat } from './atm.mjs';
 import { BankError } from './bank-error.mjs';
 import { createUser } from './create-user.mjs';
@@ -57,6 +58,14 @@ app.post('/accounts', (req, res) => {
 app.get('/accounts', (req, res) => {
   const userId = checkSession(tokenFrom(req));
   res.json(db.prepare('SELECT id, currency, balance, status FROM accounts WHERE user_id = ?').all(userId));
+});
+
+// See what happened on my account: /accounts/1/history?page=2
+app.get('/accounts/:id/history', (req, res) => {
+  const userId = checkSession(tokenFrom(req));
+  const accountId = Number(req.params.id);
+  checkOwner(userId, accountId);
+  res.json(accountHistory(accountId, Number(req.query.page ?? 1)));
 });
 
 // Send money
