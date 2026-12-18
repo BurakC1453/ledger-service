@@ -100,8 +100,9 @@ export async function startBank({ servers = 1, loginLimit = 100_000, messageLimi
     return { userId: joined.body.userId, username, token, accountId };
   };
 
-  bank.cash = (what, customer, amount, requestId = randomUUID(), atm = bank.atm.key) => bank.send('POST', `/${what}`, {
-    token: customer.token, atm, body: { accountId: customer.accountId, amount, requestId },
+  // password: typed at the ATM, for withdrawals above the limit
+  bank.cash = (what, customer, amount, requestId = randomUUID(), atm = bank.atm.key, password = undefined) => bank.send('POST', `/${what}`, {
+    token: customer.token, atm, body: { accountId: customer.accountId, amount, requestId, password },
   });
 
   // The ATM says what happened to the cash: 'paid' or 'jammed'

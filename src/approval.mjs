@@ -10,18 +10,28 @@ const FREE_PER_DAY = readLimit('FREE_PER_DAY', 100_000);
 const MAX_WRONG = 3;
 
 // A thief with the phone has the login, but not the password.
+// Transfers and ATM withdrawals share the same 1000, or the thief would get 1000 of each.
 // All accounts of the customer count together, and slices count as one sum. Money that stayed with
-// the same customer doesn't count, and neither does what was already approved
+// the same customer doesn't count, a jammed withdrawal doesn't, and neither does what was already approved
 export function needsApproval(userId, currency, amount) {
-  const { sent } = db.prepare(`
-    SELECT COALESCE(SUM(transfers.amount), 0) AS sent
-    FROM accounts AS mine
-    JOIN transfers ON transfers.sender_account_id = mine.id
-    JOIN accounts AS other ON other.id = transfers.receiver_account_id
-    WHERE mine.user_id = :userId AND mine.currency = :currency AND other.user_id <> :userId
-      AND approved = 0 AND transfers.created_date > strftime('%Y-%m-%d %H:%M:%f', 'now', '-24 hours')
-  `).get({ userId, currency });
-  return sent + amount > FREE_PER_DAY;
+  const { gone } = db.prepare(`
+    SELECT (
+      SELECT COALESCE(SUM(transfers.amount), 0)
+      FROM accounts AS mine
+      JOIN transfers ON transfers.sender_account_id = mine.id
+      JOIN accounts AS other ON other.id = transfers.receiver_account_id
+      WHERE mine.user_id = :userId AND mine.currency = :currency AND other.user_id <> :userId
+        AND approved = 0 AND transfers.created_date > :since
+    ) + (
+      SELECT COALESCE(SUM(entries.amount), 0)
+      FROM accounts AS mine
+      JOIN entries ON entries.account_id = mine.id
+      JOIN withdrawals ON withdrawals.entry_id = entries.id
+      WHERE mine.user_id = :userId AND mine.currency = :currency AND type = 'withdrawal' AND approved = 0
+        AND state <> 'jammed' AND entries.created_date > :since
+    ) AS gone
+  `).get({ userId, currency, since: db.prepare("SELECT strftime('%Y-%m-%d %H:%M:%f', 'now', '-24 hours') AS t").get().t });
+  return gone + amount > FREE_PER_DAY;
 }
 
 // Is it really the customer? The 3rd wrong password logs this phone out.

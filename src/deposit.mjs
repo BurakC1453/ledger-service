@@ -3,7 +3,7 @@ import { BankError } from './bank-error.mjs';
 import { checkLog, nextNumber } from './check-log.mjs';
 import { change, db } from './db.mjs';
 
-export async function deposit(accountId, amount, atmId, requestId) {
+export async function deposit(userId, accountId, amount, atmId, requestId) {
   if (!Number.isSafeInteger(amount) || amount <= 0) {
     throw new BankError('amount must be a whole number above 0');
   }

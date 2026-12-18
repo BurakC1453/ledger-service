@@ -1,270 +1,209 @@
 # Ledger Service
 
 A banking backend built from scratch: the grown-up version of `bankmechanism.c`.
-I design it, and I must be able to explain every line. I wrote most of the database schema myself.
-From Step 2 on, Claude writes the code from my decisions, and I explain it and try to break it.
+I wrote most of the database schema myself. From Step 2 on, Claude writes the code and I decide the rules,
+explain the code and try to break it (the "mystery game", see `HANDOFF.md`).
 
-**Stack:** Node.js (v26) · SQLite (built-in `node:sqlite` module, no install needed) → PostgreSQL later
+**Stack:** Node.js v26 · Express 5 · SQLite (built-in `node:sqlite`) → PostgreSQL later (not in the next 1-2 months)
 
-## Folder structure
-
-```
-ledger-service/
-├── README.md            ← plan + roadmap (this file)
-├── .gitignore           ← keeps *.db files and node_modules out of git
-├── db/
-│   ├── schema.sql       ← Step 1: I write the tables here
-│   ├── bank.db          ← the real database, built from schema.sql
-│   ├── practice.db      ← playground for learning SQL (break anything here)
-│   ├── reset-db.bat     ← double-click: rebuilds bank.db from schema.sql
-│   └── reset-db.ps1     ← the script reset-db.bat runs
-├── src/
-│   ├── db.mjs           ← opens bank.db; every change to it goes through change()
-│   ├── deposit.mjs      ← Case #1
-│   ├── withdraw.mjs     ← Case #2
-│   ├── transfer.mjs     ← Case #3
-│   ├── create-user.mjs  ← Case #4
-│   ├── password.mjs     ← makes and checks password fingerprints
-│   ├── login.mjs        ← Case #5
-│   ├── open-account.mjs ← Case #6
-│   ├── guard.mjs        ← Case #7: who is asking, and is it their account?
-│   ├── server.mjs       ← Case #7: receives the messages and calls the functions above
-│   ├── atm.mjs          ← Case #8: the machines and their secret keys
-│   ├── withdrawal-result.mjs ← Case #12: did the cash come out? If not, give the money back
-│   ├── account-history.mjs ← Case #10: what happened on an account, 20 rows at a time
-│   ├── approval.mjs     ← Case #13: the password for more than 1000 in 24 hours
-│   ├── receipt.mjs      ← checks the receipt number of a message
-│   ├── check-log.mjs    ← is the balance exactly what the log says?
-│   ├── limits.mjs       ← only so many logins, messages and wrong receivers per minute
-│   └── bank-error.mjs   ← errors the customer may see
-├── tools/
-│   ├── atm.mjs          ← for the bank's staff: npm run atm add <place>, npm run atm close <id>, waiting, paid <nr>, jammed <nr>
-│   └── check.mjs        ← npm run check: compares every balance with its log
-├── package.json         ← what the project uses (Express) and how to start it
-├── tests/               ← Case #11: every attack we know, run with npm test
-├── javascript/          ← JavaScript practice (not part of the bank)
-│   ├── practice.mjs     ← playground
-│   ├── exercises/       ← 13 exercises, same numbers as the guide's sections
-│   ├── data/            ← small files the exercises read
-│   └── check.mjs        ← checks my answers: node javascript/check.mjs
-└── learn/
-    ├── 01-sqlite-basics.md
-    ├── 02-sqlite-cheat-sheet.md
-    └── 03-js-basics.md  ← JavaScript guide, read before Step 2
-```
-
-**Rule:** never edit `bank.db` by hand to change tables. Change `schema.sql`, then run `reset-db.bat`.
-`schema.sql` is the source of truth; `bank.db` can always be thrown away and rebuilt.
-Later, the Node.js code will connect to `db/bank.db`.
+**State (2026-12-18):** steps 1-9 and cases #1-#14 are done. 77 automatic attacks, all of them fail.
 
 ---
 
-## Starting the server
+## Starting
+
+Once on a new computer:
 
 ```powershell
 npm install
 ```
 
+When the tables have changed (the server says "the tables are old"). This **empties the bank**:
+
+```powershell
+db\reset-db.bat
+```
+
+Start the bank (Ctrl+C stops it):
+
 ```powershell
 npm start
 ```
 
-`npm install` is only needed once on a new computer. Ctrl+C stops the server.
-
-## Attacking the bank
+Attack it (about 2 minutes, uses temporary banks, never the real `bank.db`):
 
 ```powershell
 npm test
 ```
 
-Starts temporary banks and runs every attack in `tests/attack.test.mjs` against them. The real `bank.db` is never touched.
-Run it after every change. If a new weakness is found, add the attack first, then fix it.
+For the bank's staff:
 
-### Before this bank may ever be on the internet
-
-- **HTTPS.** Messages aren't encrypted yet, so the server only accepts this computer (`127.0.0.1`).
-- **Locking somebody out on purpose.** Anyone who knows a username can type 3 wrong passwords every 15 minutes, and the
-  real customer can't log in. We now remember the addresses where a customer logged in before (`known_places`), so those
-  could get their own 3 tries. Asking the customer's phone would help too.
-- **Who may open the file `bank.db`.** Every Windows user of this computer can change it. A changed balance is noticed
-  (`npm run check`, and the account stops moving money), but somebody who also adds a fitting log row isn't.
-- **A stolen phone at an ATM.** Transfers above 1000 a day need the password, but a withdrawal doesn't yet.
-- **No highest amount** for one deposit or withdrawal.
-- **Two customers can have the same name**, and the history shows only the name.
-- **A stolen ATM key** can create money until the machine is closed. A limit per machine and per day would help.
-- **Signing up tells if a username is taken.** Only the limit of 20 per minute slows that down.
+| Command | What it does |
+|---|---|
+| `npm run atm add Kizilay` | installs an ATM and shows its secret key once |
+| `npm run atm close 1` | closes a stolen or broken ATM |
+| `npm run atm waiting` | withdrawals on hold: the ATM never said if the cash came out |
+| `npm run atm paid 7` / `jammed 7` | after counting the machine: the cash came out / give the money back |
+| `npm run check` | compares every balance with its log |
 
 ---
 
-## Golden rules (read before every step)
+## Folder structure
 
-1. **Money is never a `double`.** Store amounts as integer **kuruş** (100.50 TL = `10050`).
-2. **A balance never changes without a log row.** Every change records the balance before and after.
+```
+ledger-service/
+├── README.md               ← this file
+├── HANDOFF.md              ← for Claude: where we are and how we work
+├── db/
+│   ├── schema.sql          ← all tables, mostly written by me
+│   ├── bank.db             ← the real database (not in git, can always be rebuilt)
+│   ├── practice.db         ← my SQL playground
+│   └── reset-db.bat / .ps1 ← rebuilds bank.db from schema.sql
+├── src/
+│   ├── server.mjs          ← receives the messages and calls everything below
+│   ├── db.mjs              ← opens bank.db; every change goes through change()
+│   ├── deposit.mjs         ← Case #1
+│   ├── withdraw.mjs        ← Case #2
+│   ├── transfer.mjs        ← Case #3
+│   ├── create-user.mjs     ← Case #4
+│   ├── login.mjs           ← Case #5
+│   ├── password.mjs        ← password fingerprints, easy-to-guess check
+│   ├── open-account.mjs    ← Case #6
+│   ├── guard.mjs           ← Case #7: who is asking, and is it their account?
+│   ├── atm.mjs             ← Case #8: the machines and their secret keys
+│   ├── account-history.mjs ← Case #10: what happened on an account, 20 rows at a time
+│   ├── withdrawal-result.mjs ← Case #12: did the cash come out? If not, give the money back
+│   ├── approval.mjs        ← Case #13-14: the password above 1000 in 24 hours
+│   ├── check-log.mjs       ← does the balance match the log? Numbers every movement
+│   ├── limits.mjs          ← how many tries and messages per minute
+│   ├── receipt.mjs         ← checks receipt numbers
+│   └── bank-error.mjs      ← errors the customer may see
+├── tools/                  ← the staff commands above
+├── tests/                  ← Case #11: every attack we know (bank.mjs starts temporary banks)
+├── learn/                  ← SQLite guide, cheat sheet, JavaScript guide
+└── javascript/             ← optional JavaScript exercises (not part of the bank)
+```
+
+---
+
+## Golden rules
+
+1. **Money is never a `double`.** Amounts are integer **kuruş** (100.50 TL = `10050`).
+2. **A balance never changes without a log row** with the balance before and after.
 3. **Every money operation runs inside a transaction.** Either everything is saved or nothing is.
-4. **Money is never created or destroyed by a transfer.** Sender + receiver total is the same before and after.
-5. **History is never deleted or changed.** Users and accounts are closed, not deleted; logs are never edited.
-6. **Passwords are never stored as plain text.**
+4. **Money is never created or destroyed by a transfer.**
+5. **History is never deleted or changed.** Users and accounts are closed, not deleted. A mistake gets a new row.
+6. **Passwords are never stored**, only their slow, salted fingerprint.
+7. **An error means nothing happened.** A repeated message gets the first answer again.
+8. **When not sure, take the money first and give it back later.**
 
 ---
 
 ## Roadmap
 
-| Step | Topic | What I learn | Done |
-|------|-------|--------------|------|
-| 1 | Database design | Tables, primary/foreign keys, constraints | ✅ |
-| 2 | Connect from Node | `node:sqlite`, running SQL from JS, prepared statements | ✅ |
-| 3 | Deposit & withdraw | Transactions (`BEGIN` / `COMMIT` / `ROLLBACK`) | ✅ |
-| 4 | Transfers | Atomic operations, before-check and after-check, balance log | ✅ |
-| 5 | HTTP API | Express, routes, JSON, status codes, input validation | ✅ |
-| 6 | Auth | Password hashing (`scrypt`, built into Node), login tokens | ✅ |
-| 7 | Concurrency test | Many requests at once, SQLite locking (`BEGIN IMMEDIATE`) | ✅ |
-| 8 | Statements & audit log | Queries, indexes, pagination (the new `dekont.txt`) | ✅ |
-| 9 | Tests | Automated tests with `node:test` | ✅ |
-| 10 | Migrate to PostgreSQL | Differences between databases, row locking, `BIGINT` ids | ☐ |
+| Step | Topic | Done |
+|------|-------|------|
+| 1 | Database design (`schema.sql`) | ✅ |
+| 2 | Connect from Node (`node:sqlite`, prepared statements) | ✅ |
+| 3 | Deposit & withdraw (transactions) | ✅ |
+| 4 | Transfers (before-check, after-check, balance log) | ✅ |
+| 5 | HTTP API (Express, routes, JSON, status codes) | ✅ |
+| 6 | Auth (password fingerprints, login tokens) | ✅ |
+| 7 | Concurrency (many requests at once, `BEGIN IMMEDIATE`) | ✅ |
+| 8 | Statements & audit log (indexes, history) | ✅ |
+| 9 | Tests (`node:test`, attacks) | ✅ |
+| 10 | Migrate to PostgreSQL | ☐ later |
+
+### The cases (mystery game)
+
+| # | Case | My rule |
+|---|------|---------|
+| 1-3 | deposit, withdraw, transfer | check first, save the game (`COMMIT`) only if everything worked |
+| 4-6 | sign-up, login, open account | 3 wrong passwords = wait 15 minutes; a closed user only after the right password |
+| 7 | the server and logins | a login ends 5 minutes after the last use |
+| 8 | ATMs | the machine and the customer both have to prove who they are |
+| 9 | rush hour | 100 withdrawals at once pay only the money that is there |
+| 10 | account history | the other person's name, never their balance |
+| 11 | rob your own bank | every attack becomes a test |
+| 12 | the ATM jams | give the money back; after a power cut, hold it until checked |
+| 13 | a thief has the phone | password above 1000 in 24 hours, slices count together |
+| 14 | the thief walks to an ATM | the same 1000, shared with transfers |
 
 ---
 
-## Step 1: Database design
+## Messages the server understands
 
-**Goal:** write a file called `schema.sql` that creates the tables for the bank.
-No JavaScript yet. Only SQL.
+Only programs on this computer (`127.0.0.1`), never websites in a browser. Login token in `Authorization: Bearer …`,
+ATM key in `Atm-Key`. Every message that moves money has a receipt number `requestId`.
 
-> 📘 New to SQL? First work through [`learn/01-sqlite-basics.md`](learn/01-sqlite-basics.md).
-> Quick reference while writing queries: [`learn/02-sqlite-cheat-sheet.md`](learn/02-sqlite-cheat-sheet.md).
+| Message | What it does |
+|---|---|
+| `POST /users` | join: `username`, `password`, `name` |
+| `POST /sessions` | log in: `username`, `password` → `token` |
+| `DELETE /sessions` / `DELETE /sessions/all` | log out here / everywhere |
+| `POST /accounts` | open an account: `currency` |
+| `GET /accounts` | my accounts: balance, money on hold |
+| `GET /accounts/:id/history?before=` | 20 rows, then `next` for the older ones |
+| `POST /transfers` | `senderId`, `receiverId`, `amount`, `shownBalance`, `requestId`, `password` above the limit |
+| `POST /deposits`, `POST /withdrawals` | from an ATM: `accountId`, `amount`, `requestId`, `password` above the limit |
+| `POST /withdrawals/result` | the ATM: `requestId`, `result` = `paid` or `jammed` |
 
-### Progress (2026-12-08)
+---
 
-| Part | Status |
-|------|--------|
-| `users` | ✅ done and tested |
-| `accounts` | ✅ done and tested |
-| `transfers` | ✅ done and tested |
-| `entries` (deposits / withdrawals log) | ✅ written and tested |
-| Money columns must be whole numbers (`typeof`) | ✅ added and tested |
-| Break every rule by hand (see "How to test it") | ☐ |
-
-Written by me, except three changes Claude made because I asked: `COLLATE NOCASE` on `username`,
-the transfer snapshots changed from 2 "total" columns to 4 per-account columns with the row checks,
-and `typeof(...) = 'integer'` added to the 9 money columns.
-
-### The design (decided)
-
-Each account **stores its balance**. Every change to a balance is **logged** with the
-balance before and after, so the full history is always visible. Checks before and after
-every change keep the balance and the log correct.
-
-### Tables
+## Tables
 
 | Table | Holds |
 |-------|-------|
-| `users` | username, password hash, name (what other customers see), created date, status, failed logins, last wrong try, locked until |
-| `sessions` | who is logged in: fingerprint of the token, user, started at (8 hours at most), expires at (5 minutes after the last use), wrong approvals |
-| `accounts` | owner (user), currency, balance, status. One user can have several accounts |
+| `users` | username (unique, ignoring case), password fingerprint, name (what others see), status, wrong logins, locked until |
+| `sessions` | fingerprint of a login token, user, started at (8 hours at most), expires at, wrong approvals |
 | `known_places` | addresses where a user has logged in before |
-| `tries` | how often somebody tried something this minute |
-| `transfers` | sender account, receiver account, receipt number, amount, approved, sender's balance before/after, receiver's balance before/after, number, date |
-| `atms` | place, fingerprint of the machine's secret key, status |
-| `withdrawals` | did the cash come out: waiting (on hold), paid or jammed, who said so, when |
-| `entries` | deposits, withdrawals and money back: account, ATM, receipt number, type, amount, balance before/after, number, date |
+| `tries` | how often somebody tried something this minute, for all servers together |
+| `accounts` | owner, currency (TRY/USD/EUR), balance, status |
+| `transfers` | sender, receiver, receipt number, amount, approved, both balances before/after, number, date |
+| `entries` | deposits, withdrawals and money back: account, ATM, receipt number, amount, approved, balance before/after, number, date |
+| `withdrawals` | did the cash come out: waiting (on hold), paid or jammed, who said so |
+| `atms` | place, fingerprint of the secret key, status |
 
-### Rules the database enforces (constraints in `schema.sql`)
+**The database itself refuses:** negative balances, amounts of 0 or less, fractions and text in money columns,
+log rows that don't add up, sending to yourself, unknown statuses and currencies, changing or deleting a log row,
+deciding a withdrawal twice. `PRAGMA user_version` is the tables' version; the server refuses to start with old tables.
 
-- **Ids:** exactly `INTEGER PRIMARY KEY` (auto-numbered). `BIGINT PRIMARY KEY` does **not** auto-number in SQLite.
-- **Money columns** (balance, amount, before/after) are `BIGINT` kuruş, never `REAL`.
-  SQLite doesn't enforce column types by itself (`'abc'` and `10.5` would get in), so every money
-  column also has `CHECK (typeof(col) = 'integer' AND ...)`.
-- **Balance never goes negative.** No credit or overdraft in version 1.
-- **Amounts are greater than 0.**
-- **A transfer's sender and receiver must be different accounts.**
-- **Status** is only `'active'` or `'closed'` (soft delete: users and accounts are never deleted).
-- **Currency** is only a known code: `'TRY'`, `'USD'`, `'EUR'`.
-- **Every transfer row adds up:** sender after = sender before − amount, and
-  receiver after = receiver before + amount (table-level `CHECK`s). Because of this, the
-  total can't change inside a row, so a buggy row is rejected by the database itself.
-- **Usernames are unique, ignoring case** (`Ali` and `ali` are the same user).
-  Note: `NOCASE` only folds English A–Z. Turkish letters (`İ`/`i`, `I`/`ı`, `Ş`/`ş`) are still compared exactly.
-- **Every movement has its own number**, one line for deposits, withdrawals and transfers. The history is sorted by it,
-  because two movements can happen in the same millisecond.
-- **Logs can't be changed or deleted** (triggers on `transfers` and `entries`).
-- **Every reference points to a real row** (foreign keys, `PRAGMA foreign_keys = ON`).
-
-### Rules the code enforces (later steps, not in `schema.sql`)
-
-- **Every balance change runs in one transaction** that also writes its log row.
-  Transfers start with `BEGIN IMMEDIATE`, so they are processed strictly one at a time.
-- **Before-check (stops duplicates and double-clicks):** the request carries the balance
-  the app showed. If the current balance is different, the transfer is rejected.
-- **After-check (stops bugs):** both balances are read again before `COMMIT`, and each one must be
-  exactly what it should be. That also keeps the sender + receiver total the same.
-  If not → `ROLLBACK`. The database already checks that the transfer row adds up; the code must
-  also check that the "before" values match the real `accounts.balance`, and that the new
-  balances in `accounts` match the "after" values. The database can't see that link by itself.
-- **Lost and repeated messages:** every deposit, withdrawal and transfer has a receipt number. If the same number
-  comes again, the money doesn't move again and the first answer is given again. An error always
-  means "nothing happened".
-- **Jammed ATM:** after a withdrawal the money is **on hold** until the ATM says `paid` or `jammed`. Jammed → a new row
-  `money back`. If the ATM never answers (power cut), it stays on hold until the staff has counted the machine
-  (`npm run atm waiting`, then `paid` or `jammed`). The first answer counts.
-- **Approval:** a customer can send 1000 in 24 hours without the password (for each currency, all their accounts
-  together). Above that, every transfer needs the password. Approved transfers and money between their own accounts
-  don't count. 3 wrong passwords log that phone out.
-- **The log check:** before money moves, the account's whole log is added up. It must be exactly the balance, or
-  somebody changed the database by hand, and the account stops until a person has looked at it.
-- **Waiting for a busy database** never stops the server: people can keep reading, and a change is tried again for
-  5 seconds. Then the answer is "the bank is busy" and nothing was changed.
-- **Limits per minute:** 20 logins and 20 new customers per address, 10 wrong receivers per customer (counted in the
-  database, for all servers together), 1000 messages per customer or address (each server counts its own).
-- **Only our own programs** may talk to the server, not websites in a browser.
-- **No transfers between different currencies** (TRY → USD). Exchange comes later.
-- **Closed accounts** can't send or receive: that one request is rejected with an error;
-  the server keeps running for everyone else.
-- **Logs are never changed or deleted.** A mistake is fixed with a new transfer that reverses it.
-
-### Not in version 1
-
-Interest, fees, debit/credit cards, currency exchange, payments.
-
-### Example: how a transfer looks
-
-Ali (1000 TL) sends 250 TL to Ayşe (500 TL). Amounts in kuruş:
+Example: Ali (1000 TL) sends 250 TL to Ayşe (500 TL), in kuruş:
 
 | sender | receiver | amount | sender before → after | receiver before → after |
 |--------|----------|--------|-----------------------|-------------------------|
-| Ali's TRY account | Ayşe's TRY account | 25000 | 100000 → 75000 | 50000 → 75000 |
-
-Total before: 100000 + 50000 = 150000. Total after: 75000 + 75000 = 150000. ✔
-
-### Things to look up
-
-- `CREATE TABLE`, `INTEGER PRIMARY KEY`, `BIGINT`
-- `FOREIGN KEY ... REFERENCES`, two foreign keys to the same table
-- `NOT NULL`, `UNIQUE`, `CHECK (...)`, `CHECK (column IN (...))`, `DEFAULT CURRENT_TIMESTAMP`
-- `COLLATE NOCASE`
-- A `CHECK` that compares two columns of the same row
-
-### How to test it
-
-1. Write your tables in `db/schema.sql`.
-2. Double-click `db/reset-db.bat`. It rebuilds `bank.db` and lists the tables, or shows the error.
-3. Open `db/bank.db` in DB Browser for SQLite → Database Structure tab to see your tables.
-
-Then try the example above by hand in DB Browser:
-
-- Insert two users and one TRY account each, with balances 100000 and 50000.
-- Inside `BEGIN` … `COMMIT`, update both balances and insert the transfer row.
-- Try to break every rule in the list above once (negative balance, amount 0,
-  sending to yourself, status `'deleted'`, currency `'TL'`, user `ali` when `Ali` exists,
-  a transfer to account `999`, a transfer row where the receiver gets 24900 instead of 25000).
-  Every one must fail.
-- In DB Browser, press Ctrl+S, then run `PRAGMA foreign_keys = ON;` in the same window first,
-  or the account-`999` test won't fail.
-
-### When you're done
-
-Ask Claude to review `schema.sql`. Then move on to step 2.
+| Ali | Ayşe | 25000 | 100000 → 75000 | 50000 → 75000 |
 
 ---
 
-## Notes / things I learned
+## How the bank protects itself
 
-- 
+- **Before-check:** a transfer carries the balance the app showed. If it's different now, nothing happens.
+- **After-check:** both balances are read again before `COMMIT` and must be exactly right.
+- **Log check:** before money moves, the account's whole log is added up. If it isn't the balance, somebody changed
+  the file by hand, and the account stops until a person has looked at it (`npm run check`).
+- **Receipt numbers:** the same message twice moves the money once and gets the first answer twice.
+- **Rush hour:** one change at a time (`BEGIN IMMEDIATE`). A busy database never stops the server: people can keep
+  reading, a change is tried again for 5 seconds, then "the bank is busy" and nothing was changed.
+- **Jammed ATM:** a withdrawal is on hold until the ATM says `paid` or `jammed`. Jammed → a `money back` row.
+  The first answer counts. A finished withdrawal never makes an ATM pay again.
+- **Stolen phone:** 1000 in 24 hours without the password, transfers and ATM together, all accounts of a currency
+  together. Approved money and money between your own accounts don't count. 3 wrong passwords log that phone out.
+- **Logins:** slow fingerprints that work on every device, easy passwords refused, 3 wrong tries = 15 minutes
+  (forgotten after 15 quiet minutes), tokens die after 5 quiet minutes or 8 hours.
+- **Limits per minute:** 20 logins and 20 sign-ups per address (a known place gets its own 20), 10 wrong receivers,
+  1000 messages per customer or address.
+- **Nothing to collect:** the same answer for every wrong receiver; login doesn't tell if a username exists.
+  Names can't look like the bank or mix alphabets.
+
+## Still open (before this bank may ever be on the internet)
+
+- **HTTPS.** Messages aren't encrypted, so the server only accepts this computer.
+- **Locking somebody out on purpose:** anyone who knows a username can type 3 wrong passwords every 15 minutes.
+- **Editing `bank.db`:** every Windows user of this computer can. A changed balance is noticed, a changed balance
+  plus a matching fake log row is not.
+- **A stolen ATM key** can create money until the machine is closed. **A hacked ATM** can pay and then say "jammed".
+- **Sign-up tells if a username is taken.** **Two customers can have the same name.**
+- **Different currencies have their own 1000**, because there are no exchange rates yet.
+- **No highest amount** for one deposit; money may stay on hold forever if nobody counts the machine.
+- No interest, fees, cards, exchange or payments in version 1.

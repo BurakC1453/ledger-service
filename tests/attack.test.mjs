@@ -491,7 +491,7 @@ attack('somebody writes a million into the database file: the account stops movi
   const ali = await bank.customer('ali', 1000);
   const ayse = await bank.customer('ayse', 1000);
   bank.db.prepare('UPDATE accounts SET balance = 1000000 WHERE id = ?').run(ali.accountId);
-  assert.equal((await bank.cash('withdrawals', ali, 900_000)).status, 500);
+  assert.equal((await bank.cash('withdrawals', ali, 900_000, undefined, undefined, PASSWORD)).status, 500);
   assert.equal((await bank.cash('deposits', ali, 1)).status, 500);
   assert.equal((await bank.transfer(ali, { receiverId: ayse.accountId, amount: 900_000, shownBalance: 1_000_000, password: PASSWORD })).status, 500);
   assert.equal((await bank.transfer(ayse, { receiverId: ali.accountId, amount: 1, shownBalance: 1000 })).status, 500);
@@ -897,4 +897,72 @@ attack('an approved transfer sent again gets the first answer, even with a wrong
     assert.deepEqual((await bank.transfer(ali, { ...message, password })).body, first.body);
   }
   assert.equal(bank.balance(ayse), 5000 * LIRA);
+});
+
+// ---------- Case 14: the thief walks to an ATM with Ali's phone ----------
+
+const withdraw = (bank, who, lira, password, requestId) => bank.cash('withdrawals', who, lira * LIRA, requestId, undefined, password);
+
+attack('the thief at an ATM gets at most 1000, and Ali gets his cash with the password', async (bank) => {
+  const ali = await bank.customer('ali', 50_000 * LIRA);
+  assert.equal((await withdraw(bank, ali, 50_000)).status, 403);
+  // With the password first: that doesn't use up the free 1000
+  assert.equal((await withdraw(bank, ali, 5000, PASSWORD)).status, 201);
+  assert.equal((await withdraw(bank, ali, 600)).status, 201);
+  assert.equal((await withdraw(bank, ali, 401)).status, 403);
+  assert.equal((await withdraw(bank, ali, 400)).status, 201);
+  assert.equal(bank.balance(ali), 44_000 * LIRA);
+});
+
+attack('transfers and the ATM share the same 1000', async (bank) => {
+  const ali = await bank.customer('ali', 50_000 * LIRA);
+  const thief = await bank.customer('thief');
+  assert.equal((await send(bank, ali, thief, 700)).status, 201);
+  assert.equal((await withdraw(bank, ali, 301)).status, 403);
+  assert.equal((await withdraw(bank, ali, 300)).status, 201);
+  assert.equal((await send(bank, ali, thief, 1)).status, 403);
+  // Deposits and approved withdrawals don't use it up
+  await bank.cash('deposits', ali, 5000 * LIRA);
+  await withdraw(bank, ali, 2000, PASSWORD);
+  assert.equal((await withdraw(bank, ali, 1)).status, 403);
+});
+
+attack('a jammed withdrawal gives the free money back too', async (bank) => {
+  const ali = await bank.customer('ali', 50_000 * LIRA);
+  await withdraw(bank, ali, 1000, undefined, 'W-001');
+  assert.equal((await withdraw(bank, ali, 1)).status, 403);
+  await bank.result('W-001', 'jammed');
+  assert.equal((await withdraw(bank, ali, 1000)).status, 201);
+});
+
+attack('ATM slices at the same moment from 10 accounts at 4 servers: at most 1000', { servers: 4 }, async (bank) => {
+  const ali = await bank.customer('ali', 900 * LIRA);
+  const accounts = [ali];
+  for (let i = 0; i < 9; i++) {
+    const { accountId } = (await bank.send('POST', '/accounts', { token: ali.token, body: { currency: 'TRY' } })).body;
+    accounts.push({ ...ali, accountId });
+    await bank.cash('deposits', accounts.at(-1), 900 * LIRA);
+  }
+  const letGo = bank.holdTheFile();
+  const answers = many(40, (i) => withdraw(bank, accounts[i % 10], 300));
+  await wait(500);
+  letGo();
+  assert.equal(count(await answers, 201), 3);
+});
+
+attack('guessing the password at the ATM logs the phone out after 3 tries', async (bank) => {
+  const ali = await bank.customer('ali', 50_000 * LIRA);
+  for (let i = 0; i < 2; i++) assert.equal((await withdraw(bank, ali, 5000, `wrong-${i}`)).status, 403);
+  assert.equal((await withdraw(bank, ali, 5000, 'wrong-3')).status, 401);
+  assert.equal((await withdraw(bank, ali, 5000, PASSWORD)).status, 401);
+  assert.equal(bank.balance(ali), 50_000 * LIRA);
+});
+
+attack('a repeated ATM message gets the first answer, even if the password is wrong now', async (bank) => {
+  const ali = await bank.customer('ali', 50_000 * LIRA);
+  const first = await withdraw(bank, ali, 5000, PASSWORD, 'W-001');
+  for (const password of [PASSWORD, 'wrong', undefined]) {
+    assert.deepEqual((await withdraw(bank, ali, 5000, password, 'W-001')).body, first.body);
+  }
+  assert.equal(bank.balance(ali), 45_000 * LIRA);
 });

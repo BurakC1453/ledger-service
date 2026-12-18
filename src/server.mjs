@@ -126,16 +126,20 @@ app.post('/transfers', async (req, res) => {
 // Cash only moves through an ATM, so the machine and the customer must both prove who they are
 function cashRequest(type, moveMoney) {
   return async (req, res) => {
-    const { accountId, amount, requestId } = req.body;
+    const { accountId, amount, requestId, password } = req.body;
     const atmId = checkAtm(req.get('Atm-Key'));
 
     // Before the login check: an error must mean "nothing happened", even if the login has run out since
     const firstAnswer = findRepeat(atmId, requestId, type, accountId, amount);
     if (firstAnswer !== undefined) return res.status(201).json({ balance: firstAnswer });
 
-    const userId = checkSession(tokenFrom(req));
+    const token = tokenFrom(req);
+    const userId = checkSession(token);
     checkOwner(userId, accountId);
-    res.status(201).json({ balance: await moveMoney(accountId, amount, atmId, requestId) });
+    // Above the limit the customer types the password at the ATM (withdrawals only)
+    const approved = type === 'withdrawal' && password !== undefined;
+    if (approved) await approve(userId, token, password);
+    res.status(201).json({ balance: await moveMoney(userId, accountId, amount, atmId, requestId, approved) });
   };
 }
 

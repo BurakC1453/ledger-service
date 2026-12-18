@@ -11,7 +11,7 @@ PRAGMA foreign_keys = ON;
 
 -- Make this number 1 higher when the tables change (also in src/db.mjs),
 -- so the server notices an old bank.db
-PRAGMA user_version = 4;
+PRAGMA user_version = 5;
 
 -- Tables needed (full list of rules: README, Step 1):
 --   users       username (unique, ignoring case), password hash, name (what others see),
@@ -27,7 +27,7 @@ PRAGMA user_version = 4;
 --               both accounts' balance before/after, date
 --   atms        the machines: place, fingerprint of the secret key, status
 --   entries     deposits / withdrawals: account, ATM, receipt number (request_id),
---               type, amount,
+--               type, amount, approved (1 = the customer typed the password at the ATM),
 --               balance before/after, date
 --
 --   withdrawals  did the cash really come out? waiting / paid / jammed, who said so, when
@@ -139,6 +139,7 @@ CREATE TABLE entries
     request_id TEXT NOT NULL,
     type TEXT NOT NULL CHECK (type IN ('deposit', 'withdrawal', 'money back')),
     cancels INTEGER UNIQUE REFERENCES entries(id),
+    approved INTEGER NOT NULL DEFAULT 0 CHECK (approved IN (0, 1)),
     amount BIGINT NOT NULL CHECK (typeof(amount) = 'integer' AND amount > 0),
     balance_before BIGINT NOT NULL CHECK (typeof(balance_before) = 'integer' AND balance_before >= 0),
     balance_after BIGINT NOT NULL CHECK (typeof(balance_after) = 'integer' AND balance_after >= 0),
@@ -165,8 +166,9 @@ CREATE INDEX withdrawals_waiting ON withdrawals (entry_id) WHERE state = 'waitin
 -- The amount is in there too, so adding up an account's log doesn't have to open every row
 CREATE INDEX entries_account ON entries (account_id, number, type, amount);
 CREATE INDEX transfers_sender ON transfers (sender_account_id, number, amount);
--- for adding up what a customer sent without the password in the last 24 hours
+-- for adding up what a customer sent or took out without the password in the last 24 hours
 CREATE INDEX accounts_user ON accounts (user_id);
+CREATE INDEX entries_not_approved ON entries (account_id, created_date) WHERE type = 'withdrawal' AND approved = 0;
 CREATE INDEX transfers_not_approved ON transfers (sender_account_id, created_date) WHERE approved = 0;
 CREATE INDEX transfers_receiver ON transfers (receiver_account_id, number, amount);
 
