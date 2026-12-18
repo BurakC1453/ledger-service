@@ -11,7 +11,7 @@ PRAGMA foreign_keys = ON;
 
 -- Make this number 1 higher when the tables change (also in src/db.mjs),
 -- so the server notices an old bank.db
-PRAGMA user_version = 5;
+PRAGMA user_version = 6;
 
 -- Tables needed (full list of rules: README, "Golden rules"):
 --   users       username (unique, ignoring case), password hash, name (what others see),
@@ -32,6 +32,7 @@ PRAGMA user_version = 5;
 --               balance before/after, date
 --
 --   withdrawals  did the cash really come out? waiting / paid / jammed, who said so, when
+--   investigations  a customer made 20 deposits in 30 minutes: the staff looks at where the money came from
 --   number (transfers and entries): which movement of the whole bank it was, one line for both tables.
 --               Two movements can have the same time, but never the same number
 --
@@ -164,6 +165,19 @@ CREATE TABLE withdrawals
 );
 CREATE INDEX withdrawals_waiting ON withdrawals (entry_id) WHERE state = 'waiting';
 
+-- investigations: the deposits still work, the customer isn't told. Closed when the staff is done, never deleted
+CREATE TABLE investigations
+(
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    deposits INTEGER NOT NULL CHECK (typeof(deposits) = 'integer' AND deposits > 0),
+    created_date TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now')),
+    state TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open', 'closed')),
+    closed_date TEXT,
+    CHECK ((state = 'open') = (closed_date IS NULL))
+);
+CREATE INDEX investigations_user ON investigations (user_id, created_date);
+
 -- indexes: find one account's history without reading every row in the bank.
 -- The amount is in there too, so adding up an account's log doesn't have to open every row
 CREATE INDEX entries_account ON entries (account_id, number, type, amount);
@@ -173,6 +187,8 @@ CREATE INDEX accounts_user ON accounts (user_id);
 CREATE INDEX entries_not_approved ON entries (account_id, created_date) WHERE type = 'withdrawal' AND approved = 0;
 CREATE INDEX transfers_not_approved ON transfers (sender_account_id, created_date) WHERE approved = 0;
 CREATE INDEX transfers_receiver ON transfers (receiver_account_id, number, amount);
+-- for counting a customer's deposits in the last 30 minutes
+CREATE INDEX entries_deposits ON entries (account_id, created_date) WHERE type = 'deposit';
 
 -- Logs can't be changed or deleted, not even by a mistake in our own code
 CREATE TRIGGER entries_no_update BEFORE UPDATE ON entries BEGIN SELECT RAISE(ABORT, 'logs are never changed'); END;
@@ -181,3 +197,4 @@ CREATE TRIGGER withdrawals_once BEFORE UPDATE ON withdrawals WHEN OLD.state <> '
   BEGIN SELECT RAISE(ABORT, 'this was already decided'); END;
 CREATE TRIGGER transfers_no_update BEFORE UPDATE ON transfers BEGIN SELECT RAISE(ABORT, 'logs are never changed'); END;
 CREATE TRIGGER transfers_no_delete BEFORE DELETE ON transfers BEGIN SELECT RAISE(ABORT, 'logs are never deleted'); END;
+CREATE TRIGGER investigations_no_delete BEFORE DELETE ON investigations BEGIN SELECT RAISE(ABORT, 'investigations are never deleted'); END;

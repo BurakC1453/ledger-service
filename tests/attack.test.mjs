@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { connect } from 'node:net';
 import { test } from 'node:test';
-import { PASSWORD, startBank } from './bank.mjs';
+import { MAX_DEPOSIT, PASSWORD, startBank } from './bank.mjs';
 
 // Runs one attack against its own fresh bank
 function attack(name, options, run) {
@@ -321,12 +321,13 @@ attack('hundreds of mixed transfers at 4 servers: no money appears or disappears
 
 // ---------- Too much of something ----------
 
-attack("a huge deposit can't break an account", async (bank) => {
+attack("a huge balance can't break an account", async (bank) => {
   const ali = await bank.customer('ali', 1000);
-  await bank.cash('deposits', ali, Number.MAX_SAFE_INTEGER);
-  await bank.cash('deposits', ali, Number.MAX_SAFE_INTEGER);
+  assert.equal((await bank.cash('deposits', ali, Number.MAX_SAFE_INTEGER)).status, 400);
   assert.equal((await bank.send('GET', '/accounts', { token: ali.token })).status, 200, 'Ali can never open his accounts again');
-  const ayse = await bank.customer('ayse', Number.MAX_SAFE_INTEGER);
+  // No ATM can bring this much any more, so it's put in directly
+  const ayse = await bank.customer('ayse');
+  bank.give(ayse, Number.MAX_SAFE_INTEGER);
   // One more kurus would make a number that JavaScript can't read back from the database
   assert.equal((await bank.cash('deposits', ayse, 1)).status, 400);
   assert.equal((await bank.transfer(ali, { receiverId: ayse.accountId, amount: 1, shownBalance: bank.balance(ali) })).status, 400);
@@ -965,4 +966,64 @@ attack('a repeated ATM message gets the first answer, even if the password is wr
     assert.deepEqual((await withdraw(bank, ali, 5000, password, 'W-001')).body, first.body);
   }
   assert.equal(bank.balance(ali), 45_000 * LIRA);
+});
+
+// ---------- Case 15: a stolen ATM key ----------
+
+attack('one deposit is at most 5000, and exactly 5000 works', async (bank) => {
+  const ali = await bank.customer('ali');
+  for (const amount of [MAX_DEPOSIT + 1, 10 * MAX_DEPOSIT, Number.MAX_SAFE_INTEGER]) {
+    assert.equal((await bank.cash('deposits', ali, amount)).status, 400, `${amount} was accepted`);
+  }
+  assert.equal((await bank.cash('deposits', ali, MAX_DEPOSIT)).status, 201);
+  // There's no daily limit: they may come back as often as they want
+  for (let i = 0; i < 5; i++) assert.equal((await bank.cash('deposits', ali, MAX_DEPOSIT)).status, 201);
+  assert.equal(bank.balance(ali), 6 * MAX_DEPOSIT);
+});
+
+const deposit = (bank, who, lira = 10) => bank.cash('deposits', who, lira * LIRA);
+const investigations = (bank) => bank.db.prepare("SELECT user_id, deposits FROM investigations WHERE state = 'open'").all().map((row) => ({ ...row }));
+
+attack('20 deposits in 30 minutes: the bank looks into it, but the customer is not stopped or told', async (bank) => {
+  const ali = await bank.customer('ali');
+  const ayse = await bank.customer('ayse');
+  const { accountId } = (await bank.send('POST', '/accounts', { token: ali.token, body: { currency: 'USD' } })).body;
+  const dollars = { ...ali, accountId };
+  for (let i = 0; i < 19; i++) assert.equal((await deposit(bank, i % 2 ? ali : dollars)).status, 201);
+  for (let i = 0; i < 25; i++) await deposit(bank, ayse);
+  assert.deepEqual(investigations(bank).map((row) => row.user_id), [ayse.userId]);
+  assert.match(await bank.tool('investigate'), /1 open/);
+
+  // The 20th, on his second account: all of the customer's accounts count together
+  const answer = await deposit(bank, ali);
+  assert.equal(answer.status, 201);
+  assert.deepEqual(Object.keys(answer.body), ['balance'], 'the customer was told');
+  assert.deepEqual(investigations(bank), [{ user_id: ayse.userId, deposits: 20 }, { user_id: ali.userId, deposits: 20 }]);
+  assert.match(await bank.tool('investigate'), new RegExp(`user ${ali.userId} \\(ali, Test Customer\\), 20 deposits in 30 minutes: (TRY 100\\.00, USD 100\\.00|USD 100\\.00, TRY 100\\.00), ATM ${bank.atm.id}`));
+
+  // He keeps going: still no second investigation
+  for (let i = 0; i < 10; i++) assert.equal((await deposit(bank, ali)).status, 201);
+  assert.equal(investigations(bank).length, 2);
+  const [first] = bank.db.prepare('SELECT id FROM investigations WHERE user_id = ?').all(ali.userId);
+  await bank.tool('investigate', 'done', String(first.id));
+  assert.deepEqual(investigations(bank).map((row) => row.user_id), [ayse.userId]);
+  await assert.rejects(bank.tool('investigate', 'done', String(first.id)), /no open investigation/);
+  assert.throws(() => bank.db.exec('DELETE FROM investigations'), /never deleted/);
+});
+
+attack('deposits older than 30 minutes are not counted', async (bank) => {
+  const ali = await bank.customer('ali');
+  for (let i = 0; i < 19; i++) await deposit(bank, ali);
+  bank.db.exec("DROP TRIGGER entries_no_update; UPDATE entries SET created_date = strftime('%Y-%m-%d %H:%M:%f', 'now', '-30 minutes', '-1 second')");
+  assert.equal((await deposit(bank, ali)).status, 201);
+  assert.equal(investigations(bank).length, 0);
+  assert.equal(bank.errors, '');
+});
+
+attack('20 deposits at the same moment at 4 servers: one investigation, every deposit counted', { servers: 4 }, async (bank) => {
+  const ali = await bank.customer('ali');
+  const answers = await many(40, () => deposit(bank, ali));
+  assert.equal(count(answers, 201), 40);
+  assert.equal(investigations(bank).length, 1);
+  assert.equal(bank.balance(ali), 400 * LIRA);
 });

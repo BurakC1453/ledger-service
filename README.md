@@ -6,7 +6,7 @@ explain the code and try to break it (the "mystery game", see `HANDOFF.md`).
 
 **Stack:** Node.js v26 · Express 5 · SQLite (built-in `node:sqlite`) → PostgreSQL later (not in the next 1-2 months)
 
-**State (2026-12-18):** steps 1-9 and cases #1-#14 are done. 77 automatic attacks, all of them fail.
+**State (2026-12-18):** steps 1-9 and cases #1-#15 are done. 81 automatic attacks, all of them fail.
 
 ---
 
@@ -45,6 +45,7 @@ For the bank's staff:
 | `npm run atm waiting` | withdrawals on hold: the ATM never said if the cash came out |
 | `npm run atm paid 7` / `jammed 7` | after counting the machine: the cash came out / give the money back |
 | `npm run check` | compares every balance with its log |
+| `npm run investigate` / `investigate done 3` | customers with 20 deposits in 30 minutes: where did the money come from? / finished |
 
 ---
 
@@ -62,7 +63,7 @@ ledger-service/
 ├── src/
 │   ├── server.mjs          ← receives the messages and calls everything below
 │   ├── db.mjs              ← opens bank.db; every change goes through change()
-│   ├── deposit.mjs         ← Case #1
+│   ├── deposit.mjs         ← Case #1, #15: at most 5000, 20 in 30 minutes are looked into
 │   ├── withdraw.mjs        ← Case #2
 │   ├── transfer.mjs        ← Case #3
 │   ├── create-user.mjs     ← Case #4
@@ -128,6 +129,7 @@ ledger-service/
 | 12 | the ATM jams | give the money back; after a power cut, hold it until checked |
 | 13 | a thief has the phone | password above 1000 in 24 hours, slices count together |
 | 14 | the thief walks to an ATM | the same 1000, shared with transfers |
+| 15 | a stolen ATM key | at most 5000 per deposit, no daily limit; 20 deposits in 30 minutes = we look where the money came from |
 
 ---
 
@@ -163,6 +165,7 @@ ATM key in `Atm-Key`. Every message that moves money has a receipt number `reque
 | `entries` | deposits, withdrawals and money back: account, ATM, receipt number, amount, approved, balance before/after, number, date |
 | `withdrawals` | did the cash come out: waiting (on hold), paid or jammed, who said so |
 | `atms` | place, fingerprint of the secret key, status |
+| `investigations` | a customer with 20 deposits in 30 minutes: how many, when, open or closed (never deleted) |
 
 **The database itself refuses:** negative balances, amounts of 0 or less, fractions and text in money columns,
 log rows that don't add up, sending to yourself, unknown statuses and currencies, changing or deleting a log row,
@@ -187,6 +190,8 @@ Example: Ali (1000 TL) sends 250 TL to Ayşe (500 TL), in kuruş:
   reading, a change is tried again for 5 seconds, then "the bank is busy" and nothing was changed.
 - **Jammed ATM:** a withdrawal is on hold until the ATM says `paid` or `jammed`. Jammed → a `money back` row.
   The first answer counts. A finished withdrawal never makes an ATM pay again.
+- **Deposits:** at most 5000 at once, as often as you want. 20 deposits of one customer in 30 minutes (all accounts
+  together) open an investigation for the staff. The deposits keep working and the customer isn't told.
 - **Stolen phone:** 1000 in 24 hours without the password, transfers and ATM together, all accounts of a currency
   together. Approved money and money between your own accounts don't count. 3 wrong passwords log that phone out.
 - **Logins:** slow fingerprints that work on every device, easy passwords refused, 3 wrong tries = 15 minutes
@@ -202,8 +207,9 @@ Example: Ali (1000 TL) sends 250 TL to Ayşe (500 TL), in kuruş:
 - **Locking somebody out on purpose:** anyone who knows a username can type 3 wrong passwords every 15 minutes.
 - **Editing `bank.db`:** every Windows user of this computer can. A changed balance is noticed, a changed balance
   plus a matching fake log row is not.
-- **A stolen ATM key** can create money until the machine is closed. **A hacked ATM** can pay and then say "jammed".
+- **A stolen ATM key** can still create money until the machine is closed: 5000 at a time, and 19 deposits per
+  customer every 30 minutes go unnoticed (spread over many customers, even more). **A hacked ATM** can pay and then say "jammed".
 - **Sign-up tells if a username is taken.** **Two customers can have the same name.**
 - **Different currencies have their own 1000**, because there are no exchange rates yet.
-- **No highest amount** for one deposit; money may stay on hold forever if nobody counts the machine.
+- Money may stay on hold forever if nobody counts the machine.
 - No interest, fees, cards, exchange or payments in version 1.

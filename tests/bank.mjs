@@ -13,6 +13,7 @@ import { promisify } from 'node:util';
 
 const root = process.env.BANK_ROOT ?? join(import.meta.dirname, '..');
 export const PASSWORD = 'mavi-kedi-dans';
+export const MAX_DEPOSIT = 500_000; // 5000.00, the most one deposit may be
 
 async function freePort() {
   const server = createServer().listen(0, '127.0.0.1');
@@ -90,14 +91,26 @@ export async function startBank({ servers = 1, loginLimit = 100_000, messageLimi
 
   bank.login = (username, password = PASSWORD) => bank.send('POST', '/sessions', { body: { username, password } });
 
-  // A customer with one account and some money in it
-  bank.customer = async (username, money = 0, currency = 'TRY') => {
-    const joined = await bank.send('POST', '/users', { body: { username, password: PASSWORD, name: 'Test Customer' } });
+  // A customer with one account and some money in it. More than 5000 comes in several deposits
+  bank.customer = async (username, money = 0, currency = 'TRY', name = 'Test Customer') => {
+    const joined = await bank.send('POST', '/users', { body: { username, password: PASSWORD, name } });
     if (joined.status !== 201) throw new Error(`can't join: ${JSON.stringify(joined.body)}`);
     const { token } = (await bank.login(username)).body;
     const { accountId } = (await bank.send('POST', '/accounts', { token, body: { currency } })).body;
-    if (money > 0) await bank.cash('deposits', { token, accountId }, money);
+    for (let left = money; left > 0; left -= MAX_DEPOSIT) {
+      const answer = await bank.cash('deposits', { token, accountId }, Math.min(left, MAX_DEPOSIT));
+      if (answer.status !== 201) throw new Error(`can't deposit: ${JSON.stringify(answer.body)}`);
+    }
     return { userId: joined.body.userId, username, token, accountId };
+  };
+
+  // Puts money in without the server, with a matching log row. For amounts no ATM could ever bring
+  bank.give = (customer, amount) => {
+    const { balance } = db.prepare('SELECT balance FROM accounts WHERE id = ?').get(customer.accountId);
+    const { number } = db.prepare('SELECT 1 + MAX((SELECT COALESCE(MAX(number), 0) FROM entries), (SELECT COALESCE(MAX(number), 0) FROM transfers)) AS number').get();
+    db.prepare(`INSERT INTO entries (number, account_id, atm_id, request_id, type, amount, balance_before, balance_after)
+      VALUES (?, ?, ?, ?, 'deposit', ?, ?, ?)`).run(number, customer.accountId, bank.atm.id, randomUUID(), amount, balance, balance + amount);
+    db.prepare('UPDATE accounts SET balance = ? WHERE id = ?').run(balance + amount, customer.accountId);
   };
 
   // password: typed at the ATM, for withdrawals above the limit
