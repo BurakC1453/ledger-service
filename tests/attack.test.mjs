@@ -1113,3 +1113,85 @@ attack('the staff history goes back 20 rows at a time and refuses unknown accoun
   for (const account of ['999', 'x', '']) await assert.rejects(bank.tool('history', account), /Use: npm run history/);
   await assert.rejects(bank.tool('history', String(ali.accountId), 'x'), /bookmark is not valid/);
 });
+
+// ---------- Rules no test protected (found by breaking the bank on purpose, 2026-12-18) ----------
+
+attack('a right password in between starts the 3 wrong approvals again', async (bank) => {
+  const ali = await bank.customer('ali', 50_000 * LIRA);
+  const ayse = await bank.customer('ayse');
+  for (let i = 0; i < 2; i++) assert.equal((await send(bank, ali, ayse, 5000, { password: `typo-${i}` })).status, 403);
+  assert.equal((await send(bank, ali, ayse, 5000, { password: PASSWORD })).status, 201);
+  assert.equal((await send(bank, ali, ayse, 5000, { password: 'typo-3' })).status, 403, 'Ali was logged out after one typo');
+  assert.equal((await send(bank, ali, ayse, 5000, { password: PASSWORD })).status, 201);
+});
+
+attack('dollars and lira each have their own 1000', async (bank) => {
+  const ali = await bank.customer('ali', 50_000 * LIRA);
+  const thief = await bank.customer('thief');
+  const dollars = { ...ali, accountId: (await bank.send('POST', '/accounts', { token: ali.token, body: { currency: 'USD' } })).body.accountId };
+  const thiefDollars = { accountId: (await bank.send('POST', '/accounts', { token: thief.token, body: { currency: 'USD' } })).body.accountId };
+  await bank.cash('deposits', dollars, 5000 * LIRA);
+  assert.equal((await send(bank, dollars, thiefDollars, 800)).status, 201);
+  assert.equal((await send(bank, ali, thief, 1000)).status, 201);
+  assert.equal((await send(bank, dollars, thiefDollars, 201)).status, 403);
+});
+
+attack("an ATM receipt number can't be reused for another account", async (bank) => {
+  const ali = await bank.customer('ali');
+  const second = { ...ali, accountId: (await bank.send('POST', '/accounts', { token: ali.token, body: { currency: 'TRY' } })).body.accountId };
+  assert.equal((await bank.cash('deposits', ali, 100, 'D-001')).status, 201);
+  assert.equal((await bank.cash('deposits', second, 100, 'D-001')).status, 400);
+  assert.equal((await bank.cash('withdrawals', second, 100, 'D-001')).status, 400);
+  assert.equal(bank.balance(second), 0);
+});
+
+attack('a closed user is told so, but only after the right password', async (bank) => {
+  const veli = await bank.customer('veli');
+  bank.db.prepare("UPDATE users SET status = 'closed' WHERE id = ?").run(veli.userId);
+  const right = await bank.login('veli');
+  assert.equal(right.status, 400);
+  assert.deepEqual(right.body, { error: 'this user is closed' });
+  assert.equal((await bank.login('veli', 'wrong-password')).status, 401);
+});
+
+attack('a long message is refused before anything happens', async (bank) => {
+  const ali = await bank.customer('ali', 1000);
+  const ayse = await bank.customer('ayse');
+  const answer = await bank.transfer(ali, { receiverId: ayse.accountId, amount: 100, shownBalance: 1000, note: 'x'.repeat(3000) });
+  assert.equal(answer.status, 413);
+  assert.equal(bank.balance(ali), 1000);
+});
+
+attack('the database itself refuses impossible balances and log rows', async (bank) => {
+  const ali = await bank.customer('ali', 1000);
+  for (const balance of ['-1', '10.5', "'abc'", 'NULL']) {
+    assert.throws(() => bank.db.exec(`UPDATE accounts SET balance = ${balance}`), /constraint failed/, balance);
+  }
+  const row = (amount, after) => `INSERT INTO entries (number, account_id, atm_id, request_id, type, amount, balance_before, balance_after)
+    VALUES (999, ${ali.accountId}, ${bank.atm.id}, 'X', 'deposit', ${amount}, 1000, ${after})`;
+  for (const [amount, after] of [[0, 1000], [-5, 995], [1.5, 1001.5], [100, 1200]]) {
+    assert.throws(() => bank.db.exec(row(amount, after)), /constraint failed/, `${amount} -> ${after}`);
+  }
+  assert.throws(() => bank.db.exec(`INSERT INTO transfers (number, sender_account_id, receiver_account_id, request_id, amount, approved,
+    sender_balance_before, sender_balance_after, receiver_balance_before, receiver_balance_after)
+    VALUES (999, ${ali.accountId}, ${ali.accountId}, 'X', 1, 0, 1000, 999, 999, 1000)`), /constraint failed/);
+  assert.equal(bank.balance(ali), 1000);
+});
+
+attack('a refused staff command says why in one line, without a crash report', async (bank) => {
+  const ali = await bank.customer('ali', 1000);
+  await bank.cash('withdrawals', ali, 500, 'W-001');
+  const { id } = bank.db.prepare("SELECT id FROM entries WHERE request_id = 'W-001'").get();
+  await bank.tool('atm', 'jammed', String(id));
+  for (const [words, reason] of [
+    [['atm', 'paid', String(id)], 'this withdrawal was already finished: jammed'],
+    [['atm', 'close', '999'], 'ATM not found'],
+    [['investigate', 'done', '999'], 'no open investigation with this number'],
+    [['history', String(ali.accountId), 'x'], 'this bookmark is not valid'],
+  ]) {
+    const error = await bank.tool(...words).then(() => undefined, (failure) => failure);
+    assert.ok(error !== undefined, `${words.join(' ')} worked`);
+    assert.equal(error.stderr.trim(), `Refused, nothing was changed: ${reason}`);
+  }
+  assert.equal(bank.balance(ali), 1000);
+});

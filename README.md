@@ -6,7 +6,8 @@ explain the code and try to break it (the "mystery game", see `HANDOFF.md`).
 
 **Stack:** Node.js v26 · Express 5 · SQLite (built-in `node:sqlite`) → PostgreSQL later (not in the next 1-2 months)
 
-**State (2026-12-18):** steps 1-9 and cases #1-#17 are done. 86 automatic attacks, all of them fail.
+**State (2026-12-18):** steps 1-9 and cases #1-#17 are done. 93 automatic attacks, all of them fail.
+On 2026-12-18 the bank was broken on purpose in 44 places, one at a time: a test noticed every one.
 
 ---
 
@@ -80,7 +81,7 @@ ledger-service/
 │   ├── limits.mjs          ← how many tries and messages per minute
 │   ├── receipt.mjs         ← checks receipt numbers
 │   └── bank-error.mjs      ← errors the customer may see
-├── tools/                  ← the staff commands above
+├── tools/                  ← the staff commands above (a refused one says why in one line, nothing changed)
 ├── tests/                  ← Case #11: every attack we know (bank.mjs starts temporary banks)
 ├── learn/                  ← SQLite guide, cheat sheet, JavaScript guide (each shows where it's used in the bank)
 └── javascript/             ← optional JavaScript exercises (not part of the bank)

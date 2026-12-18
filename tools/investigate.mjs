@@ -3,18 +3,21 @@
 //   npm run investigate done 3   investigation 3 is finished
 
 import { closeInvestigation, openInvestigations } from '../src/deposit.mjs';
+import { staffCommand } from './refuse.mjs';
 
-const [command, value] = process.argv.slice(2);
+await staffCommand(async () => {
+  const [command, value] = process.argv.slice(2);
 
-if (command === undefined) {
-  const list = openInvestigations();
-  for (const { id, user_id: userId, username, name, deposits, date, totals, atms } of list) {
-    console.log(`investigation ${id}: user ${userId} (${username}, ${name}), ${deposits} deposits in 30 minutes: ${totals}, ATM ${atms}, ${date.slice(0, 19)} UTC`);
+  if (command === undefined) {
+    const list = openInvestigations();
+    for (const { id, user_id: userId, username, name, deposits, date, totals, atms } of list) {
+      console.log(`investigation ${id}: user ${userId} (${username}, ${name}), ${deposits} deposits in 30 minutes: ${totals}, ATM ${atms}, ${date.slice(0, 19)} UTC`);
+    }
+    console.log(`${list.length} open.`);
+  } else if (command === 'done' && value) {
+    await closeInvestigation(Number(value));
+    console.log(`Investigation ${value} is closed.`);
+  } else {
+    console.log('Use: npm run investigate   or   npm run investigate done <number>');
   }
-  console.log(`${list.length} open.`);
-} else if (command === 'done' && value) {
-  await closeInvestigation(Number(value));
-  console.log(`Investigation ${value} is closed.`);
-} else {
-  console.log('Use: npm run investigate   or   npm run investigate done <number>');
-}
+});
