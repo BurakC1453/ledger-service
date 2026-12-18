@@ -6,7 +6,7 @@ explain the code and try to break it (the "mystery game", see `HANDOFF.md`).
 
 **Stack:** Node.js v26 · Express 5 · SQLite (built-in `node:sqlite`) → PostgreSQL later (not in the next 1-2 months)
 
-**State (2026-12-18):** steps 1-9 and cases #1-#16 are done. 84 automatic attacks, all of them fail.
+**State (2026-12-18):** steps 1-9 and cases #1-#17 are done. 86 automatic attacks, all of them fail.
 
 ---
 
@@ -45,6 +45,7 @@ For the bank's staff:
 | `npm run atm waiting` | withdrawals on hold: the ATM never said if the cash came out |
 | `npm run atm paid 7` / `jammed 7` | after counting the machine: the cash came out / give the money back |
 | `npm run check` | compares every balance with its log |
+| `npm run history 5` | account 5 with who is who behind every name (user and account numbers), 20 rows at a time |
 | `npm run investigate` / `investigate done 3` | customers with 20 deposits in 30 minutes: where did the money come from? / finished |
 
 ---
@@ -72,7 +73,7 @@ ledger-service/
 │   ├── open-account.mjs    ← Case #6
 │   ├── guard.mjs           ← Case #7: who is asking, and is it their account?
 │   ├── atm.mjs             ← Case #8: the machines and their secret keys
-│   ├── account-history.mjs ← Case #10: what happened on an account, 20 rows at a time
+│   ├── account-history.mjs ← Case #10, #17: what happened on an account, 20 rows at a time
 │   ├── withdrawal-result.mjs ← Case #12: did the cash come out? If not, give the money back
 │   ├── approval.mjs        ← Case #13-14: the password above 1000 in 24 hours
 │   ├── check-log.mjs       ← does the balance match the log? Numbers every movement
@@ -131,6 +132,7 @@ ledger-service/
 | 14 | the thief walks to an ATM | the same 1000, shared with transfers |
 | 15 | a stolen ATM key | at most 5000 per deposit, no daily limit; 20 deposits in 30 minutes = we look where the money came from |
 | 16 | a stranger locks Ali out | lock the address, not the whole account |
+| 17 | two customers called Ali Yılmaz | customers see the name, the staff sees the ids behind it |
 
 ---
 
@@ -214,7 +216,8 @@ Example: Ali (1000 TL) sends 250 TL to Ayşe (500 TL), in kuruş:
   plus a matching fake log row is not.
 - **A stolen ATM key** can still create money until the machine is closed: 5000 at a time, and 19 deposits per
   customer every 30 minutes go unnoticed (spread over many customers, even more). **A hacked ATM** can pay and then say "jammed".
-- **Sign-up tells if a username is taken.** **Two customers can have the same name.**
+- **Sign-up tells if a username is taken.** Two customers can have the same name: the customer can't tell them
+  apart in the history, only the staff can (`npm run history`).
 - **Different currencies have their own 1000**, because there are no exchange rates yet.
 - Money may stay on hold forever if nobody counts the machine.
 - No interest, fees, cards, exchange or payments in version 1.

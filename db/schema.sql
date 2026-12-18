@@ -1,6 +1,6 @@
 -- =====================================================================
 -- Ledger Service: database schema
--- Written by: me in Step 1, then grown with the cases (#1-#14)
+-- Written by: me in Step 1, then grown with the cases (#1-#17)
 --
 -- Rebuild the database from this file at any time with:
 --     double-click db\reset-db.bat

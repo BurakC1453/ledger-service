@@ -6,8 +6,10 @@ const PAGE_SIZE = 20;
 // Newest first, 20 rows. next = send this as "before" to get the 20 older ones.
 // A bookmark instead of a page number: new money can't push rows onto the next page.
 // state is for withdrawals: waiting (on hold), paid or jammed.
-// The other person's balance is never in here, only their name
-export function accountHistory(accountId, bookmark) {
+// The other person's balance is never in here, only their name.
+// Two customers can have the same name. The customer only sees the name, the bank's staff (forStaff)
+// also sees the other person's user and account number, and the ATM
+export function accountHistory(accountId, bookmark, forStaff = false) {
   if (bookmark !== undefined && (typeof bookmark !== 'string' || !/^[0-9]{1,15}$/.test(bookmark))) {
     throw new BankError('this bookmark is not valid');
   }
@@ -18,12 +20,14 @@ export function accountHistory(accountId, bookmark) {
   const newest = `AND number < :before ORDER BY number DESC LIMIT ${PAGE_SIZE + 1}`;
   const rows = db.prepare(`
     SELECT * FROM (
-      SELECT number, type, NULL AS name, amount, balance_after AS balance, created_date AS date, state
+      SELECT number, type, NULL AS name, amount, balance_after AS balance, created_date AS date, state,
+        NULL AS otherUser, NULL AS otherAccount, atm_id AS atm
       FROM entries LEFT JOIN withdrawals ON entry_id = entries.id WHERE account_id = :accountId ${newest}
     )
     UNION ALL
     SELECT * FROM (
-      SELECT number, 'sent', users.name, amount, sender_balance_after, transfers.created_date, NULL
+      SELECT number, 'sent', users.name, amount, sender_balance_after, transfers.created_date, NULL,
+        users.id, receiver_account_id, NULL
       FROM transfers
       JOIN accounts ON accounts.id = receiver_account_id
       JOIN users ON users.id = accounts.user_id
@@ -31,7 +35,8 @@ export function accountHistory(accountId, bookmark) {
     )
     UNION ALL
     SELECT * FROM (
-      SELECT number, 'received', users.name, amount, receiver_balance_after, transfers.created_date, NULL
+      SELECT number, 'received', users.name, amount, receiver_balance_after, transfers.created_date, NULL,
+        users.id, sender_account_id, NULL
       FROM transfers
       JOIN accounts ON accounts.id = sender_account_id
       JOIN users ON users.id = accounts.user_id
@@ -42,7 +47,9 @@ export function accountHistory(accountId, bookmark) {
 
   const shown = rows.slice(0, PAGE_SIZE);
   return {
-    rows: shown.map(({ type, name, amount, balance, date, state }) => ({ type, name, amount, balance, date, state })),
+    rows: shown.map(({ number, type, name, amount, balance, date, state, otherUser, otherAccount, atm }) => (forStaff
+      ? { number, type, name, otherUser, otherAccount, atm, amount, balance, date, state }
+      : { type, name, amount, balance, date, state })),
     next: rows.length > PAGE_SIZE ? String(shown.at(-1).number) : null,
   };
 }

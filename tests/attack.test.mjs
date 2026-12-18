@@ -1077,3 +1077,39 @@ attack("a stranger's old wrong tries don't count against Ali, and Ali's don't he
   await loginFrom(bank, '127.0.0.2', 'wrong-3');
   assert.equal(await loginFrom(bank, '127.0.0.2'), 401);
 });
+
+// ---------- Case 17: two customers called Ali Yılmaz ----------
+
+attack('two Ali Yılmaz: Ayşe sees only the name, the staff sees which one it was', async (bank) => {
+  const first = await bank.customer('ali1', 1000, 'TRY', 'Ali Yılmaz');
+  const second = await bank.customer('ali2', 1000, 'TRY', 'Ali Yılmaz');
+  const ayse = await bank.customer('ayse', 0, 'TRY', 'Ayşe Demir');
+  await bank.transfer(first, { receiverId: ayse.accountId, amount: 100, shownBalance: 1000 });
+  await bank.transfer(second, { receiverId: ayse.accountId, amount: 200, shownBalance: 1000 });
+  await bank.transfer(ayse, { receiverId: second.accountId, amount: 50, shownBalance: 300 });
+
+  // The customer: names only, no numbers of other people
+  const { rows } = (await bank.send('GET', `/accounts/${ayse.accountId}/history`, { token: ayse.token })).body;
+  assert.deepEqual(rows.map((row) => [row.type, row.name, row.amount]), [['sent', 'Ali Yılmaz', 50], ['received', 'Ali Yılmaz', 200], ['received', 'Ali Yılmaz', 100]]);
+  for (const row of rows) assert.deepEqual(Object.keys(row), ['type', 'name', 'amount', 'balance', 'date', 'state']);
+  assert.doesNotMatch(JSON.stringify(rows), /ali1|ali2/);
+
+  // The staff: who is who
+  const lines = (await bank.tool('history', String(ayse.accountId))).split('\n');
+  assert.match(lines[0], new RegExp(`account ${ayse.accountId} \\(TRY\\) of user ${ayse.userId} \\(ayse, Ayşe Demir\\)`));
+  assert.match(lines[1], new RegExp(`sent 0\\.50, balance 2\\.50 to Ali Yılmaz \\(user ${second.userId}, account ${second.accountId}\\)$`));
+  assert.match(lines[2], new RegExp(`received 2\\.00, balance 3\\.00 from Ali Yılmaz \\(user ${second.userId}, account ${second.accountId}\\)$`));
+  assert.match(lines[3], new RegExp(`received 1\\.00, balance 1\\.00 from Ali Yılmaz \\(user ${first.userId}, account ${first.accountId}\\)$`));
+  const deposit = (await bank.tool('history', String(first.accountId))).split('\n').at(-3);
+  assert.match(deposit, new RegExp(`deposit 10\\.00, balance 10\\.00 ATM ${bank.atm.id}$`));
+});
+
+attack('the staff history goes back 20 rows at a time and refuses unknown accounts', async (bank) => {
+  const ali = await bank.customer('ali');
+  for (let i = 0; i < 25; i++) await bank.cash('deposits', ali, 1);
+  const page = await bank.tool('history', String(ali.accountId));
+  const next = page.match(/Older ones: npm run history \d+ (\d+)/)[1];
+  assert.match(await bank.tool('history', String(ali.accountId), next), /\n5 rows, no older ones\./);
+  for (const account of ['999', 'x', '']) await assert.rejects(bank.tool('history', account), /Use: npm run history/);
+  await assert.rejects(bank.tool('history', String(ali.accountId), 'x'), /bookmark is not valid/);
+});

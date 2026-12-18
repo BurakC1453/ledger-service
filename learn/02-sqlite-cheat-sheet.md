@@ -457,7 +457,9 @@ Take one section at a time. Before writing a query, say what one row of the answ
 | `CASE` | `src/check-log.mjs` (a withdrawal counts as minus), `src/login.mjs` |
 | Index | `db/schema.sql`: one account's history without reading the whole bank |
 | Partial index (`WHERE` after the index) | `withdrawals_waiting`, `entries_not_approved`, `transfers_not_approved` |
-| Upsert (`ON CONFLICT`) | `src/limits.mjs` (counting tries), `src/create-user.mjs` (who was first) |
+| Upsert (`ON CONFLICT`) | `src/limits.mjs` (counting tries), `src/create-user.mjs` (who was first), `src/login.mjs` (wrong passwords per address, with `DO UPDATE ... WHERE`) |
+| `group_concat`, `printf`, `GROUP BY` | `openInvestigations` in `src/deposit.mjs`: totals per currency for the staff |
+| `INSERT ... SELECT ... WHERE NOT EXISTS` | `src/deposit.mjs`: one investigation, even with 4 servers at once |
 | `RETURNING` | `src/login.mjs`, `src/approval.mjs`, `src/create-user.mjs` |
 | Trigger | `db/schema.sql`: logs are never changed or deleted, a withdrawal is decided once |
 | Transaction | `change()` in `src/db.mjs`, with `BEGIN IMMEDIATE` |
