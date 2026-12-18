@@ -1,6 +1,6 @@
 -- =====================================================================
--- Ledger Service: database schema (Step 1)
--- Written by: me
+-- Ledger Service: database schema
+-- Written by: me in Step 1, then grown with the cases (#1-#14)
 --
 -- Rebuild the database from this file at any time with:
 --     double-click db\reset-db.bat
@@ -13,7 +13,7 @@ PRAGMA foreign_keys = ON;
 -- so the server notices an old bank.db
 PRAGMA user_version = 5;
 
--- Tables needed (full list of rules: README, Step 1):
+-- Tables needed (full list of rules: README, "Golden rules"):
 --   users       username (unique, ignoring case), password hash, name (what others see),
 --               created date, status,
 --               failed logins, last wrong try, locked until (empty = not locked)
@@ -26,8 +26,9 @@ PRAGMA user_version = 5;
 --               approved (1 = the customer typed the password for it),
 --               both accounts' balance before/after, date
 --   atms        the machines: place, fingerprint of the secret key, status
---   entries     deposits / withdrawals: account, ATM, receipt number (request_id),
+--   entries     deposits / withdrawals / money back: account, ATM, receipt number (request_id),
 --               type, amount, approved (1 = the customer typed the password at the ATM),
+--               cancels (money back only: which withdrawal it gives back),
 --               balance before/after, date
 --
 --   withdrawals  did the cash really come out? waiting / paid / jammed, who said so, when
@@ -41,6 +42,7 @@ PRAGMA user_version = 5;
 --   * every log row must add up: after = before + or - amount
 --   * balance >= 0, amount > 0, sender <> receiver
 --   * status only 'active' / 'closed'; currency only 'TRY' / 'USD' / 'EUR'
+--   * a withdrawal is only 'waiting' / 'paid' / 'jammed', and is decided once
 --   * create "parent" tables before the tables that REFERENCE them
 --   * soft delete: users and accounts are never DELETEd, only closed
 --   * logs (transfers, deposits/withdrawals) are never deleted or changed;

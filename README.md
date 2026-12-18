@@ -80,7 +80,7 @@ ledger-service/
 │   └── bank-error.mjs      ← errors the customer may see
 ├── tools/                  ← the staff commands above
 ├── tests/                  ← Case #11: every attack we know (bank.mjs starts temporary banks)
-├── learn/                  ← SQLite guide, cheat sheet, JavaScript guide
+├── learn/                  ← SQLite guide, cheat sheet, JavaScript guide (each shows where it's used in the bank)
 └── javascript/             ← optional JavaScript exercises (not part of the bank)
 ```
 
@@ -154,7 +154,7 @@ ATM key in `Atm-Key`. Every message that moves money has a receipt number `reque
 
 | Table | Holds |
 |-------|-------|
-| `users` | username (unique, ignoring case), password fingerprint, name (what others see), status, wrong logins, locked until |
+| `users` | username (unique, ignoring case), password fingerprint, name (what others see), status, wrong logins, last wrong try, locked until |
 | `sessions` | fingerprint of a login token, user, started at (8 hours at most), expires at, wrong approvals |
 | `known_places` | addresses where a user has logged in before |
 | `tries` | how often somebody tried something this minute, for all servers together |
@@ -191,8 +191,8 @@ Example: Ali (1000 TL) sends 250 TL to Ayşe (500 TL), in kuruş:
   together. Approved money and money between your own accounts don't count. 3 wrong passwords log that phone out.
 - **Logins:** slow fingerprints that work on every device, easy passwords refused, 3 wrong tries = 15 minutes
   (forgotten after 15 quiet minutes), tokens die after 5 quiet minutes or 8 hours.
-- **Limits per minute:** 20 logins and 20 sign-ups per address (a known place gets its own 20), 10 wrong receivers,
-  1000 messages per customer or address.
+- **Limits per minute:** 20 logins and 20 sign-ups per address (a known place gets its own 20), 20 password
+  approvals per customer, 10 wrong receivers, 1000 messages per customer or address. At most 10 accounts per customer.
 - **Nothing to collect:** the same answer for every wrong receiver; login doesn't tell if a username exists.
   Names can't look like the bank or mix alphabets.
 

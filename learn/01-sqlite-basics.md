@@ -1,7 +1,8 @@
 # SQLite Basics: from zero to Step 1
 
-Read this before writing `schema.sql`. The examples use a **library** (members, books, loans)
-on purpose, so you learn the ideas without me solving your bank schema for you.
+Written before Step 1, to get ready for writing `schema.sql`. Step 1 is done now, and every idea in here
+is used in the bank: the table at the end shows where. The examples use a **library** (members, books, loans)
+on purpose, so you learned the ideas without me solving your bank schema for you.
 
 Time needed: about 2–3 hours if you type every example yourself (do that, don't copy-paste).
 
@@ -170,7 +171,7 @@ A loan connects a member and a book. First make sure foreign keys are on
 (press **Ctrl+S first**, see section 1):
 
 ```sql
-PRAGMA foreign_keys = ON;   -- SQLite has this OFF by default! Your Node.js code must run it on every connection.
+PRAGMA foreign_keys = ON;   -- SQLite has this OFF by default! (node:sqlite turns it on by itself, so the bank's code doesn't need it)
 PRAGMA foreign_keys;        -- check: 1 = on, 0 = off
 ```
 
@@ -265,8 +266,8 @@ SELECT COALESCE(SUM(pages), 0) FROM books WHERE id = 999; -- 0
 ```
 
 `COALESCE(x, 0)` means "x, or 0 if x is NULL".
-`SUM` + `WHERE` + `COALESCE` is exactly what you'll need to calculate an account balance
-(a brand-new account with no entries must show 0, not NULL). 😉
+`SUM` + `WHERE` + `COALESCE` is exactly what the bank uses to add up an account's log
+(a brand-new account with no entries must show 0, not NULL): see `checkLog` in `src/check-log.mjs`.
 
 ---
 
@@ -299,7 +300,11 @@ If it crashed halfway, data was lost. A transaction fixes that.
    ```
    The second line fails, but the first change is **still waiting** inside the open transaction.
    You must decide: `ROLLBACK;` (undo both) or `COMMIT;` (keep the first). For a bank transfer the
-   answer is always `ROLLBACK`: half a transfer is worse than none. Your Node.js code will have to do this.
+   answer is always `ROLLBACK`: half a transfer is worse than none. The bank does this in `change()`
+   in `src/db.mjs`: any error inside means `ROLLBACK`.
+
+The bank starts with `BEGIN IMMEDIATE` instead of `BEGIN`: it takes the "I'm writing" lock at once, so two
+servers can't both read 1000, both take 600, and both save.
 
 ---
 
@@ -329,7 +334,24 @@ Do these with the library tables, on your own (no copying from above):
 4. Try to lend a book whose `copies` is already 0. Which rule stops you? Roll back.
 5. Show the total number of copies left across all books.
 
-When all 5 work, go back to **Step 1** in the README. You now know everything it needs.
+---
+
+## Where each section is in the bank
+
+| Section | In the bank |
+|---------|-------------|
+| 2. Creating a table | every `CREATE TABLE` in `db/schema.sql` |
+| 3. `UPDATE` without `WHERE` | never used: every `UPDATE accounts` has `WHERE id = ?` |
+| 4. `CHECK` | `amount > 0`, `balance >= 0`, `typeof(amount) = 'integer'`, "after = before - amount" in `schema.sql` |
+| 5. Foreign keys | `accounts.user_id`, `transfers.sender_account_id`, `entries.cancels` … |
+| 5. "Can't delete what others point to" | users and accounts are closed, never deleted (golden rule 5) |
+| 6. `JOIN` / `LEFT JOIN` | `src/account-history.mjs` (the other person's name), `findRepeat` in `src/atm.mjs` |
+| 7. `COALESCE(SUM(...), 0)` | `checkLog` in `src/check-log.mjs`, the 1000 limit in `src/approval.mjs` |
+| 8. Transactions | `change()` in `src/db.mjs`, with `BEGIN IMMEDIATE` |
+| 9. SQL in a file | `db/schema.sql` + `db/reset-db.bat` |
+
+Things the bank uses that came later (see `02-sqlite-cheat-sheet.md`): triggers (logs can't be changed),
+indexes (history without reading every row), `RETURNING`, `ON CONFLICT` and `UNION ALL`.
 
 ---
 

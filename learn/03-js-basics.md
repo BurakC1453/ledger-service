@@ -1,17 +1,21 @@
 # JavaScript Basics: from zero to Step 2
 
 Everything you need to know in JavaScript for this project, starting from what you know in C.
-The examples use a **library** on purpose, so the bank code stays yours to write.
+The examples use a **library** on purpose.
+
+**Optional.** This was written before Step 2, when the plan was that you write the bank's code. Since the
+mystery game, Claude writes the code and you decide the rules, so you don't need this to play. It helps when
+you want to read the bank's code yourself: the table at the end shows where each section is used.
 
 **How to use it:** type the examples, don't copy-paste. Guess the output *before* you run it.
 Don't do it all in one day. One part at a time is enough.
 
-| Part | Sections | When you need it |
-|------|----------|------------------|
-| **A. The language** | 0–6 | now |
-| **B. Data** | 7–9 | now (database rows are objects and arrays) |
-| **C. Connecting to the database** | 10–11 | Step 2 |
-| **D. Later** | 12–13 | 12 when you split the code into files, 13 at Step 5 |
+| Part | Sections | Where you see it in the bank |
+|------|----------|------------------------------|
+| **A. The language** | 0–6 | every file in `src/` |
+| **B. Data** | 7–9 | database rows are objects, many rows are arrays |
+| **C. Connecting to the database** | 10–11 | `src/db.mjs`, `src/bank-error.mjs` |
+| **D. Files and waiting** | 12–13 | every `import`, and every `await` in `src/server.mjs` |
 
 In the examples, `// →` shows what the line prints.
 
@@ -377,6 +381,12 @@ db.close();
 
 - Always use `?` for values. Never glue user input into the SQL text (SQL injection).
 - A broken database rule becomes a JS error, so `try` / `catch` handles it.
+- The bank protects itself from the wrong-path trap: `src/db.mjs` checks that `bank.db` exists before opening it,
+  and refuses to start when its tables are old (`PRAGMA user_version`).
+
+**Two kinds of errors in the bank** (`src/bank-error.mjs`): a `BankError` is a message the customer may see,
+like "not enough balance". Any other error is a bug in our own code: the server logs it and only says
+"something went wrong".
 
 **Exercise 11:** `javascript/exercises/11-database.mjs`
 
@@ -427,6 +437,9 @@ console.log(letters > 0); // → true
 - You can only use `await` inside an `async` function, or at the top level of a `.mjs` file.
 - If you see `Promise { <pending> }` printed, you forgot an `await`.
 - `node:sqlite` doesn't need `await` (that's the "Sync" in `DatabaseSync`). PostgreSQL will.
+- The bank still uses `await` in two places: the slow password fingerprint (`src/password.mjs`), and `change()`
+  in `src/db.mjs`, which waits a moment and tries again when another server is writing. While one message
+  waits, the server answers the others.
 
 **Exercise 13:** `javascript/exercises/13-async.mjs`
 
@@ -436,8 +449,26 @@ console.log(letters > 0); // → true
 
 React, TypeScript, classes, `this`, `document` / DOM / HTML, jQuery, `var`, `require`, generators.
 Many videos start with the DOM. That's for web pages, and you're building a backend.
+(The bank has one tiny class, `BankError`: it's an `Error` that also carries a status number like 400.)
 
-## ✅ Ready for Step 2?
+## Where each section is in the bank
+
+| Section | Example in the bank |
+|---------|---------------------|
+| 1. `const` | `const MAX_ACCOUNTS = 10;` in `src/open-account.mjs` |
+| 2. Backticks | `` `you can have at most ${MAX_ACCOUNTS} accounts` `` in the same file |
+| 3. Whole numbers | `Number.isSafeInteger(amount)` in `src/deposit.mjs`: money is whole kuruş |
+| 4. `===` / `!==` | `if (account.status !== 'active')` in `src/withdraw.mjs` |
+| 6. Arrow functions | `change(() => { ... })` everywhere |
+| 7. `includes`, `some`, `map` | `src/create-user.mjs`, `src/account-history.mjs` |
+| 8. Destructuring | `const { senderId, receiverId, amount } = req.body;` in `src/server.mjs` |
+| 9. `undefined` and `??` | `if (account === undefined) throw ...`, `req.body ??= {}` |
+| 10. `throw` | `throw new BankError('not enough balance')` |
+| 11. `prepare` with `?` | every query in `src/` |
+| 12. `import` / `export` | the first lines of every file |
+| 13. `async` / `await` | `src/server.mjs`, `src/db.mjs`, `src/password.mjs` |
+
+## ✅ Ready to read the bank's code?
 
 You're ready when you can do these without looking:
 

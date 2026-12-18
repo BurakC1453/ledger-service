@@ -446,6 +446,28 @@ SELECT name, lvl FROM t ORDER BY lvl, id;
 
 Take one section at a time. Before writing a query, say what one row of the answer stands for. Then run it and check the row count.
 
+## Where the bank uses these
+
+| Tool | In the bank |
+| --- | --- |
+| `CHECK`, `typeof(...) = 'integer'` | every money column in `db/schema.sql` |
+| `LEFT JOIN` | `src/account-history.mjs`, `findRepeat` in `src/atm.mjs` |
+| `UNION ALL` + `ORDER BY ... LIMIT` | `src/account-history.mjs`: entries, sent and received in one list, 20 at a time |
+| `COALESCE(SUM(...), 0)` | `src/check-log.mjs`, `src/approval.mjs` |
+| `CASE` | `src/check-log.mjs` (a withdrawal counts as minus), `src/login.mjs` |
+| Index | `db/schema.sql`: one account's history without reading the whole bank |
+| Partial index (`WHERE` after the index) | `withdrawals_waiting`, `entries_not_approved`, `transfers_not_approved` |
+| Upsert (`ON CONFLICT`) | `src/limits.mjs` (counting tries), `src/create-user.mjs` (who was first) |
+| `RETURNING` | `src/login.mjs`, `src/approval.mjs`, `src/create-user.mjs` |
+| Trigger | `db/schema.sql`: logs are never changed or deleted, a withdrawal is decided once |
+| Transaction | `change()` in `src/db.mjs`, with `BEGIN IMMEDIATE` |
+| `PRAGMA journal_mode = WAL` | `src/db.mjs`: people can read while somebody writes |
+| `PRAGMA user_version` | `db/schema.sql` and `src/db.mjs`: the server refuses old tables |
+| Dates (`datetime('now', '+5 minutes')`) | `src/guard.mjs` (logins), `src/login.mjs` (the 15 minutes) |
+| Parameters (`?`) | every query in `src/` |
+
+Not used yet: window functions, CTEs, views, JSON, full-text search.
+
 ## Limits of this sheet
 
 The sample data is tiny, so query plans and speed on large tables will differ. The index section is simplified. Check the version notes if your SQLite is older.

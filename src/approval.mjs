@@ -5,7 +5,7 @@ import { readLimit } from './limits.mjs';
 import { limitTries } from './login.mjs';
 import { checkPassword } from './password.mjs';
 
-// So much may leave in 24 hours without the password, in kurus. 100 000 = 1000.00
+// So much may leave in 24 hours without the password, in kuruş (or cents). 100 000 = 1000.00, each currency on its own
 const FREE_PER_DAY = readLimit('FREE_PER_DAY', 100_000);
 const MAX_WRONG = 3;
 
