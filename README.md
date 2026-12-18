@@ -6,7 +6,7 @@ explain the code and try to break it (the "mystery game", see `HANDOFF.md`).
 
 **Stack:** Node.js v26 · Express 5 · SQLite (built-in `node:sqlite`) → PostgreSQL later (not in the next 1-2 months)
 
-**State (2026-12-18):** steps 1-9 and cases #1-#15 are done. 81 automatic attacks, all of them fail.
+**State (2026-12-18):** steps 1-9 and cases #1-#16 are done. 84 automatic attacks, all of them fail.
 
 ---
 
@@ -67,7 +67,7 @@ ledger-service/
 │   ├── withdraw.mjs        ← Case #2
 │   ├── transfer.mjs        ← Case #3
 │   ├── create-user.mjs     ← Case #4
-│   ├── login.mjs           ← Case #5
+│   ├── login.mjs           ← Case #5, #16: 3 wrong passwords lock that address, not the account
 │   ├── password.mjs        ← password fingerprints, easy-to-guess check
 │   ├── open-account.mjs    ← Case #6
 │   ├── guard.mjs           ← Case #7: who is asking, and is it their account?
@@ -120,7 +120,7 @@ ledger-service/
 | # | Case | My rule |
 |---|------|---------|
 | 1-3 | deposit, withdraw, transfer | check first, save the game (`COMMIT`) only if everything worked |
-| 4-6 | sign-up, login, open account | 3 wrong passwords = wait 15 minutes; a closed user only after the right password |
+| 4-6 | sign-up, login, open account | 3 wrong passwords = wait 15 minutes (since #16: only that address); a closed user only after the right password |
 | 7 | the server and logins | a login ends 5 minutes after the last use |
 | 8 | ATMs | the machine and the customer both have to prove who they are |
 | 9 | rush hour | 100 withdrawals at once pay only the money that is there |
@@ -130,6 +130,7 @@ ledger-service/
 | 13 | a thief has the phone | password above 1000 in 24 hours, slices count together |
 | 14 | the thief walks to an ATM | the same 1000, shared with transfers |
 | 15 | a stolen ATM key | at most 5000 per deposit, no daily limit; 20 deposits in 30 minutes = we look where the money came from |
+| 16 | a stranger locks Ali out | lock the address, not the whole account |
 
 ---
 
@@ -156,7 +157,8 @@ ATM key in `Atm-Key`. Every message that moves money has a receipt number `reque
 
 | Table | Holds |
 |-------|-------|
-| `users` | username (unique, ignoring case), password fingerprint, name (what others see), status, wrong logins, last wrong try, locked until |
+| `users` | username (unique, ignoring case), password fingerprint, name (what others see), status |
+| `wrong_logins` | wrong passwords for one user from one address: how many, last wrong try, locked until |
 | `sessions` | fingerprint of a login token, user, started at (8 hours at most), expires at, wrong approvals |
 | `known_places` | addresses where a user has logged in before |
 | `tries` | how often somebody tried something this minute, for all servers together |
@@ -194,8 +196,9 @@ Example: Ali (1000 TL) sends 250 TL to Ayşe (500 TL), in kuruş:
   together) open an investigation for the staff. The deposits keep working and the customer isn't told.
 - **Stolen phone:** 1000 in 24 hours without the password, transfers and ATM together, all accounts of a currency
   together. Approved money and money between your own accounts don't count. 3 wrong passwords log that phone out.
-- **Logins:** slow fingerprints that work on every device, easy passwords refused, 3 wrong tries = 15 minutes
-  (forgotten after 15 quiet minutes), tokens die after 5 quiet minutes or 8 hours.
+- **Logins:** slow fingerprints that work on every device, easy passwords refused, 3 wrong tries from one address =
+  that address waits 15 minutes and the customer can still log in from anywhere else (wrong tries are forgotten
+  after 15 quiet minutes), tokens die after 5 quiet minutes or 8 hours.
 - **Limits per minute:** 20 logins and 20 sign-ups per address (a known place gets its own 20), 20 password
   approvals per customer, 10 wrong receivers, 1000 messages per customer or address. At most 10 accounts per customer.
 - **Nothing to collect:** the same answer for every wrong receiver; login doesn't tell if a username exists.
@@ -204,7 +207,9 @@ Example: Ali (1000 TL) sends 250 TL to Ayşe (500 TL), in kuruş:
 ## Still open (before this bank may ever be on the internet)
 
 - **HTTPS.** Messages aren't encrypted, so the server only accepts this computer.
-- **Locking somebody out on purpose:** anyone who knows a username can type 3 wrong passwords every 15 minutes.
+- **Many addresses, many guesses:** since case 16 each address gets its own 3 tries, so a thief with 1000 addresses
+  gets 3000 guesses every 15 minutes. A MAC address never reaches the server over the internet, so it can't be used.
+  Behind one home or school router, many people share one address and lock each other.
 - **Editing `bank.db`:** every Windows user of this computer can. A changed balance is noticed, a changed balance
   plus a matching fake log row is not.
 - **A stolen ATM key** can still create money until the machine is closed: 5000 at a time, and 19 deposits per

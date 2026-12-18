@@ -36,25 +36,35 @@ export async function login(username, password, address) {
 
   // Count this try as wrong BEFORE checking the password. Checking is slow, and a thief could
   // send 100 guesses at the same moment, before the first wrong one is counted.
-  // The 3rd try starts the 15 minutes. Wrong tries older than 15 minutes don't count any more. No row comes back if the user doesn't exist or has to wait
-  const user = await change(() => db.prepare(`
-    UPDATE users SET
-      (failed_logins, locked_until) = (
-        SELECT CASE WHEN recent >= 2 THEN 0 ELSE recent + 1 END, CASE WHEN recent >= 2 THEN datetime('now', '+15 minutes') END
-        FROM (SELECT CASE WHEN last_wrong_try > datetime('now', '-15 minutes') THEN failed_logins ELSE 0 END AS recent)
-      ),
-      last_wrong_try = datetime('now')
-    WHERE username = ? AND (locked_until IS NULL OR locked_until <= datetime('now'))
-    RETURNING id, password_hash, status
-  `).get(username));
+  // Counted for this user AT THIS ADDRESS only: a stranger's wrong passwords lock the stranger's address,
+  // and the customer can still log in from their own. The 3rd try starts the 15 minutes.
+  // Wrong tries older than 15 minutes don't count any more. undefined = the user doesn't exist or this address has to wait
+  const user = await change(() => {
+    const found = db.prepare('SELECT id, password_hash, status FROM users WHERE username = ?').get(username);
+    if (found === undefined) return undefined;
+    const counted = db.prepare(`
+      INSERT INTO wrong_logins (user_id, address, failed, last_wrong_try) VALUES (:userId, :address, 1, datetime('now'))
+      ON CONFLICT (user_id, address) DO UPDATE SET
+        failed = CASE WHEN last_wrong_try <= datetime('now', '-15 minutes') THEN 1 WHEN failed >= 2 THEN 0 ELSE failed + 1 END,
+        locked_until = CASE WHEN last_wrong_try > datetime('now', '-15 minutes') AND failed >= 2 THEN datetime('now', '+15 minutes') END,
+        last_wrong_try = datetime('now')
+      WHERE locked_until IS NULL OR locked_until <= datetime('now')
+      RETURNING failed
+    `).get({ userId: found.id, address });
+    return counted === undefined ? undefined : found;
+  });
 
   const correct = await checkPassword(password, user === undefined ? nobody : user.password_hash);
   if (user === undefined || !correct) throw new BankError(REFUSED, 401);
   if (user.status !== 'active') throw new BankError('this user is closed');
 
-  // It was right after all: forget the wrong tries and remember the place
+  // It was right after all: forget the wrong tries at this address and remember the place.
+  // Wrong tries somewhere else stay: those may be the thief's
   await change(() => {
-    db.prepare('UPDATE users SET failed_logins = 0, last_wrong_try = NULL, locked_until = NULL WHERE id = ?').run(user.id);
+    db.prepare('DELETE FROM wrong_logins WHERE user_id = ? AND address = ?').run(user.id, address);
+    db.prepare(`
+      DELETE FROM wrong_logins WHERE last_wrong_try <= datetime('now', '-15 minutes') AND (locked_until IS NULL OR locked_until <= datetime('now'))
+    `).run();
     db.prepare('INSERT OR IGNORE INTO known_places (user_id, address) VALUES (?, ?)').run(user.id, address);
   });
   return user.id;

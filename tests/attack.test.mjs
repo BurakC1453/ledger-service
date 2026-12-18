@@ -123,7 +123,7 @@ attack('SQL injection does nothing', async (bank) => {
     assert.equal((await bank.login(evil)).status, 401);
     assert.equal((await bank.login('ali', evil)).status, 401);
     assert.equal((await bank.send('POST', '/users', { body: { username: evil, password: PASSWORD, name: 'Thief Test' } })).status, 400);
-    bank.db.exec('UPDATE users SET failed_logins = 0, locked_until = NULL');
+    bank.db.exec('DELETE FROM wrong_logins');
   }
   assert.equal(bank.db.prepare('SELECT COUNT(*) AS n FROM users').get().n, 1);
 });
@@ -142,7 +142,7 @@ attack('after 3 wrong passwords even the right one has to wait', async (bank) =>
   await bank.customer('ali');
   for (let i = 0; i < 3; i++) assert.equal((await bank.login('ali', 'wrong-password')).status, 401);
   assert.equal((await bank.login('ali')).status, 401);
-  bank.db.exec("UPDATE users SET locked_until = datetime('now', '-1 second')");
+  bank.db.exec("UPDATE wrong_logins SET locked_until = datetime('now', '-1 second')");
   assert.equal((await bank.login('ali')).status, 201);
 });
 
@@ -151,7 +151,8 @@ attack('guessing at 4 servers at the same moment gives no extra tries', { server
   // Write down every try that the bank really checked
   bank.db.exec(`
     CREATE TABLE checked (id INTEGER PRIMARY KEY);
-    CREATE TRIGGER count_tries AFTER UPDATE OF failed_logins ON users BEGIN INSERT INTO checked VALUES (NULL); END;
+    CREATE TRIGGER count_new AFTER INSERT ON wrong_logins BEGIN INSERT INTO checked VALUES (NULL); END;
+    CREATE TRIGGER count_tries AFTER UPDATE OF failed ON wrong_logins BEGIN INSERT INTO checked VALUES (NULL); END;
   `);
   await Promise.all(Array.from({ length: 40 }, (_, i) => bank.login('ali', `wrong-password-${i}`)));
   assert.equal(bank.db.prepare('SELECT COUNT(*) AS n FROM checked').get().n, 3);
@@ -604,7 +605,7 @@ attack('old wrong tries are forgotten after 15 minutes, new ones are not', async
   await bank.customer('ali');
   await bank.login('ali', 'wrong-1');
   await bank.login('ali', 'wrong-2');
-  bank.db.exec("UPDATE users SET last_wrong_try = datetime('now', '-16 minutes')");
+  bank.db.exec("UPDATE wrong_logins SET last_wrong_try = datetime('now', '-16 minutes')");
   await bank.login('ali', 'typing-mistake');
   assert.equal((await bank.login('ali')).status, 201);
   for (let i = 0; i < 3; i++) await bank.login('ali', 'wrong');
@@ -1026,4 +1027,53 @@ attack('20 deposits at the same moment at 4 servers: one investigation, every de
   assert.equal(count(answers, 201), 40);
   assert.equal(investigations(bank).length, 1);
   assert.equal(bank.balance(ali), 400 * LIRA);
+});
+
+// ---------- Case 16: a stranger types Ali's username with wrong passwords ----------
+
+// Logs in from another address of this computer, like a phone in another city. Gives back the status
+const loginFrom = (bank, from, password = PASSWORD, username = 'ali') => bank.rawSend('POST', '/sessions', {
+  from, headers: { 'Content-Type': 'application/json' }, text: JSON.stringify({ username, password }),
+}).then((answer) => answer.status);
+
+attack("3 wrong passwords lock the stranger's address, not Ali's account", async (bank) => {
+  await bank.customer('ali');
+  for (let i = 0; i < 3; i++) assert.equal(await loginFrom(bank, '127.0.0.2', `wrong-${i}`), 401);
+  // Even the right password has to wait there, so the stranger can't go on guessing
+  assert.equal(await loginFrom(bank, '127.0.0.2'), 401);
+  // Ali at home doesn't notice anything
+  assert.equal((await bank.login('ali')).status, 201);
+  // ... and his login doesn't open the stranger's address again
+  assert.equal(await loginFrom(bank, '127.0.0.2'), 401);
+  // Ali's own wrong passwords at home still lock his home address
+  for (let i = 0; i < 3; i++) await bank.login('ali', `typo-${i}`);
+  assert.equal((await bank.login('ali')).status, 401);
+  assert.equal(await loginFrom(bank, '127.0.0.3'), 201);
+});
+
+attack('guessing from 3 addresses at the same moment at 4 servers: 3 checked tries each, Ali still gets in', { servers: 4 }, async (bank) => {
+  await bank.customer('ali');
+  bank.db.exec(`
+    CREATE TABLE checked (address TEXT);
+    CREATE TRIGGER count_new AFTER INSERT ON wrong_logins BEGIN INSERT INTO checked VALUES (NEW.address); END;
+    CREATE TRIGGER count_tries AFTER UPDATE OF failed ON wrong_logins BEGIN INSERT INTO checked VALUES (NEW.address); END;
+  `);
+  const addresses = ['127.0.0.2', '127.0.0.3', '127.0.0.4'];
+  const answers = await many(30, (i) => loginFrom(bank, addresses[i % 3], `wrong-${i}`));
+  assert.equal(answers.filter((status) => status === 401).length, 30);
+  const checked = bank.db.prepare('SELECT address, COUNT(*) AS n FROM checked GROUP BY address ORDER BY address').all().map((row) => ({ ...row }));
+  assert.deepEqual(checked, addresses.map((address) => ({ address, n: 3 })));
+  assert.equal((await bank.login('ali')).status, 201);
+});
+
+attack("a stranger's old wrong tries don't count against Ali, and Ali's don't help the stranger", async (bank) => {
+  await bank.customer('ali');
+  await loginFrom(bank, '127.0.0.2', 'wrong-1');
+  await loginFrom(bank, '127.0.0.2', 'wrong-2');
+  // 2 wrong ones there. Ali types one wrong password at home: his address has only 1
+  await bank.login('ali', 'typo');
+  assert.equal((await bank.login('ali')).status, 201);
+  // Ali's right password at home didn't reset the stranger: one more wrong there locks it
+  await loginFrom(bank, '127.0.0.2', 'wrong-3');
+  assert.equal(await loginFrom(bank, '127.0.0.2'), 401);
 });

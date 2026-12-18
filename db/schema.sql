@@ -11,12 +11,13 @@ PRAGMA foreign_keys = ON;
 
 -- Make this number 1 higher when the tables change (also in src/db.mjs),
 -- so the server notices an old bank.db
-PRAGMA user_version = 6;
+PRAGMA user_version = 7;
 
 -- Tables needed (full list of rules: README, "Golden rules"):
 --   users       username (unique, ignoring case), password hash, name (what others see),
---               created date, status,
---               failed logins, last wrong try, locked until (empty = not locked)
+--               created date, status
+--   wrong_logins  wrong passwords for one user from one address: how many, last wrong try,
+--               locked until (empty = not locked). Only that address waits, not the account
 --   sessions    who is logged in: fingerprint of the token, user, started at, expires at,
 --               wrong approvals (3 = logged out)
 --   known_places  addresses where a user has logged in before
@@ -58,10 +59,19 @@ CREATE TABLE users
     password_hash TEXT NOT NULL,
     name TEXT NOT NULL,
     created_date TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'closed')),
-    failed_logins INTEGER NOT NULL DEFAULT 0 CHECK (typeof(failed_logins) = 'integer' AND failed_logins >= 0),
-    last_wrong_try TEXT,
-    locked_until TEXT
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'closed'))
+);
+
+-- wrong_logins: 3 wrong passwords from one address lock only that address for 15 minutes,
+-- so a stranger can't lock the customer out of their own account
+CREATE TABLE wrong_logins
+(
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    address TEXT NOT NULL,
+    failed INTEGER NOT NULL CHECK (typeof(failed) = 'integer' AND failed >= 0),
+    last_wrong_try TEXT NOT NULL,
+    locked_until TEXT,
+    PRIMARY KEY (user_id, address)
 );
 
 -- sessions
