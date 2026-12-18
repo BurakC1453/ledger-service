@@ -4,3 +4,7 @@ node_modules/
 *.db-wal
 *.db-shm
 .env
+
+# Private: stays on this computer only
+HANDOFF.md
+.claude/
