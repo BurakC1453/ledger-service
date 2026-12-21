@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { promisify } from 'node:util';
 
-const root = process.env.BANK_ROOT ?? join(import.meta.dirname, '..');
+export const root = process.env.BANK_ROOT ?? join(import.meta.dirname, '..');
 export const PASSWORD = 'mavi-kedi-dans';
 export const MAX_DEPOSIT = 500_000; // 5000.00, the most one deposit may be
 
@@ -73,10 +73,14 @@ export async function startBank({ servers = 1, loginLimit = 100_000, messageLimi
   };
 
   // For headers that fetch doesn't let us change. from: another address of this computer, like 127.0.0.2
+  // Any message at all, with any headers, even ones fetch refuses to send. Gives the status, headers and text back
+  bank.url = urls[0];
   bank.rawSend = (method, path, { headers = {}, text, from } = {}) => new Promise((resolve, reject) => {
     const message = request(urls[0] + path, { method, headers, localAddress: from }, (answer) => {
-      answer.resume();
-      answer.on('end', () => resolve({ status: answer.statusCode }));
+      let body = '';
+      answer.setEncoding('utf8');
+      answer.on('data', (part) => { body += part; });
+      answer.on('end', () => resolve({ status: answer.statusCode, headers: answer.headers, text: body }));
     });
     message.on('error', reject);
     message.end(text);

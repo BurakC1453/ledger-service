@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ledger Bank</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/customer.js"></script>
+</head>
+<body>
+  <nav>
+    <div class="brand"><span class="logo">₺</span> Ledger Bank</div>
+    <button type="button" data-section="accounts">My accounts</button>
+    <button type="button" data-section="send">Send money</button>
+    <button type="button" data-section="atm">ATM</button>
+    <div class="spacer"></div>
+    <button type="button" id="log-out">Log out</button>
+    <button type="button" id="log-out-all" class="quiet">Log out on every device</button>
+  </nav>
+
+  <main>
+    <section id="accounts">
+      <h1>My accounts</h1>
+      <div class="message-place"></div>
+      <div id="account-list"></div>
+      <form id="open-form" class="inline">
+        <select name="currency"><option>TRY</option><option>USD</option><option>EUR</option></select>
+        <button type="submit">Open a new account</button>
+      </form>
+      <div id="history"></div>
+    </section>
+
+    <section id="send" hidden>
+      <h1>Send money</h1>
+      <div class="message-place"></div>
+      <form id="send-form" class="card">
+        <label>From <select name="from" required></select></label>
+        <label>To account number <input name="to" inputmode="numeric" pattern="[0-9]{1,15}" required></label>
+        <label>Amount <input name="amount" inputmode="decimal" placeholder="250.00" required></label>
+        <label id="send-password" hidden>Password <small>above 1000 in 24 hours the bank asks for it</small>
+          <input name="password" type="password" autocomplete="current-password"></label>
+        <button type="submit" class="primary">Send</button>
+      </form>
+    </section>
+
+    <section id="atm" hidden>
+      <h1>ATM</h1>
+      <div class="message-place"></div>
+      <div id="atm-part"></div>
+    </section>
+  </main>
+</body>
+</html>

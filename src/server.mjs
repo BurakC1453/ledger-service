@@ -1,4 +1,5 @@
 import express from 'express';
+import { join } from 'node:path';
 import { accountHistory } from './account-history.mjs';
 import { approve } from './approval.mjs';
 import { addAtm, checkAtm, closeAtm, findRepeat } from './atm.mjs';
@@ -21,21 +22,38 @@ const OUR_NAMES = ['127.0.0.1', 'localhost'];
 const app = express();
 app.disable('x-powered-by');
 
-// Browsers and programs in between must not keep private answers
+// Browsers and programs in between must not keep private answers.
+// The rest is for our own pages: the browser runs only our own files (no code written into a page,
+// nothing from other websites), no other website may show our pages inside its own,
+// and the address of a page is never sent along to another website
 app.use((req, res, next) => {
-  res.set('Cache-Control', 'no-store');
+  res.set({
+    'Cache-Control': 'no-store',
+    'Content-Security-Policy': "default-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'; object-src 'none'",
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'no-referrer',
+  });
   next();
 });
 
-// Only our own programs may talk to the bank, not a website that is open in somebody's browser.
-// Browsers add these headers by themselves, and a website can't remove them
+// Only our own programs and our own pages may talk to the bank, never another website that is open
+// in somebody's browser. Browsers add these headers by themselves, and a website can't change them:
+//   Sec-Fetch-Site: none = typed into the address bar, or not a browser at all (our programs)
+//   Sec-Fetch-Site: same-origin = one of our own pages, from exactly this address and port
+//   Origin = which website sent it. If there is one, it must be exactly us too
 app.use((req, res, next) => {
   const site = req.get('Sec-Fetch-Site') ?? 'none';
-  if (!OUR_NAMES.includes(req.hostname) || req.get('Origin') !== undefined || site !== 'none') {
+  const origin = req.get('Origin');
+  const us = `http://${req.get('Host')}`;
+  if (!OUR_NAMES.includes(req.hostname) || !['none', 'same-origin'].includes(site)
+    || (origin !== undefined && (site !== 'same-origin' || origin !== us))) {
     throw new BankError('websites may not talk to the bank', 403);
   }
   next();
 });
+
+// Our pages: the files in web/ and nothing else. A path like /../db/bank.db never leaves that folder
+app.use(express.static(join(import.meta.dirname, '..', 'web'), { index: 'index.html', dotfiles: 'ignore', redirect: false }));
 
 // Somebody who is logged in has their own counter, so a flood of strangers can't use it up.
 // Joining and logging in have their own, much lower limit
@@ -235,5 +253,5 @@ app.use((error, req, res, next) => {
 // 127.0.0.1 = only this computer can reach the server
 app.listen(PORT, '127.0.0.1', (error) => {
   if (error) throw error;
-  console.log(`The bank is open: http://127.0.0.1:${PORT}`);
+  console.log(`The bank is open: http://127.0.0.1:${PORT}  (open it in the browser to log in)`);
 });

@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ledger Bank · Log in</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/login.js"></script>
+</head>
+<body class="login-page">
+  <main class="login-card">
+    <h1><span class="logo">₺</span> Ledger Bank</h1>
+
+    <div class="tabs" role="tablist">
+      <button type="button" class="tab active" data-entry="customer">Customer entry</button>
+      <button type="button" class="tab" data-entry="staff">Staff entry</button>
+    </div>
+
+    <div id="message"></div>
+
+    <form id="login-form">
+      <label>Username <input name="username" autocomplete="username" required maxlength="20"></label>
+      <label>Password <input name="password" type="password" autocomplete="current-password" required maxlength="200"></label>
+      <button type="submit" class="primary">Log in</button>
+    </form>
+
+    <div id="join-part">
+      <p class="muted center">New here? <button type="button" class="link" id="show-join">Join the bank</button></p>
+      <form id="join-form" hidden>
+        <h2>Join the bank</h2>
+        <label>Username <small>3 to 20 English letters or numbers, nobody else sees it</small>
+          <input name="username" autocomplete="username" required maxlength="20"></label>
+        <label>Your name <small>what other customers see</small>
+          <input name="name" autocomplete="name" required maxlength="50"></label>
+        <label>Password <small>at least 9 characters, not easy to guess</small>
+          <input name="password" type="password" autocomplete="new-password" required maxlength="200"></label>
+        <button type="submit" class="primary">Join</button>
+      </form>
+    </div>
+    <p id="staff-note" class="muted center" hidden>Staff logins are made on the server: <code>npm run staff add</code></p>
+  </main>
+</body>
+</html>

@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ledger Bank · Staff</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/staff.js"></script>
+</head>
+<body class="staff">
+  <nav>
+    <div class="brand"><span class="logo">₺</span> Ledger Bank <small>staff</small></div>
+    <button type="button" data-section="accounts">Accounts</button>
+    <button type="button" data-section="hold">Money on hold</button>
+    <button type="button" data-section="investigations">Investigations</button>
+    <button type="button" data-section="atms">ATMs</button>
+    <button type="button" data-section="check">Check the logs</button>
+    <div class="spacer"></div>
+    <button type="button" id="log-out">Log out</button>
+  </nav>
+
+  <main>
+    <section id="accounts">
+      <h1>Accounts</h1>
+      <div class="message-place"></div>
+      <form id="search-form" class="inline">
+        <input name="search" placeholder="account number, name or username" maxlength="50">
+        <button type="submit">Search</button>
+      </form>
+      <div id="account-list"></div>
+      <div id="history"></div>
+    </section>
+
+    <section id="hold" hidden>
+      <h1>Money on hold</h1>
+      <p class="muted">The ATM never said if the cash came out. Count the machine, then decide.</p>
+      <div class="message-place"></div>
+      <div id="hold-list"></div>
+    </section>
+
+    <section id="investigations" hidden>
+      <h1>Investigations</h1>
+      <p class="muted">20 deposits in 30 minutes. Where did the money come from? The customer was not told.</p>
+      <div class="message-place"></div>
+      <div id="investigation-list"></div>
+    </section>
+
+    <section id="atms" hidden>
+      <h1>ATMs</h1>
+      <div class="message-place"></div>
+      <div id="this-atm"></div>
+      <div id="atm-list"></div>
+      <form id="atm-form" class="inline">
+        <input name="place" placeholder="place, like Kızılay Metro" maxlength="40" required>
+        <button type="submit">Add an ATM</button>
+      </form>
+      <div id="new-atm"></div>
+    </section>
+
+    <section id="check" hidden>
+      <h1>Check the logs</h1>
+      <p class="muted">Adds up the log of every account. It must be exactly its balance.</p>
+      <div class="message-place"></div>
+      <button type="button" id="check-button" class="primary">Check every account</button>
+      <div id="check-result"></div>
+    </section>
+  </main>
+</body>
+</html>

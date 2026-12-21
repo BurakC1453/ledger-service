@@ -1,0 +1,126 @@
+// Shared by every page: talking to the bank, money, dates, and building the screen.
+// Data is only ever put on the screen as text (textContent), never as HTML, so a name like
+// "<script>" stays a name and can't run as code
+
+// The login lives in this tab only (sessionStorage) and is gone when the tab closes
+export const login = {
+  get token() { return sessionStorage.getItem('token'); },
+  get role() { return sessionStorage.getItem('role'); },
+  save(token, role) { sessionStorage.setItem('token', token); sessionStorage.setItem('role', role); },
+  forget() { sessionStorage.removeItem('token'); sessionStorage.removeItem('role'); },
+};
+
+// The ATM this computer is, if the staff made it one (it stays when the browser closes, like a real machine)
+export const thisAtm = {
+  get() {
+    const key = localStorage.getItem('atmKey');
+    return key === null ? null : { key, id: localStorage.getItem('atmId'), place: localStorage.getItem('atmPlace') };
+  },
+  save({ key, id, place }) { localStorage.setItem('atmKey', key); localStorage.setItem('atmId', id); localStorage.setItem('atmPlace', place); },
+  forget() { for (const name of ['atmKey', 'atmId', 'atmPlace']) localStorage.removeItem(name); },
+};
+
+export class BankAnswer extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+// One message to the bank. A run-out login sends the person back to the login page
+export async function ask(method, path, body, { atmKey } = {}) {
+  const headers = {};
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (login.token) headers.Authorization = `Bearer ${login.token}`;
+  if (atmKey) headers['Atm-Key'] = atmKey;
+  let answer;
+  try {
+    answer = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  } catch {
+    throw new BankAnswer(0, 'the bank does not answer. Is it running (npm start)?');
+  }
+  const data = await answer.json().catch(() => ({}));
+  if (answer.status === 401 && path !== '/sessions') {
+    login.forget();
+    location.href = `/?out=${encodeURIComponent(data.error ?? 'please log in again')}`;
+  }
+  if (!answer.ok) throw new BankAnswer(answer.status, data.error ?? 'something went wrong');
+  return data;
+}
+
+// Every receipt number is new. A message sent again on purpose (with the password) keeps its number
+export const newRequestId = () => crypto.randomUUID();
+
+// "12,50" or "12.50" -> 1250 kuruş. Only whole numbers, never a double (golden rule 1)
+export function parseMoney(text) {
+  const match = /^\s*(\d{1,13})(?:[.,](\d{1,2}))?\s*$/.exec(text);
+  if (match === null) return null;
+  return Number(match[1]) * 100 + Number((match[2] ?? '0').padEnd(2, '0'));
+}
+
+// 123456 -> "1234.56"
+export function money(kurus) {
+  const sign = kurus < 0 ? '-' : '';
+  const value = Math.abs(kurus);
+  return `${sign}${Math.floor(value / 100)}.${String(value % 100).padStart(2, '0')}`;
+}
+
+// The bank writes UTC times; people read their own clock
+export function when(date) {
+  return new Date(`${date.replace(' ', 'T')}Z`).toLocaleString('tr-TR');
+}
+
+// el('td', { class: 'x' }, 'text', child) -> a new element. Text is always text, never HTML
+export function el(tag, attributes = {}, ...children) {
+  const element = document.createElement(tag);
+  for (const [name, value] of Object.entries(attributes)) {
+    if (name.startsWith('on')) element.addEventListener(name.slice(2), value);
+    else if (value === true) element.setAttribute(name, '');
+    else if (value !== false && value !== undefined && value !== null) element.setAttribute(name, value);
+  }
+  for (const child of children.flat()) {
+    if (child === null || child === undefined || child === false) continue;
+    element.append(child instanceof Node ? child : document.createTextNode(String(child)));
+  }
+  return element;
+}
+
+// A table from rows: columns = [['Header', (row) => cell], ...]
+export function table(rows, columns, empty = 'Nothing here yet.') {
+  if (rows.length === 0) return el('p', { class: 'muted' }, empty);
+  return el('table', {},
+    el('thead', {}, el('tr', {}, columns.map(([header]) => el('th', {}, header)))),
+    el('tbody', {}, rows.map((row) => el('tr', {}, columns.map(([, cell]) => el('td', {}, cell(row)))))));
+}
+
+// A short message at the top of a section: kind = 'good' or 'bad'
+export function say(place, text, kind = 'bad') {
+  place.replaceChildren(text ? el('p', { class: `message ${kind}` }, text) : '');
+}
+
+// Side menu: shows one section at a time
+export function menu(sections, open) {
+  const buttons = document.querySelectorAll('nav [data-section]');
+  const show = (name) => {
+    for (const button of buttons) button.classList.toggle('active', button.dataset.section === name);
+    for (const section of document.querySelectorAll('main > section')) section.hidden = section.id !== name;
+    sections[name]?.();
+  };
+  for (const button of buttons) button.addEventListener('click', () => show(button.dataset.section));
+  show(open);
+  return show;
+}
+
+// The page needs a login of this role, or it goes back to the login page
+export function needLogin(role) {
+  if (login.token === null || login.role !== role) {
+    location.href = '/';
+    throw new Error('not logged in');
+  }
+}
+
+export async function logOut(everywhere = false) {
+  await ask('DELETE', everywhere ? '/sessions/all' : '/sessions').catch(() => {});
+  login.forget();
+  location.href = `/?out=${encodeURIComponent(everywhere ? 'logged out everywhere' : 'logged out')}`;
+}

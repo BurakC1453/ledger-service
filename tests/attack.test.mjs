@@ -2,9 +2,12 @@
 
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { readdirSync, readFileSync } from 'node:fs';
 import { connect } from 'node:net';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import { MAX_DEPOSIT, PASSWORD, startBank } from './bank.mjs';
+import { pathToFileURL } from 'node:url';
+import { MAX_DEPOSIT, PASSWORD, root, startBank } from './bank.mjs';
 
 // Runs one attack against its own fresh bank
 function attack(name, options, run) {
@@ -538,7 +541,12 @@ test("a typing mistake in a limit doesn't switch the limit off, the server refus
 attack("a website in the customer's browser can't talk to the bank", { loginLimit: 5 }, async (bank) => {
   const ali = await bank.customer('ali', 1000);
   const Authorization = `Bearer ${ali.token}`;
-  for (const headers of [{ Origin: 'http://evil.example' }, { Origin: 'null' }, { 'Sec-Fetch-Site': 'cross-site' }, { 'Sec-Fetch-Site': 'same-origin' }, { Host: 'evil.example' }, { Host: '127.0.0.1.evil.example' }]) {
+  const otherPort = bank.url.replace(/:(\d+)$/, (_, port) => `:${Number(port) + 1}`);
+  // same-site = another program on this computer (another port), not our page
+  for (const headers of [{ Origin: 'http://evil.example' }, { Origin: 'null' }, { 'Sec-Fetch-Site': 'cross-site' }, { 'Sec-Fetch-Site': 'same-site' },
+    { 'Sec-Fetch-Site': 'same-origin', Origin: otherPort }, { 'Sec-Fetch-Site': 'same-origin', Origin: 'http://evil.example' },
+    { 'Sec-Fetch-Site': 'none', Origin: bank.url }, { Origin: bank.url }, { 'Sec-Fetch-Site': 'same-origin', Origin: `${bank.url}.evil.example` },
+    { Host: 'evil.example' }, { Host: '127.0.0.1.evil.example' }]) {
     assert.equal((await bank.rawSend('GET', '/accounts', { headers: { Authorization, ...headers } })).status, 403, JSON.stringify(headers));
     for (let i = 0; i < 5; i++) await bank.rawSend('POST', '/sessions', { headers: { 'Content-Type': 'text/plain', ...headers }, text: 'x' });
   }
@@ -1334,4 +1342,69 @@ attack('a staff member who leaves is closed and logged out everywhere', async (b
   assert.equal((await bank.send('POST', '/sessions', { body: { username: staff.username, password: staff.password, as: 'staff' } })).status, 400);
   const again = await bank.tool('staff', 'close', staff.username).then(() => undefined, (error) => error);
   assert.equal(again.stderr.trim(), 'Refused, nothing was changed: no active staff member with this username');
+});
+
+// ---------- Case 19: the bank's own pages in the browser ----------
+
+attack("the bank's own pages may talk to it, from exactly its own address", async (bank) => {
+  const ali = await bank.customer('ali', 1000);
+  const port = bank.url.split(':').at(-1);
+  // What the browser sends for our page's fetch: same-origin, and Origin only on POST
+  const page = { 'Sec-Fetch-Site': 'same-origin', Authorization: `Bearer ${ali.token}` };
+  assert.equal((await bank.rawSend('GET', '/accounts', { headers: page })).status, 200);
+  for (const origin of [`http://127.0.0.1:${port}`]) {
+    const answer = await bank.rawSend('POST', '/accounts', { headers: { ...page, Origin: origin, 'Content-Type': 'application/json' }, text: '{"currency":"USD"}' });
+    assert.equal(answer.status, 201, origin);
+  }
+  // A page opened as localhost is a different website than 127.0.0.1 for the browser: it must say so honestly
+  const asLocalhost = { ...page, Host: `localhost:${port}`, Origin: `http://localhost:${port}`, 'Content-Type': 'application/json' };
+  assert.equal((await bank.rawSend('POST', '/accounts', { headers: asLocalhost, text: '{"currency":"EUR"}' })).status, 201);
+  assert.equal((await bank.rawSend('POST', '/accounts', { headers: { ...asLocalhost, Origin: `http://127.0.0.1:${port}` }, text: '{"currency":"EUR"}' })).status, 403);
+  assert.equal(bank.db.prepare('SELECT COUNT(*) AS n FROM accounts WHERE user_id = ?').get(ali.userId).n, 3);
+});
+
+attack('the pages are there, with strict rules for the browser', async (bank) => {
+  for (const [path, kind] of [['/', 'text/html'], ['/index.html', 'text/html'], ['/customer.html', 'text/html'], ['/staff.html', 'text/html'],
+    ['/style.css', 'text/css'], ['/api.js', 'text/javascript'], ['/login.js', 'text/javascript'], ['/customer.js', 'text/javascript'], ['/staff.js', 'text/javascript']]) {
+    const answer = await bank.rawSend('GET', path, { headers: { 'Sec-Fetch-Site': path.endsWith('html') || path === '/' ? 'none' : 'same-origin' } });
+    assert.equal(answer.status, 200, path);
+    assert.ok(answer.headers['content-type'].startsWith(kind), `${path}: ${answer.headers['content-type']}`);
+    assert.match(answer.headers['content-security-policy'], /default-src 'self'.*frame-ancestors 'none'/);
+    assert.equal(answer.headers['x-content-type-options'], 'nosniff');
+    assert.equal(answer.headers['referrer-policy'], 'no-referrer');
+    assert.equal(answer.headers['x-powered-by'], undefined);
+  }
+  // Another website can't show our pages, not even inside its own page
+  assert.equal((await bank.rawSend('GET', '/', { headers: { 'Sec-Fetch-Site': 'cross-site' } })).status, 403);
+});
+
+attack('nothing else on this computer can be read through the pages', async (bank) => {
+  await bank.customer('ali', 1000);
+  const secrets = ['/../db/bank.db', '/..%2Fdb%2Fschema.sql', '/%2e%2e/src/server.mjs', '/..\\src\\server.mjs', '/src/server.mjs', '/db/schema.sql',
+    '/package.json', '/.env', '/.git/config', '/web/index.html', '/%00', '/index.html%00.js', '/C:/Windows/win.ini', '//etc/passwd'];
+  for (const path of secrets) {
+    const answer = await bank.rawSend('GET', path);
+    assert.ok([400, 403, 404].includes(answer.status), `${path}: ${answer.status}`);
+    assert.doesNotMatch(answer.text, /CREATE TABLE|import |SQLite format|password_hash|\[core\]/, path);
+  }
+  // Writing to the pages is not a thing
+  for (const method of ['PUT', 'DELETE', 'POST']) assert.equal((await bank.rawSend(method, '/index.html')).status, 404, method);
+  assert.equal(bank.errors, '');
+});
+
+attack("the pages never put the bank's data in as code, and never use doubles for money", async () => {
+  const web = join(root, 'web');
+  for (const file of readdirSync(web)) {
+    const text = readFileSync(join(web, file), 'utf8');
+    assert.doesNotMatch(text, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(|new Function|parseFloat|toFixed|\bstyle=|\son[a-z]+=/i, file);
+    if (file.endsWith('.html')) assert.doesNotMatch(text, /<script(?![^>]*\bsrc=)/, `${file} has code written into it`);
+  }
+});
+
+attack('money typed on the page becomes whole kuruş, or nothing', async () => {
+  const { parseMoney, money } = await import(pathToFileURL(join(root, 'web', 'api.js')));
+  const typed = { '12': 1200, '12.5': 1250, '12,50': 1250, '0.07': 7, ' 3 ': 300, '0.1': 10, '9999999999999.99': 999999999999999,
+    '': null, '12.505': null, '-5': null, '1e3': null, '12.': null, '.5': null, '0x10': null, '1 000': null, '12.5.0': null, 'NaN': null, '٣': null };
+  for (const [text, kurus] of Object.entries(typed)) assert.equal(parseMoney(text), kurus, JSON.stringify(text));
+  assert.deepEqual([money(0), money(7), money(1250), money(-1250), money(100000)], ['0.00', '0.07', '12.50', '-12.50', '1000.00']);
 });

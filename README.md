@@ -6,7 +6,7 @@ explain the code and try to break it (the "mystery game", see `HANDOFF.md`).
 
 **Stack:** Node.js v26 · Express 5 · SQLite (built-in `node:sqlite`) → PostgreSQL later (not in the next 1-2 months)
 
-**State (2026-12-21):** steps 1-9 and cases #1-#18 are done. 100 automatic attacks, all of them fail.
+**State (2026-12-21):** steps 1-9 and cases #1-#19 are done. 105 automatic attacks, all of them fail.
 On 2026-12-18 the bank was broken on purpose in 44 places, one at a time: a test noticed every one.
 
 ---
@@ -30,6 +30,14 @@ Start the bank (Ctrl+C stops it):
 ```powershell
 npm start
 ```
+
+Then open **http://127.0.0.1:3000** in the browser (made for a PC screen, the phone version comes later):
+
+- **Customer entry:** join, open accounts, see the history, send money, log out (here or on every device).
+- **Staff entry:** find accounts and see who is who, money on hold, investigations, ATMs, the log check.
+  The first staff login is made on the server: `npm run staff add <username> <name>`.
+- **This PC as an ATM:** Staff entry → ATMs → add an ATM → "Make this computer this ATM". From then on the
+  customer page of this browser can deposit and withdraw, and after a withdrawal asks "did the cash come out?".
 
 Attack it (about 2 minutes, uses temporary banks, never the real `bank.db`):
 
@@ -84,7 +92,9 @@ ledger-service/
 │   ├── check-log.mjs       ← does the balance match the log? Numbers every movement
 │   ├── limits.mjs          ← how many tries and messages per minute
 │   ├── receipt.mjs         ← checks receipt numbers
-│   └── bank-error.mjs      ← errors the customer may see
+│   ├── bank-error.mjs      ← errors the customer may see
+│   └── staff.mjs           ← Case #18: staff logins and what the staff can look at
+├── web/                    ← Case #19: the website (login, customer, staff pages; api.js talks to the bank)
 ├── tools/                  ← the staff commands above (a refused one says why in one line, nothing changed)
 ├── tests/                  ← Case #11: every attack we know (bank.mjs starts temporary banks)
 ├── learn/                  ← SQLite guide, cheat sheet, JavaScript guide (each shows where it's used in the bank)
@@ -139,12 +149,13 @@ ledger-service/
 | 16 | a stranger locks Ali out | lock the address, not the whole account |
 | 17 | two customers called Ali Yılmaz | customers see the name, the staff sees the ids behind it |
 | 18 | the staff needs a login for the website | staff is made only on the server; two entries, the wrong one looks like a wrong password; staff can't own accounts |
+| 19 | a website for the bank | the bank's own pages only; data is always text, never code; money typed becomes whole kuruş |
 
 ---
 
 ## Messages the server understands
 
-Only programs on this computer (`127.0.0.1`), never websites in a browser. Login token in `Authorization: Bearer …`,
+Only programs on this computer (`127.0.0.1`) and the bank's own pages, never another website in a browser. Login token in `Authorization: Bearer …`,
 ATM key in `Atm-Key`. Every message that moves money has a receipt number `requestId`.
 
 | Message | What it does |
@@ -220,6 +231,11 @@ Example: Ali (1000 TL) sends 250 TL to Ayşe (500 TL), in kuruş:
   after 15 quiet minutes), tokens die after 5 quiet minutes or 8 hours.
 - **Limits per minute:** 20 logins and 20 sign-ups per address (a known place gets its own 20), 20 password
   approvals per customer, 10 wrong receivers, 1000 messages per customer or address. At most 10 accounts per customer.
+- **The website:** only pages from exactly this address and port may talk to the bank (`Sec-Fetch-Site` and
+  `Origin`, which the browser fills in and a website can't change). The browser may run only the bank's own files
+  (`Content-Security-Policy`), no other website can show our pages inside its own, and only the `web/` folder is
+  served. The pages put data on the screen only as text, so a name like `<script>` stays a name.
+  The login lives in the tab (`sessionStorage`) and is gone when the tab closes.
 - **Staff:** only `npm run staff add` on the server makes staff, joining always makes a customer. Logging in at the
   wrong entry gets the same answer as a wrong password and counts as one. Staff can't own accounts, and a role never
   changes (the database itself refuses both).
@@ -238,6 +254,8 @@ Example: Ali (1000 TL) sends 250 TL to Ayşe (500 TL), in kuruş:
   customer every 30 minutes go unnoticed (spread over many customers, even more). **A hacked ATM** can pay and then say "jammed".
 - **Sign-up tells if a username is taken.** Two customers can have the same name: the customer can't tell them
   apart in the history, only the staff can (`npm run history`).
+- **The ATM key of a browser-ATM** sits in that browser (`localStorage`): whoever uses that Windows account can read it.
+  A real ATM would keep it in a locked box. "Did the cash come out?" is answered by the person at the PC.
 - **Different currencies have their own 1000**, because there are no exchange rates yet.
 - Money may stay on hold forever if nobody counts the machine.
 - No interest, fees, cards, exchange or payments in version 1.

@@ -1,0 +1,127 @@
+/* Ledger Bank, for a PC screen. The phone version comes later */
+
+:root {
+  --ink: #1d2433;
+  --muted: #667085;
+  --line: #e4e7ec;
+  --paper: #ffffff;
+  --back: #f4f6f9;
+  --brand: #0f5c4d;
+  --brand-light: #e3f1ed;
+  --good: #067647;
+  --good-back: #ecfdf3;
+  --bad: #b42318;
+  --bad-back: #fef3f2;
+  --hold: #b54708;
+  font-family: "Segoe UI", system-ui, sans-serif;
+  font-size: 15px;
+  color: var(--ink);
+  background: var(--back);
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; display: flex; }
+h1 { font-size: 1.6rem; margin: 0 0 1rem; }
+h2 { font-size: 1.15rem; margin: 1.5rem 0 0.75rem; }
+code { font-family: Consolas, monospace; }
+[hidden] { display: none !important; }
+
+/* ---------- Side menu ---------- */
+
+nav {
+  width: 230px;
+  flex-shrink: 0;
+  background: var(--brand);
+  color: white;
+  display: flex;
+  flex-direction: column;
+  padding: 1.25rem 0.75rem;
+  gap: 0.25rem;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+}
+body.staff nav { background: #2d3142; }
+nav .brand { font-size: 1.2rem; font-weight: 600; padding: 0 0.5rem 1.25rem; }
+nav .brand small { font-weight: 400; opacity: 0.7; }
+nav button {
+  background: none;
+  border: 0;
+  color: inherit;
+  text-align: left;
+  padding: 0.6rem 0.75rem;
+  border-radius: 8px;
+  font: inherit;
+  cursor: pointer;
+}
+nav button:hover { background: rgb(255 255 255 / 0.1); }
+nav button.active { background: rgb(255 255 255 / 0.2); font-weight: 600; }
+nav button.quiet { font-size: 0.85rem; opacity: 0.75; }
+nav .spacer { flex: 1; }
+.logo {
+  display: inline-grid;
+  place-items: center;
+  width: 1.8rem;
+  height: 1.8rem;
+  border-radius: 50%;
+  background: white;
+  color: var(--brand);
+  margin-right: 0.3rem;
+}
+
+/* ---------- Main part ---------- */
+
+main { flex: 1; padding: 2rem 2.5rem; max-width: 1200px; }
+
+table { width: 100%; border-collapse: collapse; background: var(--paper); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+th, td { text-align: left; padding: 0.6rem 0.8rem; border-bottom: 1px solid var(--line); }
+th { background: #f9fafb; font-weight: 600; font-size: 0.85rem; color: var(--muted); }
+tr:last-child td { border-bottom: 0; }
+.amount { font-variant-numeric: tabular-nums; font-weight: 600; }
+.amount.in { color: var(--good); }
+.amount.out { color: var(--bad); }
+.amount.hold { color: var(--hold); }
+
+.card { background: var(--paper); border: 1px solid var(--line); border-radius: 12px; padding: 1.25rem 1.5rem; max-width: 480px; }
+.card h2 { margin-top: 0; }
+.two { display: grid; grid-template-columns: repeat(2, minmax(0, 480px)); gap: 1.25rem; }
+.cash { text-align: center; max-width: 520px; }
+
+form label { display: block; margin-bottom: 0.9rem; font-weight: 600; }
+form label small { font-weight: 400; color: var(--muted); }
+input, select { display: block; width: 100%; margin-top: 0.3rem; padding: 0.55rem 0.7rem; border: 1px solid #d0d5dd; border-radius: 8px; font: inherit; background: white; }
+input:focus, select:focus { outline: 2px solid var(--brand); outline-offset: 0; border-color: transparent; }
+form.inline { display: flex; gap: 0.5rem; margin: 1rem 0; max-width: 560px; }
+form.inline input, form.inline select { margin: 0; }
+form.inline select { width: auto; }
+
+button { font: inherit; padding: 0.5rem 0.9rem; border-radius: 8px; border: 1px solid #d0d5dd; background: white; cursor: pointer; white-space: nowrap; }
+button:hover { background: #f9fafb; }
+button:disabled { opacity: 0.5; cursor: wait; }
+button.primary { background: var(--brand); border-color: var(--brand); color: white; font-weight: 600; }
+button.primary:hover { filter: brightness(1.1); }
+button.danger { color: var(--bad); border-color: #fda29b; }
+button.link { border: 0; background: none; color: var(--brand); text-decoration: underline; padding: 0; }
+.buttons { display: flex; gap: 0.5rem; flex-wrap: wrap; justify-content: inherit; }
+.cash .buttons { justify-content: center; }
+td .buttons { justify-content: flex-start; }
+section > button { margin: 0.75rem 0.5rem 0 0; }
+
+.message { padding: 0.7rem 1rem; border-radius: 8px; margin: 0 0 1rem; }
+.message.good { background: var(--good-back); color: var(--good); }
+.message.bad { background: var(--bad-back); color: var(--bad); }
+.muted { color: var(--muted); }
+.center { text-align: center; }
+.key { display: block; padding: 0.7rem; background: #f2f4f7; border-radius: 8px; word-break: break-all; margin-bottom: 1rem; user-select: all; }
+
+/* ---------- Login page ---------- */
+
+body.login-page { align-items: center; justify-content: center; background: linear-gradient(135deg, var(--brand), #1b7f6b); }
+.login-card { background: var(--paper); padding: 2.25rem; border-radius: 16px; width: 420px; box-shadow: 0 20px 50px rgb(0 0 0 / 0.2); max-width: none; }
+.login-card h1 { text-align: center; }
+.login-card .logo { background: var(--brand); color: white; }
+.login-card button[type=submit] { width: 100%; padding: 0.7rem; }
+.tabs { display: grid; grid-template-columns: 1fr 1fr; background: var(--back); border-radius: 10px; padding: 4px; margin-bottom: 1.25rem; }
+.tab { border: 0; background: none; padding: 0.55rem; border-radius: 8px; }
+.tab.active { background: white; font-weight: 600; box-shadow: 0 1px 3px rgb(0 0 0 / 0.12); }
+#join-form { margin-top: 1rem; border-top: 1px solid var(--line); padding-top: 0.5rem; }
