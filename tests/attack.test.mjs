@@ -1,10 +1,12 @@
 // Every attack we could think of. Run them all with: npm test
 
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { MAX_DEPOSIT, PASSWORD, root, startBank } from './bank.mjs';
@@ -12,7 +14,7 @@ import { MAX_DEPOSIT, PASSWORD, root, startBank } from './bank.mjs';
 // Runs one attack against its own fresh bank
 function attack(name, options, run) {
   if (run === undefined) [options, run] = [{}, options];
-  test(name, { timeout: 90_000 }, async () => {
+  test(name, { timeout: 90_000, skip: options.skip }, async () => {
     // The limits start again every minute, so these attacks must not run while the minute changes
     if (options.loginLimit || options.sameMinute) {
       const second = new Date().getSeconds();
@@ -1410,4 +1412,74 @@ attack('money typed on the page becomes whole kuruş, or nothing', async () => {
   // On the screen, the Turkish way, still from whole kuruş
   assert.deepEqual([amountText(0, 'TRY'), amountText(7, 'USD'), amountText(123456, 'TRY'), amountText(-30000, 'EUR'), amountText(999999999999999, 'TRY'), amountText(100000)],
     ['0,00 ₺', '0,07 $', '1.234,56 ₺', '−300,00 €', '9.999.999.999.999,99 ₺', '1.000,00']);
+});
+
+// ---------- Another computer: start.bat checks everything and sets up what's missing ----------
+
+attack('the setup check says yes on a computer that has everything', async (bank) => {
+  const report = await bank.tool('check-setup');
+  assert.match(report, /OK {4}Node\.js .* with SQLite/);
+  assert.match(report, /OK {4}Express 5/);
+  assert.match(report, /OK {4}the bank .* has the right tables/);
+  assert.doesNotMatch(report, /NO /);
+  assert.match(await bank.tool('check-setup', 'node'), /OK {4}Node\.js/);
+});
+
+attack('building the bank on a new computer never touches a bank that is already there', async (bank) => {
+  const ali = await bank.customer('ali', 1000);
+  assert.match(await bank.tool('build-db', '--if-missing'), /already there, nothing was changed/);
+  assert.equal(bank.balance(ali), 1000);
+  // An old bank is reported, not deleted
+  bank.db.exec('PRAGMA user_version = 7');
+  const old = await bank.tool('check-setup').then(() => undefined, (error) => error);
+  assert.match(old.stdout, /NO {4}the bank has old tables \(version 7, needs 8\)[\s\S]*reset-db\.bat/);
+  assert.equal(bank.balance(ali), 1000);
+});
+
+attack('a new bank is built with Node alone, with every table of schema.sql', async (bank) => {
+  const fresh = join(bank.dir, 'fresh.db');
+  const made = await bank.tool('build-db', '--if-missing', { BANK_DB: fresh });
+  assert.match(made, /An empty bank was built \(tables version 8\)/);
+  const tables = (file) => {
+    const db = new DatabaseSync(file, { readOnly: true });
+    const rows = db.prepare("SELECT type, name, sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY name").all().map((row) => ({ ...row }));
+    db.close();
+    return rows;
+  };
+  assert.deepEqual(tables(fresh), tables(bank.file));
+});
+
+attack('start.bat never installs anything unless somebody types y', { skip: process.platform !== 'win32' }, async (bank) => {
+  // A fake winget that only writes down that it was called. The real one and Node.js are not on this PATH
+  const fake = join(bank.dir, 'fake');
+  mkdirSync(fake);
+  writeFileSync(join(fake, 'winget.cmd'), '@echo %* >> "%~dp0called.txt"\r\n@exit /b 1\r\n');
+  const system = process.env.SystemRoot ?? 'C:\\Windows';
+  const PATH = [fake, join(system, 'System32'), join(system, 'System32', 'WindowsPowerShell', 'v1.0')].join(';');
+  const start = (answer) => new Promise((resolve) => {
+    const program = spawn(join(system, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
+      ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(root, 'start.ps1')],
+      { env: { SystemRoot: system, PATH, PATHEXT: '.COM;.EXE;.BAT;.CMD', PORT: '1', NO_BROWSER: '1' }, stdio: ['pipe', 'pipe', 'pipe'] });
+    let output = '';
+    program.stdout.on('data', (part) => { output += part; });
+    program.stderr.on('data', (part) => { output += part; });
+    if (answer === undefined) program.stdin.end();
+    else program.stdin.end(`${answer}\r\n`);
+    program.on('close', (code) => resolve({ code, output }));
+  });
+  const calls = () => (existsSync(join(fake, 'called.txt')) ? readFileSync(join(fake, 'called.txt'), 'utf8').trim().split('\n') : []);
+
+  for (const answer of [undefined, '', 'n', 'no', 'yess', 'ok', ' ']) {
+    const { code, output } = await start(answer);
+    assert.equal(code, 1, JSON.stringify(answer));
+    assert.match(output, /Node\.js is not installed[\s\S]*Nothing was installed/, JSON.stringify(answer));
+    assert.deepEqual(calls(), [], `winget was called after the answer ${JSON.stringify(answer)}`);
+  }
+  // Only a real yes reaches winget (the fake one fails, so nothing is installed here either)
+  for (const answer of ['y', 'YES']) {
+    const { output } = await start(answer);
+    assert.match(output, /The install did not work/);
+  }
+  assert.equal(calls().length, 4);
+  assert.ok(calls().every((line) => line.includes('OpenJS.NodeJS.LTS')));
 });

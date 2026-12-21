@@ -1,20 +1,11 @@
-# Deletes db\bank.db and rebuilds it from db\schema.sql.
-# Easiest: double-click reset-db.bat (it runs this script).
+# Deletes db\bank.db and builds it again from db\schema.sql: the bank is EMPTY afterwards.
+# Easiest: double-click reset-db.bat (it runs this script). Needs only Node.js (start.bat installs it).
 
-$ErrorActionPreference = "Stop"
-$dir    = $PSScriptRoot
-$db     = Join-Path $dir "bank.db"
-$schema = Join-Path $dir "schema.sql"
-
-$sqlite = (Get-Command sqlite3 -ErrorAction SilentlyContinue).Source
-if (-not $sqlite) { $sqlite = "C:\msys64\ucrt64\bin\sqlite3.exe" }
-
-foreach ($f in @($db, "$db-journal", "$db-wal", "$db-shm")) {
-    if (Test-Path $f) { Remove-Item $f -Confirm:$false }
+$root = Split-Path $PSScriptRoot -Parent
+if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
+    Write-Host "Node.js is missing. Double-click start.bat first, it sets everything up." -ForegroundColor Red
+    exit 1
 }
-
-Get-Content -Raw -Encoding UTF8 $schema | & $sqlite -bail $db
-if ($LASTEXITCODE -ne 0) { Write-Host "Schema has an error (see above)." -ForegroundColor Red; exit 1 }
-
-Write-Host "bank.db rebuilt. Tables:" -ForegroundColor Green
-& $sqlite $db ".tables"
+& node (Join-Path $root "tools\build-db.mjs")
+if ($LASTEXITCODE -ne 0) { exit 1 }
+Write-Host "bank.db rebuilt." -ForegroundColor Green

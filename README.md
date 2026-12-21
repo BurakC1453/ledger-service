@@ -6,29 +6,31 @@ explain the code and try to break it (the "mystery game", see `HANDOFF.md`).
 
 **Stack:** Node.js v26 · Express 5 · SQLite (built-in `node:sqlite`) → PostgreSQL later (not in the next 1-2 months)
 
-**State (2026-12-21):** steps 1-9 and cases #1-#19 are done. 105 automatic attacks, all of them fail.
+**State (2026-12-21):** steps 1-9 and cases #1-#19 are done. 109 automatic attacks, all of them fail.
 On 2026-12-18 the bank was broken on purpose in 44 places, one at a time: a test noticed every one.
 
 ---
 
 ## Starting
 
-Once on a new computer:
+**Double-click `start.bat`** (Windows). It checks this computer and sets up what is missing:
 
-```powershell
-npm install
-```
+| Needed | If it's missing |
+|---|---|
+| Node.js 24 or newer (tested on 26) | it asks, and installs the LTS version with winget only after you type `y` |
+| Express (`npm install`) | installs it (needs the internet once) |
+| the bank, `db/bank.db` | builds an empty one. A bank that is already there is never touched |
+| a staff login | tells you to make one: `npm run staff add <username> <name>` |
+
+Then it starts the bank and opens the browser. Keep the window open, Ctrl+C stops the bank.
+`node tools/check-setup.mjs` only looks and changes nothing.
+
+Without start.bat: `npm install`, then `npm start`.
 
 When the tables have changed (the server says "the tables are old"). This **empties the bank**:
 
 ```powershell
 db\reset-db.bat
-```
-
-Start the bank (Ctrl+C stops it):
-
-```powershell
-npm start
 ```
 
 Then open **http://127.0.0.1:3000** in the browser (made for a PC screen, the phone version comes later):
@@ -73,7 +75,7 @@ ledger-service/
 │   ├── schema.sql          ← all tables, mostly written by me
 │   ├── bank.db             ← the real database (not in git, can always be rebuilt)
 │   ├── practice.db         ← my SQL playground
-│   └── reset-db.bat / .ps1 ← rebuilds bank.db from schema.sql
+│   └── reset-db.bat / .ps1 ← rebuilds bank.db from schema.sql (with Node, nothing else needed)
 ├── src/
 │   ├── server.mjs          ← receives the messages and calls everything below
 │   ├── db.mjs              ← opens bank.db; every change goes through change()
@@ -95,7 +97,8 @@ ledger-service/
 │   ├── bank-error.mjs      ← errors the customer may see
 │   └── staff.mjs           ← Case #18: staff logins and what the staff can look at
 ├── web/                    ← Case #19: the website (login, customer, staff pages; api.js talks to the bank)
-├── tools/                  ← the staff commands above (a refused one says why in one line, nothing changed)
+├── start.bat / start.ps1   ← double-click: checks this computer, sets it up, starts the bank
+├── tools/                  ← the staff commands above, build-db and check-setup (a refused one says why in one line, nothing changed)
 ├── tests/                  ← Case #11: every attack we know (bank.mjs starts temporary banks)
 ├── learn/                  ← SQLite guide, cheat sheet, JavaScript guide (each shows where it's used in the bank)
 └── javascript/             ← optional JavaScript exercises (not part of the bank)

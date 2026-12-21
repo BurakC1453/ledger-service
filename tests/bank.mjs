@@ -56,10 +56,14 @@ export async function startBank({ servers = 1, loginLimit = 100_000, messageLimi
   };
 
   // The commands of the bank's staff, like: npm run atm waiting
+  // A staff command on this bank. A last word like { BANK_DB: other } changes what the command sees
   bank.tool = async (name, ...words) => {
+    const more = typeof words.at(-1) === 'object' ? words.pop() : {};
     const command = [join(root, 'tools', `${name}.mjs`), ...words];
-    return (await promisify(execFile)(process.execPath, command, { env: { ...process.env, BANK_DB: file } })).stdout;
+    return (await promisify(execFile)(process.execPath, command, { env: { ...process.env, BANK_DB: file, ...more } })).stdout;
   };
+  bank.file = file;
+  bank.dir = folder;
 
   let next = 0;
   // Sends one message. text: send exactly this instead of JSON
