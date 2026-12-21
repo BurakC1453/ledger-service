@@ -6,7 +6,7 @@ explain the code and try to break it (the "mystery game", see `HANDOFF.md`).
 
 **Stack:** Node.js v26 · Express 5 · SQLite (built-in `node:sqlite`) → PostgreSQL later (not in the next 1-2 months)
 
-**State (2026-12-18):** steps 1-9 and cases #1-#17 are done. 93 automatic attacks, all of them fail.
+**State (2026-12-21):** steps 1-9 and cases #1-#18 are done. 100 automatic attacks, all of them fail.
 On 2026-12-18 the bank was broken on purpose in 44 places, one at a time: a test noticed every one.
 
 ---
@@ -48,6 +48,10 @@ For the bank's staff:
 | `npm run check` | compares every balance with its log |
 | `npm run history 5` | account 5 with who is who behind every name (user and account numbers), 20 rows at a time |
 | `npm run investigate` / `investigate done 3` | customers with 20 deposits in 30 minutes: where did the money come from? / finished |
+| `npm run staff add zeynep Zeynep Kaya` | a new staff login. The bank makes up the password and shows it once |
+| `npm run staff close zeynep` | a staff member left: closed, and logged out everywhere |
+
+Staff can also do all of this (except adding staff) with a staff login, through the `/staff/…` messages.
 
 ---
 
@@ -134,6 +138,7 @@ ledger-service/
 | 15 | a stolen ATM key | at most 5000 per deposit, no daily limit; 20 deposits in 30 minutes = we look where the money came from |
 | 16 | a stranger locks Ali out | lock the address, not the whole account |
 | 17 | two customers called Ali Yılmaz | customers see the name, the staff sees the ids behind it |
+| 18 | the staff needs a login for the website | staff is made only on the server; two entries, the wrong one looks like a wrong password; staff can't own accounts |
 
 ---
 
@@ -145,7 +150,7 @@ ATM key in `Atm-Key`. Every message that moves money has a receipt number `reque
 | Message | What it does |
 |---|---|
 | `POST /users` | join: `username`, `password`, `name` |
-| `POST /sessions` | log in: `username`, `password` → `token` |
+| `POST /sessions` | log in: `username`, `password`, `as` = `staff` for the staff entry → `token`, `role` |
 | `DELETE /sessions` / `DELETE /sessions/all` | log out here / everywhere |
 | `POST /accounts` | open an account: `currency` |
 | `GET /accounts` | my accounts: balance, money on hold |
@@ -154,13 +159,24 @@ ATM key in `Atm-Key`. Every message that moves money has a receipt number `reque
 | `POST /deposits`, `POST /withdrawals` | from an ATM: `accountId`, `amount`, `requestId`, `password` above the limit |
 | `POST /withdrawals/result` | the ATM: `requestId`, `result` = `paid` or `jammed` |
 
+With a staff login only (a customer login gets 403, and a staff login can't use the customer messages):
+
+| Message | What it does |
+|---|---|
+| `GET /staff/accounts?search=` | accounts by number, owner's name or username (at most 50) |
+| `GET /staff/accounts/:id/history?before=` | the owner, and the history with who is who behind every name |
+| `GET /staff/withdrawals` / `POST /staff/withdrawals/:id` | money on hold / `result` = `paid` or `jammed` after counting the machine |
+| `GET /staff/investigations` / `POST /staff/investigations/:id/done` | open investigations / finished |
+| `GET /staff/check` | every balance against its log → `checked`, `wrong` |
+| `GET /staff/atms` / `POST /staff/atms` / `POST /staff/atms/:id/close` | the ATMs / a new one: `place` → `atmId`, `key` once / close it |
+
 ---
 
 ## Tables
 
 | Table | Holds |
 |-------|-------|
-| `users` | username (unique, ignoring case), password fingerprint, name (what others see), status |
+| `users` | username (unique, ignoring case), password fingerprint, name (what others see), status, role (customer or staff, never changes) |
 | `wrong_logins` | wrong passwords for one user from one address: how many, last wrong try, locked until |
 | `sessions` | fingerprint of a login token, user, started at (8 hours at most), expires at, wrong approvals |
 | `known_places` | addresses where a user has logged in before |
@@ -204,6 +220,9 @@ Example: Ali (1000 TL) sends 250 TL to Ayşe (500 TL), in kuruş:
   after 15 quiet minutes), tokens die after 5 quiet minutes or 8 hours.
 - **Limits per minute:** 20 logins and 20 sign-ups per address (a known place gets its own 20), 20 password
   approvals per customer, 10 wrong receivers, 1000 messages per customer or address. At most 10 accounts per customer.
+- **Staff:** only `npm run staff add` on the server makes staff, joining always makes a customer. Logging in at the
+  wrong entry gets the same answer as a wrong password and counts as one. Staff can't own accounts, and a role never
+  changes (the database itself refuses both).
 - **Nothing to collect:** the same answer for every wrong receiver; login doesn't tell if a username exists.
   Names can't look like the bank or mix alphabets.
 

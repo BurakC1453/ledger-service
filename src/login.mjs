@@ -30,7 +30,9 @@ function counterName(username, address) {
   return known === undefined ? 'login' : `login of ${known.id}`;
 }
 
-export async function login(username, password, address) {
+// role: which entry was used. The wrong entry gets the same answer as a wrong password,
+// so the customer entry can't be used to find out who is staff
+export async function login(username, password, address, role = 'customer') {
   if (typeof username !== 'string' || typeof password !== 'string') throw new BankError(REFUSED, 401);
   await limitTries(counterName(username, address), address);
 
@@ -40,7 +42,7 @@ export async function login(username, password, address) {
   // and the customer can still log in from their own. The 3rd try starts the 15 minutes.
   // Wrong tries older than 15 minutes don't count any more. undefined = the user doesn't exist or this address has to wait
   const user = await change(() => {
-    const found = db.prepare('SELECT id, password_hash, status FROM users WHERE username = ?').get(username);
+    const found = db.prepare('SELECT id, password_hash, status, role FROM users WHERE username = ?').get(username);
     if (found === undefined) return undefined;
     const counted = db.prepare(`
       INSERT INTO wrong_logins (user_id, address, failed, last_wrong_try) VALUES (:userId, :address, 1, datetime('now'))
@@ -55,7 +57,7 @@ export async function login(username, password, address) {
   });
 
   const correct = await checkPassword(password, user === undefined ? nobody : user.password_hash);
-  if (user === undefined || !correct) throw new BankError(REFUSED, 401);
+  if (user === undefined || !correct || user.role !== role) throw new BankError(REFUSED, 401);
   if (user.status !== 'active') throw new BankError('this user is closed');
 
   // It was right after all: forget the wrong tries at this address and remember the place.

@@ -1,18 +1,20 @@
 import express from 'express';
 import { accountHistory } from './account-history.mjs';
 import { approve } from './approval.mjs';
-import { checkAtm, findRepeat } from './atm.mjs';
+import { addAtm, checkAtm, closeAtm, findRepeat } from './atm.mjs';
 import { BankError } from './bank-error.mjs';
+import { checkAllAccounts } from './check-log.mjs';
 import { createUser } from './create-user.mjs';
 import { db } from './db.mjs';
-import { deposit } from './deposit.mjs';
+import { closeInvestigation, deposit, openInvestigations } from './deposit.mjs';
 import { checkOwner, checkSession, endAllSessions, endSession, findSession, startSession } from './guard.mjs';
 import { floodLimit, readLimit } from './limits.mjs';
 import { limitTries, login } from './login.mjs';
 import { openAccount } from './open-account.mjs';
+import { accountOwner, findAccounts, listAtms, numberFrom } from './staff.mjs';
 import { transfer } from './transfer.mjs';
 import { withdraw } from './withdraw.mjs';
-import { atmResult } from './withdrawal-result.mjs';
+import { atmResult, finishWithdrawal, waitingWithdrawals } from './withdrawal-result.mjs';
 
 const PORT = readLimit('PORT', 3000);
 const OUR_NAMES = ['127.0.0.1', 'localhost'];
@@ -65,23 +67,24 @@ app.post('/users', async (req, res) => {
   res.status(201).json({ userId });
 });
 
-// Log in
+// Log in. as: 'staff' for the staff entry, anything else is the customer entry
 app.post('/sessions', async (req, res) => {
-  const userId = await login(req.body.username, req.body.password, req.ip);
-  res.status(201).json({ token: await startSession(userId) });
+  const role = req.body.as === 'staff' ? 'staff' : 'customer';
+  const userId = await login(req.body.username, req.body.password, req.ip, role);
+  res.status(201).json({ token: await startSession(userId), role });
 });
 
 // Log out
 app.delete('/sessions', async (req, res) => {
   const token = tokenFrom(req);
-  checkSession(token);
+  checkSession(token, null);
   await endSession(token);
   res.json({ message: 'logged out' });
 });
 
 // Log out on every device
 app.delete('/sessions/all', async (req, res) => {
-  await endAllSessions(checkSession(tokenFrom(req)));
+  await endAllSessions(checkSession(tokenFrom(req), null));
   res.json({ message: 'logged out everywhere' });
 });
 
@@ -150,6 +153,71 @@ app.post('/withdrawals', cashRequest('withdrawal', withdraw));
 app.post('/withdrawals/result', async (req, res) => {
   const atmId = checkAtm(req.get('Atm-Key'));
   res.json({ result: await atmResult(atmId, req.body.requestId, req.body.result) });
+});
+
+// ---------- The staff: the same work as the commands on the server, with a staff login ----------
+
+const staffOnly = (req) => checkSession(tokenFrom(req), 'staff');
+
+// Accounts by number, owner's name or username: /staff/accounts?search=yilmaz
+app.get('/staff/accounts', (req, res) => {
+  staffOnly(req);
+  res.json(findAccounts(req.query.search));
+});
+
+// One account's history with who is who behind every name
+app.get('/staff/accounts/:id/history', (req, res) => {
+  staffOnly(req);
+  const accountId = numberFrom(req.params.id);
+  res.json({ owner: accountOwner(accountId), ...accountHistory(accountId, req.query.before, true) });
+});
+
+// Money on hold: the ATM never said if the cash came out
+app.get('/staff/withdrawals', (req, res) => {
+  staffOnly(req);
+  res.json(waitingWithdrawals());
+});
+
+// The staff counted the machine: result = paid or jammed
+app.post('/staff/withdrawals/:id', async (req, res) => {
+  staffOnly(req);
+  res.json({ result: await finishWithdrawal(numberFrom(req.params.id), req.body.result, 'staff') });
+});
+
+app.get('/staff/investigations', (req, res) => {
+  staffOnly(req);
+  res.json(openInvestigations());
+});
+
+app.post('/staff/investigations/:id/done', async (req, res) => {
+  staffOnly(req);
+  await closeInvestigation(numberFrom(req.params.id));
+  res.json({ message: 'closed' });
+});
+
+// Does every balance match its log?
+app.get('/staff/check', (req, res) => {
+  staffOnly(req);
+  res.json(checkAllAccounts());
+});
+
+app.get('/staff/atms', (req, res) => {
+  staffOnly(req);
+  res.json(listAtms());
+});
+
+// A new machine: its key is in this answer only, the bank keeps just the fingerprint
+app.post('/staff/atms', async (req, res) => {
+  staffOnly(req);
+  const { place } = req.body;
+  if (typeof place !== 'string' || !/^[\p{L}0-9 .'-]{2,40}$/u.test(place)) throw new BankError('the place must be 2 to 40 letters or numbers');
+  res.status(201).json(await addAtm(place));
+});
+
+app.post('/staff/atms/:id/close', async (req, res) => {
+  staffOnly(req);
+  await closeAtm(numberFrom(req.params.id));
+  res.json({ message: 'closed' });
 });
 
 app.use((req, res) => {

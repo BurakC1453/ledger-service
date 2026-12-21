@@ -22,7 +22,7 @@ export async function startSession(userId) {
 export function findSession(token) {
   if (typeof token !== 'string') return undefined;
   return db.prepare(`
-    SELECT user_id, token_hash, expires_at <= datetime('now', '+4 minutes') AS needs_time FROM sessions
+    SELECT user_id, users.role, token_hash, expires_at <= datetime('now', '+4 minutes') AS needs_time FROM sessions
     JOIN users ON users.id = sessions.user_id
     WHERE token_hash = ? AND users.status = 'active'
       AND expires_at > datetime('now') AND started_at > datetime('now', '-8 hours')
@@ -30,10 +30,12 @@ export function findSession(token) {
 }
 
 // With every message: who is this? Every use starts the 5 minutes again,
-// but after 8 hours it's over anyway, so a stolen token can't be kept alive forever
-export function checkSession(token) {
+// but after 8 hours it's over anyway, so a stolen token can't be kept alive forever.
+// role: who may send this message, 'customer' or 'staff' (null = both, like logging out)
+export function checkSession(token, role = 'customer') {
   const session = findSession(token);
   if (session === undefined) throw new BankError('please log in again', 401);
+  if (role !== null && session.role !== role) throw new BankError('this is not allowed with your login', 403);
 
   // Writing is slow, so we do it at most once a minute. If somebody else is writing right now,
   // skip it: looking at a balance must work even then. The next message tries again

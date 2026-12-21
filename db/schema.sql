@@ -1,6 +1,6 @@
 -- =====================================================================
 -- Ledger Service: database schema
--- Written by: me in Step 1, then grown with the cases (#1-#17)
+-- Written by: me in Step 1, then grown with the cases (#1-#19)
 --
 -- Rebuild the database from this file at any time with:
 --     double-click db\reset-db.bat
@@ -11,11 +11,11 @@ PRAGMA foreign_keys = ON;
 
 -- Make this number 1 higher when the tables change (also in src/db.mjs),
 -- so the server notices an old bank.db
-PRAGMA user_version = 7;
+PRAGMA user_version = 8;
 
 -- Tables needed (full list of rules: README, "Golden rules"):
 --   users       username (unique, ignoring case), password hash, name (what others see),
---               created date, status
+--               created date, status, role (customer or staff, never changes; only customers have accounts)
 --   wrong_logins  wrong passwords for one user from one address: how many, last wrong try,
 --               locked until (empty = not locked). Only that address waits, not the account
 --   sessions    who is logged in: fingerprint of the token, user, started at, expires at,
@@ -59,7 +59,8 @@ CREATE TABLE users
     password_hash TEXT NOT NULL,
     name TEXT NOT NULL,
     created_date TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'closed'))
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'closed')),
+    role TEXT NOT NULL DEFAULT 'customer' CHECK (role IN ('customer', 'staff'))
 );
 
 -- wrong_logins: 3 wrong passwords from one address lock only that address for 15 minutes,
@@ -207,4 +208,10 @@ CREATE TRIGGER withdrawals_once BEFORE UPDATE ON withdrawals WHEN OLD.state <> '
   BEGIN SELECT RAISE(ABORT, 'this was already decided'); END;
 CREATE TRIGGER transfers_no_update BEFORE UPDATE ON transfers BEGIN SELECT RAISE(ABORT, 'logs are never changed'); END;
 CREATE TRIGGER transfers_no_delete BEFORE DELETE ON transfers BEGIN SELECT RAISE(ABORT, 'logs are never deleted'); END;
+-- Staff can't have accounts, and nobody becomes staff later: staff is only made by npm run staff add
+CREATE TRIGGER accounts_only_customers BEFORE INSERT ON accounts
+  WHEN (SELECT role FROM users WHERE id = NEW.user_id) IS NOT 'customer'
+  BEGIN SELECT RAISE(ABORT, 'only customers have accounts'); END;
+CREATE TRIGGER users_role_never_changes BEFORE UPDATE OF role ON users WHEN OLD.role <> NEW.role
+  BEGIN SELECT RAISE(ABORT, 'a role never changes'); END;
 CREATE TRIGGER investigations_no_delete BEFORE DELETE ON investigations BEGIN SELECT RAISE(ABORT, 'investigations are never deleted'); END;

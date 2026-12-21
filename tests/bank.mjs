@@ -91,6 +91,14 @@ export async function startBank({ servers = 1, loginLimit = 100_000, messageLimi
 
   bank.login = (username, password = PASSWORD) => bank.send('POST', '/sessions', { body: { username, password } });
 
+  // A staff member, made with the real command (npm run staff add) and logged in through the staff entry
+  bank.staff = async (username = 'zeynep', name = 'Zeynep Kaya') => {
+    const password = (await bank.tool('staff', 'add', username, ...name.split(' '))).trim().split('\n').at(-1);
+    const answer = await bank.send('POST', '/sessions', { body: { username, password, as: 'staff' } });
+    if (answer.status !== 201) throw new Error(`staff can't log in: ${JSON.stringify(answer.body)}`);
+    return { username, password, token: answer.body.token };
+  };
+
   // A customer with one account and some money in it. More than 5000 comes in several deposits
   bank.customer = async (username, money = 0, currency = 'TRY', name = 'Test Customer') => {
     const joined = await bank.send('POST', '/users', { body: { username, password: PASSWORD, name } });

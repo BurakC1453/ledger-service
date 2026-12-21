@@ -1195,3 +1195,143 @@ attack('a refused staff command says why in one line, without a crash report', a
   }
   assert.equal(bank.balance(ali), 1000);
 });
+
+// ---------- Case 18: the staff gets a login ----------
+
+const STAFF_PAGES = [['GET', '/staff/accounts'], ['GET', '/staff/accounts/1/history'], ['GET', '/staff/withdrawals'], ['POST', '/staff/withdrawals/1'],
+  ['GET', '/staff/investigations'], ['POST', '/staff/investigations/1/done'], ['GET', '/staff/check'], ['GET', '/staff/atms'], ['POST', '/staff/atms'], ['POST', '/staff/atms/1/close']];
+
+attack('only the server makes staff: joining on the website always makes a customer', async (bank) => {
+  const joined = await bank.send('POST', '/users', { body: { username: 'thief', password: PASSWORD, name: 'Thief Test', role: 'staff', as: 'staff' } });
+  assert.equal(joined.status, 201);
+  assert.equal(bank.db.prepare('SELECT role FROM users WHERE id = ?').get(joined.body.userId).role, 'customer');
+  assert.equal((await bank.send('POST', '/sessions', { body: { username: 'thief', password: PASSWORD, as: 'staff' } })).status, 401);
+  const staff = await bank.staff();
+  assert.match(staff.password, /^[A-Za-z0-9_-]{16}$/);
+  const again = await bank.tool('staff', 'add', 'zeynep', 'Other', 'Person').then(() => undefined, (error) => error);
+  assert.equal(again.stderr.trim(), 'Refused, nothing was changed: this username is taken');
+});
+
+attack("a staff login can't do a customer's work, and a customer login can't do the staff's", async (bank) => {
+  const ali = await bank.customer('ali', 1000);
+  const ayse = await bank.customer('ayse');
+  const staff = await bank.staff();
+  for (const [method, path] of STAFF_PAGES) {
+    assert.equal((await bank.send(method, path, { token: ali.token, body: method === 'POST' ? {} : undefined })).status, 403, `${method} ${path} with a customer login`);
+    assert.equal((await bank.send(method, path, { body: method === 'POST' ? {} : undefined })).status, 401, `${method} ${path} without a login`);
+  }
+  assert.equal((await bank.send('GET', '/accounts', { token: staff.token })).status, 403);
+  assert.equal((await bank.send('POST', '/accounts', { token: staff.token, body: { currency: 'TRY' } })).status, 403);
+  assert.equal((await bank.transfer({ ...ali, token: staff.token }, { receiverId: ayse.accountId, amount: 1, shownBalance: 1000 })).status, 403);
+  assert.equal((await bank.cash('withdrawals', { ...ali, token: staff.token }, 100)).status, 403);
+  assert.equal((await bank.send('GET', `/accounts/${ali.accountId}/history`, { token: staff.token })).status, 403);
+  assert.equal(bank.balance(ali), 1000);
+  // Logging out works for both
+  assert.equal((await bank.send('DELETE', '/sessions', { token: staff.token })).status, 200);
+  assert.equal((await bank.send('GET', '/staff/atms', { token: staff.token })).status, 401);
+});
+
+attack('the wrong entry looks exactly like a wrong password, and counts as one', async (bank) => {
+  await bank.customer('ali');
+  const staff = await bank.staff();
+  const wrongPassword = await bank.send('POST', '/sessions', { body: { username: 'ali', password: 'wrong-password' } });
+  const customerAtStaffEntry = await bank.send('POST', '/sessions', { body: { username: 'ali', password: PASSWORD, as: 'staff' } });
+  const staffAtCustomerEntry = await bank.send('POST', '/sessions', { body: { username: staff.username, password: staff.password } });
+  for (const answer of [customerAtStaffEntry, staffAtCustomerEntry]) assert.deepEqual([answer.status, answer.body], [wrongPassword.status, wrongPassword.body]);
+  await bank.send('POST', '/sessions', { body: { username: 'ali', password: PASSWORD, as: 'staff' } });
+  assert.equal((await bank.login('ali')).status, 401, 'the staff entry gave extra guesses');
+});
+
+attack('staff can never own an account, and nobody becomes staff later', async (bank) => {
+  const ali = await bank.customer('ali');
+  await bank.staff();
+  const { id } = bank.db.prepare("SELECT id FROM users WHERE role = 'staff'").get();
+  assert.throws(() => bank.db.prepare("INSERT INTO accounts (user_id, currency) VALUES (?, 'TRY')").run(id), /only customers have accounts/);
+  assert.throws(() => bank.db.prepare("UPDATE users SET role = 'staff' WHERE id = ?").run(ali.userId), /a role never changes/);
+});
+
+attack('the staff does on the website what the commands do on the server', async (bank) => {
+  const ali = await bank.customer('ali', 1000, 'TRY', 'Ali Yılmaz');
+  const ayse = await bank.customer('ayse', 0, 'TRY', 'Ayşe Demir');
+  const staff = await bank.staff();
+  const ask = async (method, path, body) => {
+    const answer = await bank.send(method, path, { token: staff.token, body });
+    assert.ok(answer.status < 300, `${method} ${path}: ${answer.status} ${JSON.stringify(answer.body)}`);
+    return answer.body;
+  };
+  await bank.transfer(ali, { receiverId: ayse.accountId, amount: 300, shownBalance: 1000 });
+  await bank.cash('withdrawals', ali, 200, 'W-001');
+  await bank.cash('withdrawals', ali, 100, 'W-002');
+
+  // Find accounts by name, username or number. % is a normal letter here, not "everything"
+  assert.deepEqual((await ask('GET', '/staff/accounts?search=y%C4%B1lmaz')).map((a) => [a.id, a.name, a.balance, a.onHold]), [[ali.accountId, 'Ali Yılmaz', 400, 300]]);
+  assert.deepEqual((await ask('GET', `/staff/accounts?search=${ayse.accountId}`)).map((a) => a.username), ['ayse']);
+  assert.equal((await ask('GET', '/staff/accounts?search=%25')).length, 0);
+  assert.equal((await ask('GET', '/staff/accounts')).length, 2);
+
+  const history = await ask('GET', `/staff/accounts/${ayse.accountId}/history`);
+  assert.deepEqual([history.owner.username, history.rows[0].otherUser, history.rows[0].otherAccount], ['ayse', ali.userId, ali.accountId]);
+
+  const waiting = await ask('GET', '/staff/withdrawals');
+  assert.deepEqual(waiting.map((w) => w.amount), [200, 100]);
+  await ask('POST', `/staff/withdrawals/${waiting[0].id}`, { result: 'jammed' });
+  await ask('POST', `/staff/withdrawals/${waiting[1].id}`, { result: 'paid' });
+  assert.equal((await bank.send('POST', `/staff/withdrawals/${waiting[0].id}`, { token: staff.token, body: { result: 'paid' } })).status, 409);
+  assert.equal(bank.balance(ali), 600);
+  assert.deepEqual(await ask('GET', '/staff/withdrawals'), []);
+
+  for (let i = 0; i < 20; i++) await bank.cash('deposits', ayse, 1);
+  const [investigation] = await ask('GET', '/staff/investigations');
+  assert.equal(investigation.username, 'ayse');
+  await ask('POST', `/staff/investigations/${investigation.id}/done`);
+  assert.deepEqual(await ask('GET', '/staff/investigations'), []);
+
+  assert.deepEqual(await ask('GET', '/staff/check'), { checked: 2, wrong: [] });
+
+  // A new ATM: its key works once it's put in the machine, and stops when the staff closes it
+  const { atmId, key } = await ask('POST', '/staff/atms', { place: 'Kızılay Metro' });
+  assert.equal((await bank.cash('deposits', ali, 100, 'D-NEW', key)).status, 201);
+  assert.deepEqual((await ask('GET', '/staff/atms')).map((atm) => [atm.place, atm.status]), [['Test', 'active'], ['Kızılay Metro', 'active']]);
+  await ask('POST', `/staff/atms/${atmId}/close`);
+  assert.equal((await bank.cash('deposits', ali, 100, 'D-NEW2', key)).status, 401);
+  assert.equal(bank.errors, '');
+});
+
+attack('strange staff messages are refused and never crash the server', async (bank) => {
+  await bank.customer('ali', 1000);
+  const staff = await bank.staff();
+  const strange = ['abc', '-1', '1e3', '1.5', '0x10', '99999999999999999', '%27%20OR%201%3D1', ''];
+  for (const id of strange) {
+    for (const path of [`/staff/withdrawals/${id}`, `/staff/investigations/${id}/done`, `/staff/atms/${id}/close`]) {
+      const answer = await bank.send('POST', path, { token: staff.token, body: { result: 'paid' } });
+      assert.ok(answer.status >= 400 && answer.status < 500, `${path}: ${answer.status}`);
+    }
+    assert.ok((await bank.send('GET', `/staff/accounts/${id}/history`, { token: staff.token })).status >= 400);
+  }
+  for (const place of [undefined, '', 'x', 'x'.repeat(41), '<script>', 'A\nB', 12, ['Kızılay']]) {
+    assert.equal((await bank.send('POST', '/staff/atms', { token: staff.token, body: { place } })).status, 400, JSON.stringify(place));
+  }
+  assert.equal((await bank.send('GET', `/staff/accounts?search=${'x'.repeat(51)}`, { token: staff.token })).status, 400);
+  assert.equal((await bank.send('GET', '/staff/accounts?search=a&search=b', { token: staff.token })).status, 400);
+  // Numbers that JavaScript would read as 1 are still not withdrawal 1
+  const ali = { ...(await bank.customer('veli', 1000)) };
+  await bank.cash('withdrawals', ali, 100, 'W-001');
+  const { id } = bank.db.prepare("SELECT id FROM entries WHERE request_id = 'W-001'").get();
+  for (const lookalike of [`${id}e0`, `${id}.0`, `0x${id.toString(16)}`, `%20${id}`, `${id}%20`, `+${id}`]) {
+    const answer = await bank.send('POST', `/staff/withdrawals/${lookalike}`, { token: staff.token, body: { result: 'jammed' } });
+    assert.equal(answer.status, 400, lookalike);
+  }
+  assert.equal(bank.db.prepare('SELECT state FROM withdrawals WHERE entry_id = ?').get(id).state, 'waiting');
+  assert.equal(bank.errors, '');
+});
+
+attack('a staff member who leaves is closed and logged out everywhere', async (bank) => {
+  const staff = await bank.staff();
+  const second = (await bank.send('POST', '/sessions', { body: { username: staff.username, password: staff.password, as: 'staff' } })).body.token;
+  await bank.tool('staff', 'close', staff.username);
+  for (const token of [staff.token, second]) assert.equal((await bank.send('GET', '/staff/atms', { token })).status, 401);
+  assert.equal(bank.db.prepare("SELECT COUNT(*) AS n FROM sessions JOIN users ON users.id = user_id WHERE role = 'staff'").get().n, 0);
+  assert.equal((await bank.send('POST', '/sessions', { body: { username: staff.username, password: staff.password, as: 'staff' } })).status, 400);
+  const again = await bank.tool('staff', 'close', staff.username).then(() => undefined, (error) => error);
+  assert.equal(again.stderr.trim(), 'Refused, nothing was changed: no active staff member with this username');
+});

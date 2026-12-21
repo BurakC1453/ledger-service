@@ -9,7 +9,8 @@ const NAME_RULE = 'name must be 2 to 50 letters, with one space between the word
 
 // username: secret enough to log in with, other customers never see it
 // name: what other customers see
-export async function createUser(username, password, name) {
+// role: 'staff' only from npm run staff add. Joining on the website always makes a customer
+export async function createUser(username, password, name, role = 'customer') {
   if (typeof username !== 'string' || !/^[A-Za-z0-9]{3,20}$/.test(username)) {
     throw new BankError('username must be 3 to 20 English letters or numbers');
   }
@@ -30,9 +31,9 @@ export async function createUser(username, password, name) {
 
   // Two people can ask for the same username at the same moment, so the table decides who was first
   const user = await change(() => db.prepare(`
-    INSERT INTO users (username, password_hash, name) VALUES (?, ?, ?)
+    INSERT INTO users (username, password_hash, name, role) VALUES (?, ?, ?, ?)
     ON CONFLICT (username) DO NOTHING RETURNING id
-  `).get(username, passwordHash, name));
+  `).get(username, passwordHash, name, role === 'staff' ? 'staff' : 'customer'));
   if (user === undefined) throw new BankError('this username is taken');
   return user.id;
 }

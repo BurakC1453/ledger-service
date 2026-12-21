@@ -22,3 +22,17 @@ export function checkLog(accountId, balance) {
   `).get({ id: accountId });
   if (total !== balance) throw new Error(`account ${accountId}: the balance is ${balance}, but its log says ${total}`);
 }
+
+// Every account at once, for npm run check and the staff page
+export function checkAllAccounts() {
+  const accounts = db.prepare('SELECT id, balance FROM accounts').all();
+  const wrong = [];
+  for (const { id, balance } of accounts) {
+    try {
+      checkLog(id, balance);
+    } catch (error) {
+      wrong.push(error.message);
+    }
+  }
+  return { checked: accounts.length, wrong };
+}
