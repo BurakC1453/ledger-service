@@ -1,21 +1,31 @@
 import { ask, login, say } from './api.js';
 
-const message = document.getElementById('message');
+const loginPart = document.getElementById('login-part');
+const joinPart = document.getElementById('join-part');
 const loginForm = document.getElementById('login-form');
 const joinForm = document.getElementById('join-form');
+const loginMessage = loginPart.querySelector('.message-place');
+const joinMessage = joinPart.querySelector('.message-place');
 let entry = 'customer';
 
 // A message from the page we came from, like "logged out"
 const out = new URLSearchParams(location.search).get('out');
-if (out) say(message, out, out.startsWith('logged out') ? 'good' : 'bad');
+if (out) say(loginMessage, out, out.startsWith('logged out') ? 'good' : 'bad');
+
+// Log in and go to the right page
+async function logIn(username, password, as) {
+  const { token, role } = await ask('POST', '/sessions', { username, password, as });
+  login.save(token, role);
+  location.href = role === 'staff' ? '/staff.html' : '/customer.html';
+}
 
 for (const tab of document.querySelectorAll('[data-entry]')) {
   tab.addEventListener('click', () => {
     entry = tab.dataset.entry;
     for (const other of document.querySelectorAll('[data-entry]')) other.classList.toggle('active', other === tab);
-    document.getElementById('join-part').hidden = entry === 'staff';
+    document.getElementById('join-link').hidden = entry === 'staff';
     document.getElementById('staff-note').hidden = entry !== 'staff';
-    say(message, '');
+    say(loginMessage, '');
   });
 }
 
@@ -23,30 +33,42 @@ loginForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   const form = new FormData(loginForm);
   try {
-    const { token, role } = await ask('POST', '/sessions', { username: form.get('username'), password: form.get('password'), as: entry });
-    login.save(token, role);
-    location.href = role === 'staff' ? '/staff.html' : '/customer.html';
+    await logIn(form.get('username'), form.get('password'), entry);
   } catch (error) {
-    say(message, error.message);
+    say(loginMessage, error.message);
     loginForm.password.value = '';
   }
 });
 
-document.getElementById('show-join').addEventListener('click', () => {
-  joinForm.hidden = !joinForm.hidden;
-});
+// Joining takes the place of the login form, and back
+function showJoin(yes) {
+  loginPart.hidden = yes;
+  joinPart.hidden = !yes;
+  say(loginMessage, '');
+  say(joinMessage, '');
+  (yes ? joinForm.username : loginForm.username).focus();
+}
+document.getElementById('show-join').addEventListener('click', () => showJoin(true));
+document.getElementById('show-login').addEventListener('click', () => showJoin(false));
 
+// Join, then log in at once with the same username and password: nobody has to type them twice
 joinForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   const form = new FormData(joinForm);
+  const username = form.get('username');
+  const password = form.get('password');
   try {
-    await ask('POST', '/users', { username: form.get('username'), name: form.get('name'), password: form.get('password') });
-    say(message, 'Welcome! You can log in now.', 'good');
-    loginForm.username.value = form.get('username');
-    joinForm.reset();
-    joinForm.hidden = true;
-    loginForm.password.focus();
+    await ask('POST', '/users', { username, name: form.get('name'), password });
   } catch (error) {
-    say(message, error.message);
+    return say(joinMessage, error.message);
+  }
+  try {
+    await logIn(username, password, 'customer');
+  } catch (error) {
+    // Joined, but logging in didn't work (for example too many logins this minute): log in by hand
+    joinForm.reset();
+    showJoin(false);
+    loginForm.username.value = username;
+    say(loginMessage, `Welcome! You joined, but please log in: ${error.message}`);
   }
 });

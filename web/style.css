@@ -117,11 +117,11 @@ section > button { margin: 0.75rem 0.5rem 0 0; }
 /* ---------- Login page ---------- */
 
 body.login-page { align-items: center; justify-content: center; background: linear-gradient(135deg, var(--brand), #1b7f6b); }
-.login-card { background: var(--paper); padding: 2.25rem; border-radius: 16px; width: 420px; box-shadow: 0 20px 50px rgb(0 0 0 / 0.2); max-width: none; }
+.login-card { flex: 0 0 420px; background: var(--paper); padding: 2.25rem; border-radius: 16px; width: 420px; box-shadow: 0 20px 50px rgb(0 0 0 / 0.2); max-width: none; }
 .login-card h1 { text-align: center; }
 .login-card .logo { background: var(--brand); color: white; }
 .login-card button[type=submit] { width: 100%; padding: 0.7rem; }
 .tabs { display: grid; grid-template-columns: 1fr 1fr; background: var(--back); border-radius: 10px; padding: 4px; margin-bottom: 1.25rem; }
 .tab { border: 0; background: none; padding: 0.55rem; border-radius: 8px; }
 .tab.active { background: white; font-weight: 600; box-shadow: 0 1px 3px rgb(0 0 0 / 0.12); }
-#join-form { margin-top: 1rem; border-top: 1px solid var(--line); padding-top: 0.5rem; }
+.login-card h2 { margin-top: 0; }

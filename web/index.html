@@ -11,33 +11,40 @@
   <main class="login-card">
     <h1><span class="logo">₺</span> Ledger Bank</h1>
 
-    <div class="tabs" role="tablist">
-      <button type="button" class="tab active" data-entry="customer">Customer entry</button>
-      <button type="button" class="tab" data-entry="staff">Staff entry</button>
+    <!-- Logging in: customer or staff -->
+    <div id="login-part">
+      <div class="tabs" role="tablist">
+        <button type="button" class="tab active" data-entry="customer">Customer entry</button>
+        <button type="button" class="tab" data-entry="staff">Staff entry</button>
+      </div>
+
+      <div class="message-place"></div>
+
+      <form id="login-form">
+        <label>Username <input name="username" autocomplete="username" required maxlength="20"></label>
+        <label>Password <input name="password" type="password" autocomplete="current-password" required maxlength="200"></label>
+        <button type="submit" class="primary">Log in</button>
+      </form>
+
+      <p id="join-link" class="muted center">New here? <button type="button" class="link" id="show-join">Join the bank</button></p>
+      <p id="staff-note" class="muted center" hidden>Staff logins are made on the server: <code>npm run staff add</code></p>
     </div>
 
-    <div id="message"></div>
-
-    <form id="login-form">
-      <label>Username <input name="username" autocomplete="username" required maxlength="20"></label>
-      <label>Password <input name="password" type="password" autocomplete="current-password" required maxlength="200"></label>
-      <button type="submit" class="primary">Log in</button>
-    </form>
-
-    <div id="join-part">
-      <p class="muted center">New here? <button type="button" class="link" id="show-join">Join the bank</button></p>
-      <form id="join-form" hidden>
-        <h2>Join the bank</h2>
+    <!-- Joining: takes the place of the login form, customers only -->
+    <div id="join-part" hidden>
+      <h2 class="center">Join the bank</h2>
+      <div class="message-place"></div>
+      <form id="join-form">
         <label>Username <small>3 to 20 English letters or numbers, nobody else sees it</small>
           <input name="username" autocomplete="username" required maxlength="20"></label>
         <label>Your name <small>what other customers see</small>
           <input name="name" autocomplete="name" required maxlength="50"></label>
         <label>Password <small>at least 9 characters, not easy to guess</small>
           <input name="password" type="password" autocomplete="new-password" required maxlength="200"></label>
-        <button type="submit" class="primary">Join</button>
+        <button type="submit" class="primary">Join and log in</button>
       </form>
+      <p class="muted center">Already a customer? <button type="button" class="link" id="show-login">Log in</button></p>
     </div>
-    <p id="staff-note" class="muted center" hidden>Staff logins are made on the server: <code>npm run staff add</code></p>
   </main>
 </body>
 </html>
