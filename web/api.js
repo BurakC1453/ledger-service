@@ -65,6 +65,28 @@ export function money(kurus) {
   return `${sign}${Math.floor(value / 100)}.${String(value % 100).padStart(2, '0')}`;
 }
 
+// For the screen, the Turkish way: 250050 kuruş in TRY -> "2.500,50 ₺". Whole numbers only, no doubles
+const SIGNS = { TRY: '₺', USD: '$', EUR: '€' };
+export function amountText(kurus, currency) {
+  const minus = kurus < 0 ? '−' : '';
+  const value = Math.abs(kurus);
+  const whole = String(Math.floor(value / 100)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  const sign = currency === undefined ? '' : ` ${SIGNS[currency] ?? currency}`;
+  return `${minus}${whole},${String(value % 100).padStart(2, '0')}${sign}`;
+}
+
+// A little colored label: kind = 'good', 'bad', 'hold', 'accent' or nothing (grey)
+export function badge(text, kind = '') {
+  return el('span', { class: `badge ${kind}` }, text);
+}
+
+// How a state looks everywhere
+export function stateBadge(state) {
+  const looks = { active: ['Active', 'good'], closed: ['Closed', ''], waiting: ['On hold', 'hold'], paid: ['Paid', 'good'], jammed: ['Jammed', 'bad'], open: ['Open', 'hold'] };
+  const [text, kind] = looks[state] ?? [state, ''];
+  return badge(text, kind);
+}
+
 // The bank writes UTC times; people read their own clock
 export function when(date) {
   return new Date(`${date.replace(' ', 'T')}Z`).toLocaleString('tr-TR');
@@ -85,12 +107,13 @@ export function el(tag, attributes = {}, ...children) {
   return element;
 }
 
-// A table from rows: columns = [['Header', (row) => cell], ...]
+// A table from rows: columns = [['Header', (row) => cell, 'num' or 'end'], ...]
+// 'num' = a number, right-aligned; 'end' = buttons at the right end
 export function table(rows, columns, empty = 'Nothing here yet.') {
-  if (rows.length === 0) return el('p', { class: 'muted' }, empty);
-  return el('table', {},
-    el('thead', {}, el('tr', {}, columns.map(([header]) => el('th', {}, header)))),
-    el('tbody', {}, rows.map((row) => el('tr', {}, columns.map(([, cell]) => el('td', {}, cell(row)))))));
+  if (rows.length === 0) return el('div', { class: 'empty' }, empty);
+  return el('div', { class: 'table-box' }, el('table', {},
+    el('thead', {}, el('tr', {}, columns.map(([header, , kind]) => el('th', { class: kind }, header)))),
+    el('tbody', {}, rows.map((row) => el('tr', {}, columns.map(([, cell, kind]) => el('td', { class: kind }, cell(row))))))));
 }
 
 // A short message at the top of a section: kind = 'good' or 'bad'

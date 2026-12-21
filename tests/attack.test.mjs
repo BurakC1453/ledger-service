@@ -1402,9 +1402,12 @@ attack("the pages never put the bank's data in as code, and never use doubles fo
 });
 
 attack('money typed on the page becomes whole kuruş, or nothing', async () => {
-  const { parseMoney, money } = await import(pathToFileURL(join(root, 'web', 'api.js')));
+  const { parseMoney, money, amountText } = await import(pathToFileURL(join(root, 'web', 'api.js')));
   const typed = { '12': 1200, '12.5': 1250, '12,50': 1250, '0.07': 7, ' 3 ': 300, '0.1': 10, '9999999999999.99': 999999999999999,
     '': null, '12.505': null, '-5': null, '1e3': null, '12.': null, '.5': null, '0x10': null, '1 000': null, '12.5.0': null, 'NaN': null, '٣': null };
   for (const [text, kurus] of Object.entries(typed)) assert.equal(parseMoney(text), kurus, JSON.stringify(text));
   assert.deepEqual([money(0), money(7), money(1250), money(-1250), money(100000)], ['0.00', '0.07', '12.50', '-12.50', '1000.00']);
+  // On the screen, the Turkish way, still from whole kuruş
+  assert.deepEqual([amountText(0, 'TRY'), amountText(7, 'USD'), amountText(123456, 'TRY'), amountText(-30000, 'EUR'), amountText(999999999999999, 'TRY'), amountText(100000)],
+    ['0,00 ₺', '0,07 $', '1.234,56 ₺', '−300,00 €', '9.999.999.999.999,99 ₺', '1.000,00']);
 });
