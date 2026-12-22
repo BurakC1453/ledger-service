@@ -1451,14 +1451,14 @@ attack('building the bank on a new computer never touches a bank that is already
   // An old bank is reported, not deleted
   bank.db.exec('PRAGMA user_version = 7');
   const old = await bank.tool('check-setup').then(() => undefined, (error) => error);
-  assert.match(old.stdout, /NO {4}the bank has old tables \(version 7, needs 18\)[\s\S]*reset-db\.bat/);
+  assert.match(old.stdout, /NO {4}the bank has old tables \(version 7, needs 19\)[\s\S]*reset-db\.bat/);
   assert.equal(bank.balance(ali), 1000);
 });
 
 attack('a new bank is built with Node alone, with every table of schema.sql', async (bank) => {
   const fresh = join(bank.dir, 'fresh.db');
   const made = await bank.tool('build-db', '--if-missing', { BANK_DB: fresh });
-  assert.match(made, /An empty bank was built \(tables version 18\)/);
+  assert.match(made, /An empty bank was built \(tables version 19\)/);
   const tables = (file) => {
     const db = new DatabaseSync(file, { readOnly: true });
     const rows = db.prepare("SELECT type, name, sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY name").all().map((row) => ({ ...row }));
@@ -1822,8 +1822,8 @@ async function oldBank(bank, version = 8) {
   await bank.cash('withdrawals', ali, 100, 'W-old');
   const file = join(bank.dir, 'old.db');
   const db = new DatabaseSync(file);
-  let text = schemaText().replace('user_version = 18', `user_version = ${version}`);
-  for (let newer = version + 1; newer <= 18; newer++) {
+  let text = schemaText().replace('user_version = 19', `user_version = ${version}`);
+  for (let newer = version + 1; newer <= 19; newer++) {
     assert.ok(text.includes(upgradeText(newer)), `schema.sql and upgrades/${newer}.sql are not the same`);
     text = text.replace(upgradeText(newer), '');
   }
@@ -1843,9 +1843,9 @@ attack('an old bank gets the new tables: nothing is lost, and there is a backup'
   assert.equal(before[0].length, 2);
   db.close();
   const check = await refusal(bank.tool('check-setup', { BANK_DB: file }));
-  assert.match(check.stdout, /old tables \(version 8, needs 18\)[\s\S]*nothing is lost/);
+  assert.match(check.stdout, /old tables \(version 8, needs 19\)[\s\S]*nothing is lost/);
 
-  assert.match(await bank.tool('upgrade-db', { BANK_DB: file }), /Upgraded to version 18/);
+  assert.match(await bank.tool('upgrade-db', { BANK_DB: file }), /Upgraded to version 19/);
   const after = new DatabaseSync(file, { readOnly: true });
   assert.deepEqual(contents(after), before);
   assert.deepEqual(shape(after), shape(bank.db), 'an upgraded bank is not the same as a new one');
@@ -1878,7 +1878,7 @@ attack('an upgrade that changes old data is undone', async (bank) => {
   const { db, file } = await oldBank(bank);
   // A copy of the upgrade program, with a mistake in it: everybody gets 1 kuruş
   for (const folder of ['tools', 'src', 'db', 'db/upgrades']) mkdirSync(join(bank.dir, 'copy', folder), { recursive: true });
-  for (const name of ['tools/upgrade-db.mjs', 'src/backup.mjs', 'db/upgrades/9.sql', 'db/upgrades/10.sql', 'db/upgrades/11.sql', 'db/upgrades/12.sql', 'db/upgrades/13.sql', 'db/upgrades/14.sql', 'db/upgrades/15.sql', 'db/upgrades/16.sql', 'db/upgrades/17.sql', 'db/upgrades/18.sql']) copyFileSync(join(root, name), join(bank.dir, 'copy', name));
+  for (const name of ['tools/upgrade-db.mjs', 'src/backup.mjs', 'db/upgrades/9.sql', 'db/upgrades/10.sql', 'db/upgrades/11.sql', 'db/upgrades/12.sql', 'db/upgrades/13.sql', 'db/upgrades/14.sql', 'db/upgrades/15.sql', 'db/upgrades/16.sql', 'db/upgrades/17.sql', 'db/upgrades/18.sql', 'db/upgrades/19.sql']) copyFileSync(join(root, name), join(bank.dir, 'copy', name));
   writeFileSync(join(bank.dir, 'copy', 'db', 'upgrades', '10.sql'), `${upgradeText(10)}\nUPDATE accounts SET balance = balance + 1;`);
   const [before, shapeBefore] = [contents(db), shape(db)];
   const program = spawn(process.execPath, [join(bank.dir, 'copy', 'tools', 'upgrade-db.mjs')], { env: { ...process.env, BANK_DB: file } });
@@ -1893,12 +1893,12 @@ attack('an upgrade that changes old data is undone', async (bank) => {
 
 attack('an upgrade that fails in the middle leaves the bank exactly as it was', async (bank) => {
   const { db, file } = await oldBank(bank);
-  db.exec('CREATE TABLE companies (something TEXT)'); // the last new table can't be made any more
+  db.exec('CREATE TABLE guesses (something TEXT)'); // the last new table can't be made any more
   const [before, shapeBefore] = [contents(db), shape(db)];
   assert.match((await refusal(bank.tool('upgrade-db', { BANK_DB: file }))).stderr, /did not work, the bank is as it was/);
   assert.deepEqual([contents(db), shape(db), db.prepare('PRAGMA user_version').get().user_version], [before, shapeBefore, 8]);
   // Tables it doesn't know: hands off
-  for (const version of [7, 19]) {
+  for (const version of [7, 20]) {
     db.exec(`PRAGMA user_version = ${version}`);
     assert.match((await refusal(bank.tool('upgrade-db', { BANK_DB: file }))).stderr, /Nothing was changed/);
     assert.deepEqual(shape(db), shapeBefore);
@@ -3793,4 +3793,123 @@ attack('the QR code says the right thing', async () => {
   assert.equal(rows, 'jtxtr a5yyp ek4m5 ejbrx ejcd9 a5uf5 jvfy7 1mv4 iozpg 4plcx fl3sn etl2q a7be3 6zzl5 bu1fb 780dm ev6d4 2j33 jv58z a7xgb ekpv4 ejbmc ek2hl a6ufu jwa1v');
   assert.equal(qrCode('x'.repeat(106)).length, 37);
   assert.throws(() => qrCode('x'.repeat(107)), /too long/);
+});
+
+// ---------- Case 47: the same bill every month ----------
+
+const billOrder = (bank, who, companyId, more = {}) => payBill(bank, who, companyId, { day: 15, password: PASSWORD, ...more });
+
+attack('a monthly bill needs the password and a number that fits, and pays once a month as a bill', { servers: 2, orderSeconds: 1 }, async (bank) => {
+  const ali = await bank.customer('ali', 50_000);
+  const power = await bank.customer('elektrik', 0, 'TRY', 'Ankara Elektrik');
+  const zeynep = await bank.staff();
+  await addCompany(bank, zeynep, power.accountId);
+  for (const password of [undefined, 'wrong']) assert.equal((await billOrder(bank, ali, power.accountId, { password })).status, 403);
+  for (const more of [{ number: '1234567' }, { number: undefined }, { number: ['12345678'] }, { day: 0 }, { day: 32 }, { day: '15' }, { day: null }, { amount: 0 }, { amount: 1.5 }]) {
+    assert.equal((await billOrder(bank, ali, power.accountId, more)).status, 400, JSON.stringify(more));
+  }
+  const friend = await bank.customer('veli', 50_000);
+  assert.match((await billOrder(bank, ali, friend.accountId)).body.error, /not on the list/);
+  assert.equal((await billOrder(bank, ali, power.accountId, { senderId: friend.accountId })).body.error, 'account not found');
+  assert.deepEqual((await get(bank, '/orders', ali.token)).body, []);
+
+  const requestId = randomUUID();
+  const { status, body: { orderId } } = await billOrder(bank, ali, power.accountId, { requestId });
+  assert.equal(status, 201);
+  assert.equal((await billOrder(bank, ali, power.accountId, { requestId })).body.orderId, orderId);
+  // The same receipt number for something else: another number, or a normal order
+  assert.match((await billOrder(bank, ali, power.accountId, { requestId, number: '87654321' })).body.error, /belongs to something else/);
+  assert.match((await order(bank, ali, { receiverId: power.accountId, amount: 5000, day: 15, requestId, note: 'No. 12345678' })).body.error, /belongs to something else/);
+  const [row] = (await get(bank, '/orders', ali.token)).body;
+  assert.deepEqual([row.company, row.note, row.day, row.amount, row.once], ['Ankara Elektrik', 'No. 12345678', 15, 5000, false]);
+  assert.equal(bank.balance(power), 0, 'it paid at once');
+
+  makeDue(bank, orderId, 70);
+  await until(() => bank.balance(power) > 0);
+  await wait(2500); // both servers look again
+  assert.equal(bank.balance(power), 5000);
+  assert.ok(orderRow(bank, orderId).next_date > localDay());
+  assert.deepEqual((await spent(bank, ali)).body.rows, [{ currency: 'TRY', category: 'bills', amount: 5000 }]);
+  assert.equal((await companiesOf(bank, ali))[0].lastNumber, '12345678');
+  assert.deepEqual(bank.wrongAccounts(), []);
+});
+
+attack('a monthly bill stops when the company leaves the list or its numbers change', { orderSeconds: 1 }, async (bank) => {
+  const ali = await bank.customer('ali', 50_000);
+  const power = await bank.customer('elektrik', 0, 'TRY', 'Ankara Elektrik');
+  const water = await bank.customer('water', 0, 'TRY', 'Ankara Su');
+  const zeynep = await bank.staff();
+  for (const company of [power, water]) await addCompany(bank, zeynep, company.accountId);
+  const requestId = randomUUID();
+  const first = (await billOrder(bank, ali, power.accountId, { requestId })).body.orderId;
+  const second = (await billOrder(bank, ali, water.accountId)).body.orderId;
+  // A normal standing order to the same account isn't a bill, whatever the message says
+  const normal = (await order(bank, ali, { receiverId: power.accountId, amount: 100, bill: true, isForBill: true, company: 'x' })).body.orderId;
+  assert.equal((await get(bank, '/orders', ali.token)).body.find((row) => row.id === normal).company, null);
+  await bank.send('POST', `/staff/companies/${power.accountId}/end`, { token: zeynep.token });
+  await addCompany(bank, zeynep, water.accountId, 10);
+  // Repeated after it left the list: the order exists, so this is not an error
+  assert.equal((await billOrder(bank, ali, power.accountId, { requestId })).body.orderId, first);
+  assert.match((await billOrder(bank, ali, power.accountId)).body.error, /not on the list/);
+  for (const id of [first, second, normal]) makeDue(bank, id);
+  await until(() => [first, second].every((id) => orderRow(bank, id).status === 'closed') && bank.balance(power) === 100);
+  assert.deepEqual([bank.balance(power), bank.balance(water), bank.balance(ali)], [100, 0, 49_900]);
+  assert.equal(orderRow(bank, normal).status, 'active');
+  assert.deepEqual((await news(bank, ali)).rows.map((row) => row.type).sort(), ['order paid', 'order stopped', 'order stopped']);
+});
+
+// ---------- Case 48: guessing one password from many addresses ----------
+
+const address = (i) => `127.0.1.${i + 1}`;
+const guessesOf = (bank) => bank.db.prepare('SELECT count FROM guesses').get()?.count;
+
+attack('30 wrong passwords from many places: no new place gets in, but Ali at home does', { servers: 4 }, async (bank) => {
+  const ali = await bank.customer('ali');
+  const ayse = await bank.customer('ayse');
+  bank.db.exec("DELETE FROM guesses; CREATE TABLE checked (address TEXT); CREATE TRIGGER count_new AFTER INSERT ON wrong_logins BEGIN INSERT INTO checked VALUES (NEW.address); END; CREATE TRIGGER count_tries AFTER UPDATE OF failed ON wrong_logins BEGIN INSERT INTO checked VALUES (NEW.address); END;");
+  // 15 places with 3 tries each would be 45. All at the same moment
+  const answers = await many(45, (i) => loginFrom(bank, address(i % 15), `wrong-${i}`));
+  assert.equal(answers.filter((status) => status === 401).length, 45);
+  assert.equal(bank.db.prepare('SELECT COUNT(*) AS n FROM checked').get().n, 30);
+  assert.equal(guessesOf(bank), 30);
+  // The right password from a new place gets exactly the same answer as a wrong one, or a user who doesn't exist
+  const say = (from, username, password) => bank.rawSend('POST', '/sessions', { from, headers: { 'Content-Type': 'application/json' }, text: JSON.stringify({ username, password }) }).then(({ status, text }) => [status, text]);
+  const right = await say(address(50), 'ali', PASSWORD);
+  assert.equal(right[0], 401);
+  assert.deepEqual(right, await say(address(51), 'nobody', PASSWORD));
+  assert.equal((await bank.login('ali')).status, 201);
+  assert.equal(await loginFrom(bank, address(52), PASSWORD, 'ayse'), 201, 'somebody else was locked too');
+  assert.equal(guessesOf(bank), 30, "Ali's login at home doesn't help the thief");
+  // Ali is told once, and the staff sees it
+  assert.equal((await news(bank, ali)).rows.filter((row) => row.type === 'guessed').length, 1);
+  const zeynep = await bank.staff();
+  const seen = async (who) => (await get(bank, `/staff/customers/${bank.db.prepare('SELECT user_id FROM accounts WHERE id = ?').get(who.accountId).user_id}`, zeynep.token)).body.guessed;
+  assert.deepEqual([await seen(ali), await seen(ayse)], [true, false]);
+  // A day later it's over, and counting starts again
+  bank.db.exec("UPDATE guesses SET since = datetime('now', '-23 hours') WHERE count = 30");
+  assert.equal(await loginFrom(bank, address(53)), 401);
+  bank.db.exec("UPDATE guesses SET since = datetime('now', '-25 hours') WHERE count = 30");
+  assert.equal(await seen(ali), false);
+  assert.equal(await loginFrom(bank, address(54), 'wrong'), 401);
+  assert.equal(bank.db.prepare('SELECT MAX(count) AS n FROM guesses').get().n, 1);
+  assert.equal(await loginFrom(bank, address(55)), 201);
+});
+
+attack("Ali's own logins on new devices and typing mistakes at home never count as guesses", async (bank) => {
+  const ali = await bank.customer('ali');
+  const { user_id: userId } = bank.db.prepare('SELECT user_id FROM accounts WHERE id = ?').get(ali.accountId);
+  bank.db.prepare("INSERT INTO guesses (user_id, count, since) VALUES (?, 29, datetime('now')) ON CONFLICT DO UPDATE SET count = 29, since = datetime('now')").run(userId);
+  // The 30th try is right: no alarm, and the next new device works too
+  for (const i of [1, 2, 3]) assert.equal(await loginFrom(bank, address(i)), 201);
+  assert.equal(guessesOf(bank), 29);
+  assert.deepEqual((await news(bank, ali)).rows, []);
+  for (const i of [1, 2]) await loginFrom(bank, address(1), `typo-${i}`);
+  assert.equal(guessesOf(bank), 29);
+  // The 30th is wrong. The new password from the staff opens the door again
+  await loginFrom(bank, address(9), 'wrong');
+  assert.equal(await loginFrom(bank, address(10)), 401);
+  const zeynep = await bank.staff();
+  const reset = await bank.send('POST', `/staff/users/${userId}/password`, { token: zeynep.token, body: { password: zeynep.password } });
+  assert.ok(reset.body.password, JSON.stringify(reset.body));
+  assert.equal(await loginFrom(bank, address(11), reset.body.password), 201);
 });

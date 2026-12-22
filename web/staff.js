@@ -280,7 +280,7 @@ async function showResets() {
 async function showCustomer(userId) {
   try {
     const c = await ask('GET', `/staff/customers/${userId}`);
-    const signs = [c.status === 'closed' && badge('User closed'), c.locked && badge('Login locked, wrong passwords', 'bad'), c.newPassword && badge('Has not used the new password yet', 'hold'),
+    const signs = [c.status === 'closed' && badge('User closed'), c.locked && badge('Login locked, wrong passwords', 'bad'), c.guessed && badge('Many wrong passwords from new places: only known places can log in', 'bad'), c.newPassword && badge('Has not used the new password yet', 'hold'),
       c.investigations > 0 && badge('Open investigation, do not tell them', 'bad'), c.waitsSince && badge(`Waits for an answer since ${when(c.waitsSince)}`, 'hold')].filter(Boolean);
     const place = document.getElementById('customer');
     place.replaceChildren(el('div', { class: 'card gap' },

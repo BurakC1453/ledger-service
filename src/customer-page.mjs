@@ -1,5 +1,6 @@
 import { BankError } from './bank-error.mjs';
 import { db } from './db.mjs';
+import { tooManyGuesses } from './login.mjs';
 
 // Everything about one customer on one page, for the staff. Looking at it is saved in the staff log (server.mjs)
 export function customerPage(userId) {
@@ -16,6 +17,7 @@ export function customerPage(userId) {
     ...user,
     newPassword: user.newPassword === 1,
     locked: user.locked === 1,
+    guessed: tooManyGuesses(userId), // only places they know can log in
     // null = nobody waits for an answer
     waitsSince: db.prepare(`
       SELECT MIN(created_date) AS date FROM messages WHERE user_id = :userId AND staff_id IS NULL

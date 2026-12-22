@@ -5,7 +5,23 @@ import { notify } from './notifications.mjs';
 import { hasRunOut } from './password-reset.mjs';
 import { checkPassword, hashPassword } from './password.mjs';
 
-const REFUSED = 'wrong username or password. After 3 wrong tries you have to wait 15 minutes';
+const REFUSED = 'wrong username or password. After 3 wrong tries you have to wait 15 minutes. If it keeps failing on a new device, use one where you logged in before';
+
+// 3 tries per address don't help against somebody with 100 addresses. So wrong tries from all places where this user
+// NEVER logged in before count together. After 30 in 24 hours no new place gets in, not even with the right password.
+// The places they know still work, so nobody can lock a customer out at home
+const MAX_GUESSES = 30;
+const FRESH = "since > datetime('now', '-24 hours')";
+export const tooManyGuesses = (userId) => db.prepare(`SELECT 1 FROM guesses WHERE user_id = ? AND count >= ${MAX_GUESSES} AND ${FRESH}`).get(userId) !== undefined;
+
+// Use it inside change(). true = this was the last one
+function countGuess(userId) {
+  return db.prepare(`
+    INSERT INTO guesses (user_id, count, since) VALUES (?, 1, datetime('now'))
+    ON CONFLICT (user_id) DO UPDATE SET count = CASE WHEN ${FRESH} THEN count + 1 ELSE 1 END, since = CASE WHEN ${FRESH} THEN since ELSE datetime('now') END
+    RETURNING count
+  `).get(userId).count === MAX_GUESSES;
+}
 
 // Used when the username doesn't exist, so both cases take the same time
 const nobody = await hashPassword('nobody');
@@ -45,6 +61,8 @@ export async function login(username, password, address) {
   const user = await change(() => {
     const found = db.prepare('SELECT id, password_hash, status, role FROM users WHERE username = ?').get(username);
     if (found === undefined) return undefined;
+    found.newPlace = db.prepare('SELECT 1 FROM known_places WHERE user_id = ? AND address = ?').get(found.id, address) === undefined;
+    if (found.newPlace && tooManyGuesses(found.id)) return undefined;
     const counted = db.prepare(`
       INSERT INTO wrong_logins (user_id, address, failed, last_wrong_try) VALUES (:userId, :address, 1, datetime('now'))
       ON CONFLICT (user_id, address) DO UPDATE SET
@@ -55,7 +73,9 @@ export async function login(username, password, address) {
       RETURNING locked_until
     `).get({ userId: found.id, address });
     // Somebody tried 3 times: the customer should know, maybe it wasn't them
-    if (counted?.locked_until && found.role === 'customer') found.warning = notify(found.id, 'locked');
+    found.warnings = [];
+    if (counted?.locked_until && found.role === 'customer') found.warnings.push(notify(found.id, 'locked'));
+    if (counted !== undefined && found.newPlace && countGuess(found.id) && found.role === 'customer') found.warnings.push(notify(found.id, 'guessed'));
     return counted === undefined ? undefined : found;
   });
 
@@ -69,7 +89,8 @@ export async function login(username, password, address) {
   await change(() => {
     db.prepare('DELETE FROM wrong_logins WHERE user_id = ? AND address = ?').run(user.id, address);
     // The 3rd try was counted as wrong before it was checked, but it was right: no false alarm
-    if (user.warning !== undefined) db.prepare('DELETE FROM notifications WHERE id = ?').run(user.warning);
+    for (const id of user.warnings) db.prepare('DELETE FROM notifications WHERE id = ?').run(id);
+    if (user.newPlace) db.prepare('UPDATE guesses SET count = count - 1 WHERE user_id = ? AND count > 0').run(user.id);
     db.prepare(`
       DELETE FROM wrong_logins WHERE last_wrong_try <= datetime('now', '-15 minutes') AND (locked_until IS NULL OR locked_until <= datetime('now'))
     `).run();

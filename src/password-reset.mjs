@@ -18,6 +18,7 @@ export async function resetPassword(staffId, userId) {
     if (changes === 0) throw new BankError('customer not found');
     db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId);
     db.prepare('DELETE FROM wrong_logins WHERE user_id = ?').run(userId); // they forgot it, so they typed it wrong many times
+    db.prepare('DELETE FROM guesses WHERE user_id = ?').run(userId); // the new password was never guessed at
     db.prepare('INSERT INTO password_resets (user_id, staff_id) VALUES (?, ?)').run(userId, staffId);
     notify(userId, 'password reset');
     logStaff(staffId, 'password given', 'the customer forgot it', userId);

@@ -59,16 +59,20 @@ export function listCompanies(userId) {
 }
 export const staffCompanies = everyCompany;
 
+// A monthly bill is a standing order to a company. Its number stands in the note, like in a single payment
+export const billNote = (number) => `No. ${number}`;
+export function checkBill(companyId, number) {
+  const company = everyCompany().find(({ id }) => id === companyId);
+  if (company === undefined) throw new BankError('this company is not on the list');
+  if (!isNumber(number, company.digits)) throw new BankError(`the customer number must have ${company.digits} digits`);
+}
+
 const isNumber = (number, digits) => typeof number === 'string' && /^[0-9]+$/.test(number) && number.length === digits;
 
 export async function payBill(userId, { senderId, companyId, number, amount, shownBalance, requestId }, checkApproval) {
   // The same message again after the company left the list: the money did move, so the answer must not be an error
   const paid = typeof requestId === 'string' && Number.isSafeInteger(companyId)
     && db.prepare('SELECT 1 FROM transfers WHERE sender_account_id = ? AND receiver_account_id = ? AND request_id = ?').get(senderId, companyId, requestId) !== undefined;
-  if (!paid) {
-    const company = everyCompany().find(({ id }) => id === companyId);
-    if (company === undefined) throw new BankError('this company is not on the list');
-    if (!isNumber(number, company.digits)) throw new BankError(`the customer number must have ${company.digits} digits`);
-  }
-  return transfer(userId, senderId, companyId, amount, shownBalance, requestId, checkApproval, `No. ${number}`, 'bills');
+  if (!paid) checkBill(companyId, number);
+  return transfer(userId, senderId, companyId, amount, shownBalance, requestId, checkApproval, billNote(number), 'bills');
 }

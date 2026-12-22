@@ -6,8 +6,8 @@ explain the code and try to break it (the "mystery game", see `HANDOFF.md`).
 
 **Stack:** Node.js v26 · Express 5 · SQLite (built-in `node:sqlite`) → PostgreSQL later (not in the next 1-2 months)
 
-**State (2026-12-22):** steps 1-9 and cases #1-#46 are done. 208 automatic attacks, all of them fail.
-Every new rule is also broken on purpose, one at a time, to see that a test notices (397 places for #20-#46 and the one login).
+**State (2026-12-22):** steps 1-9 and cases #1-#48 are done. 212 automatic attacks, all of them fail.
+Every new rule is also broken on purpose, one at a time, to see that a test notices (422 places for #20-#48 and the one login).
 Why the pages, the new modules and the phone version are built this way: `EXPLANATION.md`.
 
 ---
@@ -228,6 +228,8 @@ ledger-service/
 | 44 | time deposits | lira locked for 3, 6 or 12 months at 24, 27 or 30% a year. Paid once, on the last day. Ended early (with the password): all the money, no interest |
 | 45 | bills | only to companies a boss put on the list. A normal transfer with all its rules, and the customer number must have the right length |
 | 46 | the bank on a phone | a second, encrypted door on the home Wi-Fi, closed unless asked for. Customers only, a staff password is worth nothing there |
+| 47 | monthly bills | the same amount every month, always with the password. The company is checked again on every payment day |
+| 48 | guessing from many places | 30 wrong passwords from new places in 24 hours, and no new place gets in. Places the customer knows still work |
 
 ---
 
@@ -272,7 +274,7 @@ ATM key in `Atm-Key`. Every message that moves money has a receipt number `reque
 | `GET /spending?month=2026-12` / `POST /accounts/:id/category` | where the money went / `ref` (from the history), `category` |
 | `GET /terms` / `GET /terms/plan?amount=&months=` | my time deposits / what would it earn? |
 | `POST /terms` / `POST /terms/:id/end` | lock money: `fromId`, `amount`, `months`, `shownBalance`, `requestId` / end it early: `password` |
-| `GET /companies` / `POST /bills` | who can I pay? / `senderId`, `companyId`, `number`, `amount`, `shownBalance`, `requestId`, `password` above 1000 |
+| `GET /companies` / `POST /bills` | who can I pay? / `senderId`, `companyId`, `number`, `amount`, `shownBalance`, `requestId`, `password` above 1000. With `day` (1-31): every month, always with `password` |
 | `POST /budgets` | a budget in lira: `category`, `amount` (`null` = none) |
 | `GET /accounts/:id/receipt?ref=` | a receipt for money I sent |
 | `GET /bank` | is this the test bank? |

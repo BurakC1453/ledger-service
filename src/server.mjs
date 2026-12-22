@@ -33,7 +33,7 @@ import { search } from './search.mjs';
 import { logLook, staffLog } from './staff-log.mjs';
 import { accountOwner, findAccounts, listAtms, numberFrom } from './staff.mjs';
 import { changeCategory, spending } from './spending.mjs';
-import { addOrder, listOrders, payOrders, stopOrder } from './standing-orders.mjs';
+import { addBillOrder, addOrder, listOrders, payOrders, stopOrder } from './standing-orders.mjs';
 import { statement } from './statement.mjs';
 import { TERMS, breakTerm, isTerm, listTerms, openTerm, payTerms, planTerm } from './term-deposits.mjs';
 import { transfer } from './transfer.mjs';
@@ -126,13 +126,13 @@ app.get('/bank', (req, res) => {
   res.json({ test: process.env.TEST_BANK === '1' });
 });
 
-// Log in, one entry for everybody. role in the answer: which pages to open. It comes from the bank's own table,
-// never from the message, and every /staff message checks it again
 // The page on this computer that shows how to open the bank on a phone
 app.get('/phone-info', (req, res) => {
   res.json(phoneInfo());
 });
 
+// Log in, one entry for everybody. role in the answer: which pages to open. It comes from the bank's own table,
+// never from the message, and every /staff message checks it again
 app.post('/sessions', async (req, res) => {
   const user = await login(req.body.username, req.body.password, req.ip);
   if (user.role === 'staff') customersOnly(req, res, () => {});
@@ -267,7 +267,8 @@ app.post('/terms/:id/end', async (req, res) => {
   res.json(await breakTerm(userId, accountId));
 });
 
-// Bills: the companies the bank checked, and paying one (a normal transfer, the password above 1000)
+// Bills: the companies the bank checked, and paying one (a normal transfer, the password above 1000).
+// With a day it's paid every month (a standing order, always with the password)
 app.get('/companies', (req, res) => {
   res.json(listCompanies(checkSession(tokenFrom(req))));
 });
@@ -275,6 +276,12 @@ app.post('/bills', async (req, res) => {
   const token = tokenFrom(req);
   const userId = checkSession(token);
   checkOwner(userId, req.body.senderId);
+  if (req.body.day !== undefined) { // every month
+    return res.status(201).json(await addBillOrder(userId, req.body, () => {
+      if (req.body.password === undefined) throw new BankError('please type your password to approve this monthly bill', 403);
+      return approve(userId, token, req.body.password);
+    }));
+  }
   const checkApproval = req.body.password === undefined ? undefined : () => approve(userId, token, req.body.password);
   res.status(201).json({ balance: await payBill(userId, req.body, checkApproval) });
 });

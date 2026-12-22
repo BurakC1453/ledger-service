@@ -538,17 +538,17 @@ sendForm.when.addEventListener('change', showWhen);
 
 function showOrders(orders) {
   document.getElementById('orders').replaceChildren(table(orders, [
-    ['To', (o) => withNote(`No. ${o.receiverId}`, o.note)],
+    ['To', (o) => withNote(o.company ?? `No. ${o.receiverId}`, o.note)],
     ['From', (o) => `No. ${o.senderId}`],
     ['When', (o) => (o.once ? 'once' : `every month on day ${o.day}`)],
     ['Next', (o) => dayText(o.nextDate)],
     ['Amount', (o) => el('span', { class: 'amount' }, amountText(o.amount, o.currency)), 'num'],
     ['', (o) => el('button', { type: 'button', class: 'small danger', onclick: () => stopOrder(o) }, 'Stop'), 'end'],
-  ], 'None yet. Choose "Every month" or "Once, on a later day" above, for the rent for example.'));
+  ], 'None yet. Choose "Every month" or "Once, on a later day" above, for the rent or a bill for example.'));
 }
 
 async function stopOrder(order) {
-  if (!await sure('Stop this payment?', [['To', `No. ${order.receiverId}`], ['Amount', amountText(order.amount, order.currency)], 'Payments that were already made stay.'], 'Stop it', true)) return;
+  if (!await sure('Stop this payment?', [['To', order.company ?? `No. ${order.receiverId}`], ['Amount', amountText(order.amount, order.currency)], 'Payments that were already made stay.'], 'Stop it', true)) return;
   let problem;
   await ask('POST', `/orders/${order.id}/stop`).catch((error) => { problem = error.message; });
   await showSend();
@@ -652,6 +652,8 @@ function showCompany() {
   billForm.number.value = company?.lastNumber ?? '';
 }
 billForm.company.addEventListener('change', showCompany);
+const showBillDay = () => { document.getElementById('bill-day').hidden = billForm.when.value !== 'month'; };
+billForm.when.addEventListener('change', showBillDay);
 
 billForm.addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -665,19 +667,23 @@ billForm.addEventListener('submit', async (event) => {
   if (!company || !from) text = 'please choose a company and an account';
   else if (!amount) text = 'please write the amount like 350 or 350,50';
   else {
-    if (!await sure('Pay this bill?', [['Company', company.name], ['Customer number', number], ['From', `No. ${from.id}`], ['Amount', amountText(amount, 'TRY')], "Check the number twice, a payment can't be taken back."], 'Pay')) return;
+    const everyMonth = billForm.when.value === 'month';
+    if (!await sure(everyMonth ? 'Pay this bill every month?' : 'Pay this bill?', [...(everyMonth ? [['Every month on', `day ${billForm.day.value}`]] : []), ['Company', company.name], ['Customer number', number], ['From', `No. ${from.id}`], ['Amount', amountText(amount, 'TRY')], everyMonth ? 'Always this amount. You can stop it whenever you want.' : "Check the number twice, a payment can't be taken back."], everyMonth ? 'Start it' : 'Pay')) return;
     const body = { senderId: from.id, companyId: company.id, number, amount, shownBalance: from.balance, requestId: billId };
+    if (everyMonth) body.day = Number(billForm.day.value);
     const pay = () => ask('POST', '/bills', body);
     try {
-      const { balance } = await pay().catch(async (error) => {
+      const { balance, nextDate } = await pay().catch(async (error) => {
         if (error.status !== 403 || !/type your password/.test(error.message)) throw error;
-        body.password = await askPassword('The bank needs your password for this', 'Pay');
-        if (body.password === null) throw new Error('Nothing was paid.');
+        body.password = await askPassword('The bank needs your password for this', everyMonth ? 'Start it' : 'Pay');
+        if (body.password === null) throw new Error(everyMonth ? 'Nothing was planned.' : 'Nothing was paid.');
         return pay();
       });
-      [text, good] = [`Paid ${amountText(amount, 'TRY')} to ${company.name}. Your balance is ${amountText(balance, 'TRY')}. The receipt is in the history of the account.`, true];
+      [text, good] = [everyMonth ? `It is planned. The first ${amountText(amount, 'TRY')} go to ${company.name} on ${dayText(nextDate)}.` : `Paid ${amountText(amount, 'TRY')} to ${company.name}. Your balance is ${amountText(balance, 'TRY')}. The receipt is in the history of the account.`, true];
       billId = newRequestId();
       billForm.amount.value = '';
+      billForm.when.value = 'now';
+      showBillDay();
     } catch (error) {
       if (!needsSameId(error)) billId = newRequestId();
       text = error.message;
@@ -885,6 +891,7 @@ const NEWS = {
   'money back': (n) => [`The ATM jammed: ${amountText(n.amount, n.currency)} is back in your account`, 'good'],
   'password changed': () => ['Your password was changed. Was it not you? Go to the bank at once', 'hold'],
   locked: () => ['Somebody typed your password wrong 3 times. That address has to wait 15 minutes', 'bad'],
+  guessed: () => ['Somebody typed many wrong passwords for your name, from many places. For a day you can only log in where you logged in before. Is your password easy to guess? Then change it', 'bad'],
   'order paid': (n) => [`Your standing order paid ${amountText(n.amount, n.currency)}`, 'accent'],
   'order failed': (n) => [`Your standing order of ${amountText(n.amount, n.currency)} did not work. Is there enough money, is the account not frozen, and is your daily limit high enough? It is tried on 3 days`, 'bad'],
   answer: () => ['The bank answered your message, see below', 'accent'],
@@ -900,7 +907,7 @@ const NEWS = {
   refused: (n) => [`Your request for ${amountText(n.amount, n.currency)} was refused`, 'bad'],
   'password reset': () => ['The bank gave you a new password, because somebody asked for it with your ID card. Was it not you? Go to the bank at once', 'hold'],
   unfrozen: () => ['The account was unfrozen with your password. Was it not you? Go to the bank at once', 'hold'],
-  'order stopped': (n) => [`Your standing order of ${amountText(n.amount, n.currency)} was stopped: the receiver can't get money any more`, 'bad'],
+  'order stopped': (n) => [`Your standing order of ${amountText(n.amount, n.currency)} was stopped: the receiver can't get money any more, or the bank took the company off its list`, 'bad'],
 };
 
 // The number on the bell. Only asked when a page opens, not every few seconds:

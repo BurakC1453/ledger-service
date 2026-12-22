@@ -1,6 +1,6 @@
 -- =====================================================================
 -- Ledger Service: database schema
--- Written by: me in Step 1, then grown with the cases (#1-#45)
+-- Written by: me in Step 1, then grown with the cases (#1-#48)
 --
 -- Rebuild the database from this file at any time with:
 --     double-click db\reset-db.bat
@@ -11,7 +11,7 @@ PRAGMA foreign_keys = ON;
 
 -- Make this number 1 higher when the tables change (also in src/db.mjs, tools/check-setup.mjs and
 -- tools/upgrade-db.mjs), and put the change into db/upgrades/<number>.sql too, so an old bank can be upgraded
-PRAGMA user_version = 18;
+PRAGMA user_version = 19;
 
 -- Tables needed (full list of rules: README, "Golden rules"):
 --   users       username (unique, ignoring case), password hash, name (what others see),
@@ -44,6 +44,7 @@ PRAGMA user_version = 18;
 --   bosses: the same (version 16)
 --   budgets: the same (version 17)
 --   term_deposits, companies: the same (version 18)
+--   bill_orders, guesses: the same (version 19)
 --   number (transfers, entries, interest, exchanges and loan_moves): which movement of the whole bank it was, one line for all five.
 --               Two movements can have the same time, but never the same number
 --
@@ -551,4 +552,19 @@ CREATE TABLE companies
     status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'closed')),
     staff_id INTEGER NOT NULL REFERENCES users(id),
     created_date TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- bill_orders: these standing orders pay a bill every month. The company is checked again on every payment day
+CREATE TABLE bill_orders
+(
+    order_id INTEGER PRIMARY KEY REFERENCES standing_orders(id)
+);
+
+-- guesses: wrong passwords for one user from places where they never logged in before, all places together.
+-- since: when the first one came. 24 hours later the counting starts again
+CREATE TABLE guesses
+(
+    user_id INTEGER PRIMARY KEY REFERENCES users(id),
+    count INTEGER NOT NULL CHECK (typeof(count) = 'integer' AND count >= 0),
+    since TEXT NOT NULL
 );

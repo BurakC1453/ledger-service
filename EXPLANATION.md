@@ -1,3 +1,156 @@
+# Start here: the whole bank, step by step
+
+This part explains how everything works together. The "rounds" after it explain single features: what I built, which rules I chose, and why.
+You don't have to read them in order. If a word is new, look at the small dictionary at the end of this part.
+
+**How to read it:** first this part (about 15 minutes). Then start the test bank, click on a feature, and read its round while you look at it.
+
+## 1. How to start it
+
+| I want to... | Double-click | Address | Login |
+|---|---|---|---|
+| try everything with made-up people | `test-bank.bat` | http://127.0.0.1:3001 | `ali` (customer) or `zeynep` (staff, boss), password `1234` |
+| use my own bank | `start.bat` | http://127.0.0.1:3000 | your own logins |
+
+The browser opens by itself. A black window stays open: that window **is** the bank. Close it, and the bank is closed.
+Nothing is lost, all the money is in a file. When the tables of your bank are old, `start.bat` makes a backup first and then adds the new ones.
+
+`127.0.0.1` means "this computer". Nobody else can open the page, not even somebody on your Wi-Fi.
+
+## 2. The three parts
+
+```
+ the browser (web/)          the server (src/)            the database (db/bank.db)
+ what you see and click  ->  checks every rule       ->   remembers everything
+                         <-  sends an answer         <-
+```
+
+- **The browser** shows pages and sends messages. It decides **nothing**. Anybody can change what runs in their own browser,
+  so a rule that's only there is no rule. If the page hides a button, that's only to be friendly.
+- **The server** is a program in Node.js. Every message comes in at `src/server.mjs`, and every rule is checked here.
+- **The database** is one file. It has rules too, for example "a balance is never below zero". So even if the server had a mistake, the database would still say no.
+
+Think of a real bank: the browser is the paper you fill in, the server is the person at the desk, the database is the big book in the safe.
+
+## 3. One payment, from the click to the end
+
+Ali has 500,00 ₺ and sends 100,00 ₺ to Ayşe. This is everything that happens:
+
+| Step | What happens | Where | Why |
+|---|---|---|---|
+| 1 | Ali presses Continue, and the page asks "Send this money?" | `web/customer.js` | a wrong number can't be taken back |
+| 2 | The page sends a message: from which account, to which, 10000 kuruş, **the balance Ali saw**, and **a receipt number** | `web/api.js` | steps 7 and 8 need the last two |
+| 3 | Does the message come from our own page? | `src/server.mjs` | another website that is open in your browser must not move your money |
+| 4 | Who is this? The message has Ali's login in it | `checkSession` in `src/guard.mjs` | after 5 quiet minutes, or 8 hours, the login is over |
+| 5 | Is the account really Ali's? | `checkOwner` in `src/guard.mjs` | or Ali could write Ayşe's account number as the sender |
+| 6 | **The door is locked**: nobody else can write now | `change` in `src/db.mjs` | two payments at the same moment can't get mixed up |
+| 7 | Was this receipt number here before? Then: the first answer again, and stop | `findRepeat` in `src/transfer.mjs` | a double click pays only once |
+| 8 | Is the account open and not frozen? Is the balance the one Ali saw? Is there enough money? The daily limit? Is a password needed? Can Ayşe's account get it? | `moveMoney` in `src/transfer.mjs` | every "no" comes **before** anything was changed |
+| 9 | Does everything that ever happened on both accounts add up to their balances? | `src/check-log.mjs` | if somebody changed the file by hand, no money moves |
+| 10 | Ali: 500 - 100 = 400. Ayşe: + 100. One line in the log. Ayşe gets a notification | `moveMoney` | |
+| 11 | Both balances are read again and compared | `moveMoney` | the bank doesn't believe itself either |
+| 12 | **Everything is saved at once**, and the door opens | `change` | see the next part |
+| 13 | The page shows "Sent 100,00 ₺. Your balance is 400,00 ₺" | `web/customer.js` | |
+
+If any step says no, Ali sees why, and **nothing** was changed. All of it takes a few thousandths of a second.
+
+**Want to see it in the code?** Open `src/server.mjs`, search for `/transfers`, and follow the names from there. It's the best way into the code,
+because almost everything else in the bank works the same way.
+
+## 4. The eight big ideas
+
+If you understand these, you understand the bank. Everything else is built from them.
+
+**1. All or nothing.** Imagine the power goes out after Ali lost 100 and before Ayşe got it: the money would be gone. So both changes are one packet.
+Either all of it is saved, or none. In a database this is called a *transaction*. Every change in the bank goes through one function, `change` in `src/db.mjs`.
+
+**2. Money is a whole number.** 10,50 ₺ is saved as `1050` kuruş. Computers are bad at numbers with commas: in JavaScript `0.1 + 0.2` is
+`0.30000000000000004`. In a bank such small mistakes would add up. With whole numbers there are none.
+
+**3. The log is the truth.** The bank doesn't only save "Ali has 400". It saves every movement, with the balance before and after, and nobody can change or delete a line.
+The balance must always be the sum of all lines. That's how a mistake or a cheater is noticed. There are five logs, because money can move in five ways:
+at the ATM, between accounts, as interest, as an exchange, and with a loan.
+
+**4. The same message twice counts once.** You press "Send", the internet is gone for a second, and you don't know if it worked. You press again. Did you pay twice?
+No: each payment has its own receipt number, and the bank knows it already. (The real word is *idempotency*.)
+
+**5. Check at the last moment.** Two people could take the last 100 ₺ at the same time. Both see "there is enough". So the bank first locks the door, then looks, then changes.
+If it looked first and locked later, both could win.
+
+**6. Count first, then check.** With passwords the bank writes down "one wrong try" **before** it looks if the password is right, and takes it back if it was.
+That sounds strange, but otherwise somebody could send 100 guesses in the same moment, before the first one was counted.
+
+**7. Never say too much.** "Wrong username or password", never which one. If you send money to an account that doesn't exist, it's the same answer as for one that is closed.
+Every small hint helps a thief to find out who is a customer.
+
+**8. Somebody with your open phone is not you.** Being logged in is enough for looking and for small payments. For more than 1000 in 24 hours, for loans, time deposits that end early,
+or a new standing order, the bank asks for the password again. A thief with your phone doesn't know it.
+
+## 5. How passwords and logins work
+
+- **The bank doesn't know your password.** It saves only a *fingerprint* of it: the password is put through a calculation that nobody can turn around.
+  When you log in, the bank does the same calculation again and compares. Even somebody who steals the whole file can't read a password in it.
+- **The calculation is slow on purpose.** You don't notice it when you log in once. Somebody who wants to try a million passwords does.
+- **After the login you get a ticket** (a *token*): 64 random letters and numbers. The browser sends it with every message, so you don't type your password each time.
+  The bank saves only its fingerprint too. The ticket is gone when you log out, close the tab, or after 5 quiet minutes.
+- **Guessing is stopped three times:** 3 wrong tries and that address waits 15 minutes. 20 logins a minute from one address.
+  And 30 wrong tries from new places together close the door for all new places (round fourteen).
+
+## 6. Who may do what
+
+| | Customer | Staff | Boss |
+|---|---|---|---|
+| see and move money | only their own | never. Staff can't have accounts | never |
+| look at a customer's account | | yes, and **the look itself is written down** | the same |
+| money on hold, investigations, messages, small loans | | yes | yes |
+| big loans, companies for bills, reading what the staff did | | | yes |
+
+There is one login page for everybody. The bank looks in its own table who you are. The browser never decides it.
+
+## 7. Where everything is
+
+| Folder or file | What it is | Read it when |
+|---|---|---|
+| `src/server.mjs` | the list of all messages the bank understands | first. It's like a table of contents |
+| `src/` | one file per topic: `transfer.mjs`, `loans.mjs`, `bills.mjs`... | you want to know how one feature works |
+| `web/customer.html`, `web/customer.js` | the customer's pages: `.html` is what is on the page, `.js` is what it does | you want to change how something looks or reads |
+| `web/staff.html`, `web/staff.js` | the same for the staff | |
+| `web/style.css` | colors and sizes, also for a phone | |
+| `db/schema.sql` | every table of the database, with comments | you know SQL a bit already |
+| `tests/attack.test.mjs` | all the attacks. Their names read like a list of rules | you want to know if a rule is really tested |
+| `README.md` | the short version: the rules, the messages, how to start | you search for something |
+
+About 3700 lines are the server, 2300 the pages, and 4100 the tests. The tests are the biggest part, and that's normal for a bank.
+
+## 8. How I know that it works
+
+1. **Attacks.** Every rule has a test that tries to break it. It starts a small bank with made-up people, attacks it, and looks at the money afterwards. Your own bank is never used.
+2. **Breaking my own rules.** A test that always says "fine" is worthless. So I take a rule out of a copy of the bank, on purpose, and look if a test notices.
+   If none does, the test was too weak, and I make it stronger. I did this with 422 places.
+3. **Looking at it.** Some mistakes no test can see, for example a black QR code on a dark page. So I also open the pages and click.
+
+What this does **not** prove: that there are no mistakes left. Tests only find what somebody thought of. That's why your own testing is useful: you found the ATM problem, not me.
+
+## 9. A small dictionary
+
+| Word | What it means here |
+|---|---|
+| server | the program that answers messages. Here it runs on your own PC |
+| database, table | the file with everything in it. A table is like one sheet in Excel |
+| request, message | what the browser sends: "give me my accounts", "send 100 to No. 2" |
+| route | one kind of message the server understands, like `POST /transfers` |
+| `GET` / `POST` | `GET` only looks, `POST` changes something |
+| JSON | how messages are written: `{"amount": 10000, "receiverId": 2}` |
+| `async` / `await` | "this takes a moment, do something else meanwhile". So one slow login doesn't stop everybody |
+| transaction | several changes that are saved together or not at all |
+| token | the ticket you get after logging in |
+| hash, fingerprint | a calculation that only goes in one direction. The bank can compare, but not read back |
+| standing order | a payment that the bank makes by itself, once or every month |
+| case (#1 to #48) | one question we asked about the bank, like "what if somebody clicks twice?", and its answer |
+| commit | a saved version of the project. You can always go back to it |
+
+---
+
 # What I built on 2026-12-22, how, and why this way
 
 Two rounds: cases #20-#22 first, then #23-#25 after you said "add anything that is suitable for a normal bank app"
@@ -611,7 +764,7 @@ locks each, so breaking one alone changes nothing. For "not before the last day"
 ## What it can't do
 
 - The bank checks how **long** a customer number is, not if it really exists. Only the company knows that.
-- A bill can't be paid by itself every month yet.
+- A bill can't be paid by itself every month yet. (Now it can: round fourteen.)
 
 ## Decisions you may want to change
 
@@ -652,3 +805,47 @@ found a mistake no test could see: the codes were black on dark blue. Not tried:
 - The PC must be on, and the phone on the same Wi-Fi. Outside your home it doesn't work.
 - The first step (getting the certificate) isn't encrypted, it can't be. Whoever is careful compares the fingerprint on the PC with the one on the phone.
 - The phone keeps trusting the certificate until you delete it in its settings.
+
+---
+
+# Fourteenth round: cases #47 and #48
+
+## #47 The same bill every month
+
+On "Send money", at "Pay a bill": When → "Every month, the same amount". It's good for things that always cost the same, like internet.
+The bank can't know how much your electricity costs next month, so for that you still pay each bill yourself.
+
+| Rule | Why |
+|---|---|
+| always with the password, also for 10 ₺ | later nobody is at the screen to say yes |
+| the company is checked again on **every** payment day | a boss may have taken it off the list, because something was wrong with it. Then your money must not go there any more |
+| it also stops if the company now has longer or shorter customer numbers | your old number would be somebody else's, or nobody's |
+| when it stops, you're told | or you think your internet is paid |
+| it's a standing order inside | so it got the old rules for free: 3 days of trying, once a month, two servers never pay twice |
+
+## #48 Guessing a password from many places
+
+Case #16 stops somebody after 3 wrong passwords, but only at **their address**. Somebody with 100 addresses had 300 tries every 15 minutes.
+
+| Rule | Why |
+|---|---|
+| wrong tries from places where you **never logged in before** count together | one thief with many addresses is still one thief |
+| after 30 in 24 hours no new place gets in, not even with the right password | the thief may have found it by now |
+| places you logged in from before always work | otherwise anybody who knows your username could lock you out |
+| a right login doesn't count, and your own mistakes at home don't either | only strangers fill this counter |
+| you get a notification, and the staff sees it on your page | you can choose a better password |
+| a new password from the staff opens the door again | the guesses were about the old one |
+
+**The price:** if somebody attacks your name today, you can't log in from a **new** phone for up to 24 hours, only from the old places. I think that's fair,
+because the other way is a thief who can guess forever.
+
+On your PC you see little of this: everything comes from the same address, `127.0.0.1`. It matters the day other devices can reach the bank.
+
+**Tests:** 212 attacks now. I broke 25 of the new rules on purpose, and all 25 were noticed.
+
+## Decisions you may want to change
+
+| I chose | It could also be |
+|---|---|
+| 30 wrong tries, 24 hours | fewer is safer, but then a stranger blocks new phones faster |
+| a monthly bill always has the same amount | the company sends the amount, and you only say yes. That's a bigger thing: companies would need their own page |

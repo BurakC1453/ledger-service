@@ -154,6 +154,11 @@
             <label>From <select name="from" required></select></label>
             <label>Amount <input name="amount" inputmode="decimal" placeholder="350,00" autocomplete="off" required></label>
           </div>
+          <div class="two">
+            <label>When <select name="when"><option value="now">Now, once</option><option value="month">Every month, the same amount</option></select></label>
+            <label id="bill-day" hidden>Day of the month <small>31 = always the last day</small>
+              <input name="day" type="number" min="1" max="31" value="1"></label>
+          </div>
           <button type="submit" class="primary">Continue</button>
         </div>
       </form>
