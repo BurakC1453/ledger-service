@@ -6,7 +6,7 @@ explain the code and try to break it (the "mystery game", see `HANDOFF.md`).
 
 **Stack:** Node.js v26 · Express 5 · SQLite (built-in `node:sqlite`) → PostgreSQL later (not in the next 1-2 months)
 
-**State (2026-12-21):** steps 1-9 and cases #1-#19 are done. 109 automatic attacks, all of them fail.
+**State (2026-12-22):** steps 1-9 and cases #1-#19 are done. 112 automatic attacks, all of them fail.
 On 2026-12-18 the bank was broken on purpose in 44 places, one at a time: a test noticed every one.
 
 ---
@@ -27,7 +27,8 @@ Then it starts the bank and opens the browser. Keep the window open, Ctrl+C stop
 
 Without start.bat: `npm install`, then `npm start`.
 
-When the tables have changed (the server says "the tables are old"). This **empties the bank**:
+When the tables have changed (the server says "the tables are old"). This **empties the bank**, so it shows what is
+in it and only does it after a typed `yes`. To just open the bank, use `start.bat`:
 
 ```powershell
 db\reset-db.bat
@@ -59,6 +60,7 @@ For the bank's staff:
 | `npm run history 5` | account 5 with who is who behind every name (user and account numbers), 20 rows at a time |
 | `npm run investigate` / `investigate done 3` | customers with 20 deposits in 30 minutes: where did the money come from? / finished |
 | `npm run staff add zeynep Zeynep Kaya` | a new staff login. The bank makes up the password and shows it once |
+| `npm run staff add-own zeynep Zeynep Kaya` | the same, but it asks you for a password you choose (at least 9 characters, not easy to guess) |
 | `npm run staff close zeynep` | a staff member left: closed, and logged out everywhere |
 
 Staff can also do all of this (except adding staff) with a staff login, through the `/staff/…` messages.

@@ -1483,3 +1483,64 @@ attack('start.bat never installs anything unless somebody types y', { skip: proc
   assert.equal(calls().length, 4);
   assert.ok(calls().every((line) => line.includes('OpenJS.NodeJS.LTS')));
 });
+
+// ---------- Choosing a staff password, and emptying the bank by mistake ----------
+
+const refusal = (promise) => promise.then(() => assert.fail('it was not refused'), (error) => error);
+
+attack('a staff member can have a chosen password, with the same rules as a customer', async (bank) => {
+  const add = (...typed) => bank.tool('staff', 'add-own', 'felixstaff', 'Felix', { input: typed.map((line) => `${line}\n`).join('') });
+  for (const [typed, reason] of [
+    [['123456789', '123456789'], 'this password is too easy to guess'],
+    [['felixstaff1', 'felixstaff1'], 'this password is too easy to guess'],
+    [['kisa', 'kisa'], 'password must be at least 9 characters'],
+    [[PASSWORD, 'mavi-kedi-dansi'], 'the two passwords are not the same'],
+    [[PASSWORD], 'no password was typed'],
+    [[], 'no password was typed'],
+  ]) {
+    assert.equal((await refusal(add(...typed))).stderr.trim(), `Refused, nothing was changed: ${reason}`, JSON.stringify(typed));
+  }
+  assert.equal(bank.db.prepare('SELECT COUNT(*) AS n FROM users').get().n, 0);
+
+  const output = await add(PASSWORD, PASSWORD);
+  assert.match(output, /added with the password you chose/);
+  assert.ok(!output.includes(PASSWORD), 'the password was shown on the screen');
+  const logIn = (as) => bank.send('POST', '/sessions', { body: { username: 'felixstaff', password: PASSWORD, as } });
+  assert.equal((await logIn('staff')).body.role, 'staff');
+  assert.equal((await logIn('customer')).status, 401);
+});
+
+attack('a bank with people in it is only emptied after a typed yes', async (bank) => {
+  await bank.customer('ali', 1000);
+  // A copy, because the running bank holds its own file
+  const copy = join(bank.dir, 'copy.db');
+  bank.db.prepare('VACUUM INTO ?').run(copy);
+  const users = () => {
+    const db = new DatabaseSync(copy, { readOnly: true });
+    const { n } = db.prepare('SELECT COUNT(*) AS n FROM users').get();
+    db.close();
+    return n;
+  };
+  for (const input of ['', '\n', 'y\n', 'no\n', 'yes please\n']) {
+    const { stdout, stderr } = await refusal(bank.tool('build-db', { BANK_DB: copy, input }));
+    assert.match(stdout, /In it now: 1 users, 1 accounts and 1 ATMs/);
+    assert.equal(stderr.trim(), 'Nothing was changed.');
+    assert.equal(users(), 1, JSON.stringify(input));
+  }
+  assert.match(await bank.tool('build-db', { BANK_DB: copy, input: 'YES\n' }), /An empty bank was built/);
+  assert.equal(users(), 0);
+  // Nobody in it: nothing to lose, so no question
+  assert.doesNotMatch(await bank.tool('build-db', { BANK_DB: copy }), /Type yes/);
+  // A file it can't read may still be somebody's bank
+  writeFileSync(copy, 'this is not a database, but maybe it was one');
+  assert.match((await refusal(bank.tool('build-db', { BANK_DB: copy }))).stdout, /cannot read/);
+  assert.match(readFileSync(copy, 'utf8'), /maybe it was one/);
+});
+
+attack('a bank that is open is not emptied, even after a yes', { skip: process.platform !== 'win32' }, async (bank) => {
+  const ali = await bank.customer('ali', 1000);
+  const { stderr } = await refusal(bank.tool('build-db', { input: 'yes\n' }));
+  assert.match(stderr, /^The bank is open in another program, nothing was changed\./);
+  assert.equal(bank.balance(ali), 1000);
+  assert.equal((await bank.login('ali')).status, 201);
+});

@@ -56,11 +56,15 @@ export async function startBank({ servers = 1, loginLimit = 100_000, messageLimi
   };
 
   // The commands of the bank's staff, like: npm run atm waiting
-  // A staff command on this bank. A last word like { BANK_DB: other } changes what the command sees
+  // A staff command on this bank. A last word like { BANK_DB: other } changes what the command sees,
+  // and { input: 'yes\n' } is what somebody types. Without it nobody is at the keyboard
   bank.tool = async (name, ...words) => {
-    const more = typeof words.at(-1) === 'object' ? words.pop() : {};
+    const { input = '', ...more } = typeof words.at(-1) === 'object' ? words.pop() : {};
     const command = [join(root, 'tools', `${name}.mjs`), ...words];
-    return (await promisify(execFile)(process.execPath, command, { env: { ...process.env, BANK_DB: file, ...more } })).stdout;
+    const running = promisify(execFile)(process.execPath, command, { env: { ...process.env, BANK_DB: file, ...more } });
+    running.child.stdin.on('error', () => {}); // it may stop before it reads everything
+    running.child.stdin.end(input);
+    return (await running).stdout;
   };
   bank.file = file;
   bank.dir = folder;

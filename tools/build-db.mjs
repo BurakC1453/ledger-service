@@ -1,20 +1,54 @@
 // Builds db/bank.db from db/schema.sql with Node's own SQLite, so no other program is needed.
-//   node tools/build-db.mjs              deletes the bank and builds it again (db/reset-db.bat runs this)
+//   node tools/build-db.mjs              deletes the bank and builds it again (db/reset-db.bat runs this).
+//                                        If somebody is in the bank, it asks first: only a typed yes empties it
 //   node tools/build-db.mjs --if-missing builds it only if there is none yet (start.bat runs this):
 //                                        an existing bank is never touched
 
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { ask } from './ask.mjs';
 
 const file = process.env.BANK_DB ?? join(import.meta.dirname, '..', 'db', 'bank.db');
 const schema = readFileSync(join(import.meta.dirname, '..', 'db', 'schema.sql'), 'utf8');
 
+// What would be lost? '' = nothing, there is no bank or nobody is in it
+function whatIsInside() {
+  if (!existsSync(file)) return '';
+  let old;
+  try {
+    old = new DatabaseSync(file, { readOnly: true });
+    const count = (table) => old.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n;
+    const [users, accounts, atms] = ['users', 'accounts', 'atms'].map(count);
+    return users + accounts + atms === 0 ? '' : `${users} users, ${accounts} accounts and ${atms} ATMs`;
+  } catch {
+    return 'something this program cannot read';
+  } finally {
+    old?.close();
+  }
+}
+
+function stop(message) {
+  console.error(message);
+  process.exit(1);
+}
+
 if (process.argv.includes('--if-missing') && existsSync(file)) {
   console.log('The bank is already there, nothing was changed.');
 } else {
-  // The file and SQLite's helper files next to it
-  for (const end of ['', '-journal', '-wal', '-shm']) rmSync(file + end, { force: true });
+  const inside = whatIsInside();
+  if (inside !== '') {
+    console.log(`This EMPTIES the bank. In it now: ${inside}. They can't be brought back.\n(To only open the bank, use start.bat.)`);
+    const [answer] = await ask(['Type yes to delete everything: ']);
+    if (answer?.trim().toLowerCase() !== 'yes') stop('Nothing was changed.');
+  }
+  // The file and SQLite's helper files next to it. The bank itself goes first: if it's in use, nothing is lost
+  try {
+    for (const end of ['', '-journal', '-wal', '-shm']) rmSync(file + end, { force: true });
+  } catch (error) {
+    if (!['EBUSY', 'EPERM', 'EACCES'].includes(error.code)) throw error;
+    stop('The bank is open in another program, nothing was changed. Stop it first (Ctrl+C in its window).');
+  }
   const db = new DatabaseSync(file);
   try {
     db.exec(schema);

@@ -40,9 +40,9 @@ export function listAtms() {
   return db.prepare('SELECT id, place, status, created_date AS date FROM atms ORDER BY id').all();
 }
 
-// Staff is only made on the server: npm run staff add. The password is made up by the bank and shown once
-export async function addStaff(username, name) {
-  const password = randomBytes(12).toString('base64url');
+// Staff is only made on the server: npm run staff add. The password is made up by the bank and shown once,
+// or chosen with npm run staff add-own. A chosen one follows the same rules as a customer's password
+export async function addStaff(username, name, password = randomBytes(12).toString('base64url')) {
   const userId = await createUser(username, password, name, 'staff');
   return { userId, password };
 }
