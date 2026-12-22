@@ -2,7 +2,7 @@ import express from 'express';
 import { join } from 'node:path';
 import { accountHistory } from './account-history.mjs';
 import { approve } from './approval.mjs';
-import { addAtm, checkAtm, closeAtm, findRepeat } from './atm.mjs';
+import { addAtm, checkAtm, closeAtm, findRepeat, newAtmKey } from './atm.mjs';
 import { BankError } from './bank-error.mjs';
 import { checkBoss } from './boss.mjs';
 import { checkAllAccounts } from './check-log.mjs';
@@ -104,11 +104,11 @@ app.post('/users', async (req, res) => {
   res.status(201).json({ userId });
 });
 
-// Log in. as: 'staff' for the staff entry, anything else is the customer entry
+// Log in, one entry for everybody. role in the answer: which pages to open. It comes from the bank's own table,
+// never from the message, and every /staff message checks it again
 app.post('/sessions', async (req, res) => {
-  const role = req.body.as === 'staff' ? 'staff' : 'customer';
-  const user = await login(req.body.username, req.body.password, req.ip, role);
-  res.status(201).json({ token: await startSession(user), role });
+  const user = await login(req.body.username, req.body.password, req.ip);
+  res.status(201).json({ token: await startSession(user), role: user.role });
 });
 
 // Log out
@@ -410,6 +410,11 @@ function cashRequest(type, moveMoney) {
 app.post('/deposits', cashRequest('deposit', deposit));
 app.post('/withdrawals', cashRequest('withdrawal', withdraw));
 
+// Is this computer still an ATM? Its key may be too old, for example after the bank was emptied
+app.get('/this-atm', (req, res) => {
+  res.json({ atmId: checkAtm(req.get('Atm-Key')) });
+});
+
 // The ATM tells if the cash came out. No customer login needed: it may have run out by now
 app.post('/withdrawals/result', async (req, res) => {
   const atmId = checkAtm(req.get('Atm-Key'));
@@ -531,6 +536,11 @@ app.post('/staff/atms', async (req, res) => {
   const { place } = req.body;
   if (typeof place !== 'string' || !/^[\p{L}0-9 .'-]{2,40}$/u.test(place)) throw new BankError('the place must be 2 to 40 letters or numbers');
   res.status(201).json(await addAtm(place, staffId));
+});
+
+app.post('/staff/atms/:id/key', async (req, res) => {
+  const staffId = staffOnly(req);
+  res.status(201).json(await newAtmKey(numberFrom(req.params.id), staffId));
 });
 
 app.post('/staff/atms/:id/close', async (req, res) => {

@@ -6,34 +6,23 @@ const loginForm = document.getElementById('login-form');
 const joinForm = document.getElementById('join-form');
 const loginMessage = loginPart.querySelector('.message-place');
 const joinMessage = joinPart.querySelector('.message-place');
-let entry = 'customer';
 
 // A message from the page we came from, like "logged out"
 const out = new URLSearchParams(location.search).get('out');
 if (out) say(loginMessage, out, out.startsWith('logged out') ? 'good' : 'bad');
 
-// Log in and go to the right page
-async function logIn(username, password, as) {
-  const { token, role } = await ask('POST', '/sessions', { username, password, as });
+// Log in and go to the right page: the bank says if this is a customer or somebody from the staff
+async function logIn(username, password) {
+  const { token, role } = await ask('POST', '/sessions', { username, password });
   login.save(token, role);
   location.href = role === 'staff' ? '/staff.html' : '/customer.html';
-}
-
-for (const tab of document.querySelectorAll('[data-entry]')) {
-  tab.addEventListener('click', () => {
-    entry = tab.dataset.entry;
-    for (const other of document.querySelectorAll('[data-entry]')) other.classList.toggle('active', other === tab);
-    document.getElementById('join-link').hidden = entry === 'staff';
-    document.getElementById('staff-note').hidden = entry !== 'staff';
-    say(loginMessage, '');
-  });
 }
 
 loginForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   const form = new FormData(loginForm);
   try {
-    await logIn(form.get('username'), form.get('password'), entry);
+    await logIn(form.get('username'), form.get('password'));
   } catch (error) {
     say(loginMessage, error.message);
     loginForm.password.value = '';
@@ -63,7 +52,7 @@ joinForm.addEventListener('submit', async (event) => {
     return say(joinMessage, error.message);
   }
   try {
-    await logIn(username, password, 'customer');
+    await logIn(username, password);
   } catch (error) {
     // Joined, but logging in didn't work (for example too many logins this minute): log in by hand
     joinForm.reset();

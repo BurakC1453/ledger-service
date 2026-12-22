@@ -6,7 +6,7 @@ explain the code and try to break it (the "mystery game", see `HANDOFF.md`).
 
 **Stack:** Node.js v26 · Express 5 · SQLite (built-in `node:sqlite`) → PostgreSQL later (not in the next 1-2 months)
 
-**State (2026-12-22):** steps 1-9 and cases #1-#39 are done. 187 automatic attacks, all of them fail.
+**State (2026-12-22):** steps 1-9 and cases #1-#39 are done. 188 automatic attacks, all of them fail.
 Every new rule is also broken on purpose, one at a time, to see that a test notices (285 places for #20-#39).
 Why the pages, the new modules and the phone version are built this way: `EXPLANATION.md`.
 
@@ -38,12 +38,13 @@ db\reset-db.bat
 
 Then open **http://127.0.0.1:3000** in the browser (for a PC screen and for a phone screen):
 
-- **Customer entry:** join, an overview with a chart of the last 30 days, open and close accounts, history, statements
+- **One login for everybody:** the bank sees by itself who is a customer and who is staff, and opens the right pages.
+- **Customers:** join, an overview with a chart of the last 30 days, open and close accounts, history, statements
   (print or save for Excel), send money (people you sent to before are one click away) with a note, now or every month, names and savings goals for accounts, savings accounts with interest, exchange lira, dollars and euros, loans, payments on a later day, a search through all movements, messages to the bank, freeze an account, an own daily limit, spending by category, ask somebody for money, notifications, change the password, see and log out other devices.
-- **Staff entry:** an overview of the whole bank, find accounts and see who is who, money on hold, investigations,
+- **Staff:** an overview of the whole bank, find accounts and see who is who, money on hold, investigations,
   ATMs with the cash that went in and out, the log check.
   The first staff login is made on the server: `npm run staff add <username> <name>`.
-- **This PC as an ATM:** Staff entry → ATMs → add an ATM → "Make this computer this ATM". From then on the
+- **This PC as an ATM:** log in as staff → ATMs → add an ATM → "Use this computer" (also later, for an ATM whose key is lost). From then on the
   customer page of this browser can deposit and withdraw, and after a withdrawal asks "did the cash come out?".
 
 **As an app:** in Chrome or Edge choose "Install as an app" on the login page (or in the browser's menu). It gets its own
@@ -219,7 +220,8 @@ ATM key in `Atm-Key`. Every message that moves money has a receipt number `reque
 | Message | What it does |
 |---|---|
 | `POST /users` | join: `username`, `password`, `name` |
-| `POST /sessions` | log in: `username`, `password`, `as` = `staff` for the staff entry → `token`, `role` |
+| `POST /sessions` | log in: `username`, `password` → `token`, `role` (customer or staff, from the bank's own table) |
+| `GET /this-atm` | is this computer's `Atm-Key` still good? |
 | `DELETE /sessions` / `DELETE /sessions/all` | log out here / everywhere |
 | `DELETE /sessions/others` | log out every other device |
 | `GET /me` | username, name, and where I am logged in (customers and staff) |
@@ -266,7 +268,7 @@ With a staff login only (a customer login gets 403, and a staff login can't use 
 | `GET /staff/withdrawals` / `POST /staff/withdrawals/:id` | money on hold / `result` = `paid` or `jammed` after counting the machine |
 | `GET /staff/investigations` / `POST /staff/investigations/:id/done` | open investigations / finished |
 | `GET /staff/check` | every balance against its log → `checked`, `wrong` |
-| `GET /staff/atms` / `POST /staff/atms` / `POST /staff/atms/:id/close` | the ATMs / a new one: `place` → `atmId`, `key` once / close it |
+| `GET /staff/atms` / `POST /staff/atms` / `POST /staff/atms/:id/key` / `…/close` | the ATMs / a new one: `place` → `atmId`, `key` once / a new `key`, the old one stops working / close it |
 
 ---
 

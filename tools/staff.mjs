@@ -4,7 +4,7 @@
 //   npm run staff boss zeynep               Zeynep may read the staff log and lend more than 25 000 lira
 //   npm run staff no-boss zeynep            not any more
 //   npm run staff close zeynep              Zeynep left the bank: closed, and logged out everywhere
-// Staff logs in on the website with "Staff entry". Joining on the website always makes a customer
+// Staff logs in on the same page as everybody else. Joining on the website always makes a customer
 
 import { BankError } from '../src/bank-error.mjs';
 import { setBoss } from '../src/boss.mjs';

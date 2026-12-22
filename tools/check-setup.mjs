@@ -56,7 +56,7 @@ if (process.argv[2] !== 'node') {
         ? 'node tools/upgrade-db.mjs (start.bat does it, nothing is lost)' : 'double-click db\\reset-db.bat (it EMPTIES the bank)');
     } else {
       ok('the bank (db/bank.db) has the right tables');
-      // 4. Somebody who can log in through the staff entry. Not needed to start, so only a tip
+      // 4. Somebody who can log in as staff. Not needed to start, so only a tip
       const staff = db.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'staff' AND status = 'active'").get().n;
       if (staff > 0) ok(`${staff} staff ${staff === 1 ? 'login' : 'logins'}`);
       else console.log('  TIP   there is no staff login yet: npm run staff add <username> <name>');

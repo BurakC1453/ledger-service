@@ -20,6 +20,15 @@ export const thisAtm = {
   forget() { for (const name of ['atmKey', 'atmId', 'atmPlace']) localStorage.removeItem(name); },
 };
 
+// Asks the bank if this computer's key is still good. After the bank was emptied, or when another computer
+// became this ATM, it isn't: then this computer is no ATM any more. No answer at all changes nothing
+export async function checkThisAtm() {
+  const atm = thisAtm.get();
+  if (atm === null) return;
+  const answer = await fetch('/this-atm', { headers: { 'Atm-Key': atm.key } }).catch(() => null);
+  if (answer?.status === 401) thisAtm.forget();
+}
+
 export class BankAnswer extends Error {
   constructor(status, message) {
     super(message);
@@ -53,7 +62,9 @@ export async function ask(method, path, body, { atmKey } = {}) {
     throw new BankAnswer(0, 'the bank does not answer. Is it running (npm start)?');
   }
   const data = await answer.json().catch(() => ({}));
-  if (answer.status === 401 && path !== '/sessions') {
+  // The machine was refused, not the person: they stay logged in
+  if (answer.status === 401 && data.error === 'this machine is not allowed') thisAtm.forget();
+  else if (answer.status === 401 && path !== '/sessions') {
     login.forget();
     location.href = `/?out=${encodeURIComponent(data.error ?? 'please log in again')}`;
   }

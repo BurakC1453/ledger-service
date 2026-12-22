@@ -1,4 +1,4 @@
-import { CATEGORIES, amountText, badge, chat, exchangeRateText, ask, askPassword, askText, dayText, el, logOut, menu, needLogin, needsSameId, newRequestId, parseMoney, say, stateBadge, sure, table, thisAtm, when, withNote } from './api.js';
+import { checkThisAtm, CATEGORIES, amountText, badge, chat, exchangeRateText, ask, askPassword, askText, dayText, el, logOut, menu, needLogin, needsSameId, newRequestId, parseMoney, say, stateBadge, sure, table, thisAtm, when, withNote } from './api.js';
 import { dayChart } from './chart.js';
 import { showProfile } from './profile.js';
 import { showStatement } from './statement.js';
@@ -599,11 +599,12 @@ let withdrawId = newRequestId();
 
 async function showAtm() {
   const place = document.getElementById('atm-part');
+  await checkThisAtm();
   const atm = thisAtm.get();
   if (atm === null) {
     return place.replaceChildren(el('div', { class: 'empty' },
-      el('p', {}, 'This computer is not an ATM.'),
-      el('p', { class: 'muted' }, 'The staff can make it one: Staff entry → ATMs → Add an ATM → "Make this computer this ATM".')));
+      el('p', {}, 'This computer is not an ATM yet.'),
+      el('p', { class: 'muted' }, 'The staff can make it one: log in as staff in this browser, open ATMs and press "Use this computer".')));
   }
   try {
     await loadAccounts();
@@ -671,6 +672,7 @@ async function cash(type, form, requestId) {
       form.password.focus();
     }
     if (form.password) form.password.value = '';
+    if (thisAtm.get() === null) await showAtm(); // the key is too old
     say(messageOf('atm'), error.message);
     return !needsSameId(error);
   }

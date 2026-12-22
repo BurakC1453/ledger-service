@@ -244,7 +244,7 @@ You said: keep all of them and continue.
 |---|---|---|
 | #29 | your own daily limit | Accounts → My daily limit |
 | #30 | spending by category, month by month | Overview, and the Category in the history |
-| #31 | a new password from the staff, when a customer forgot theirs | Staff entry → Accounts → New password |
+| #31 | a new password from the staff, when a customer forgot theirs | log in as staff → Accounts → New password |
 
 157 attacks now. I broke 33 more rules on purpose, and one wasn't noticed: a stranger changing the category of somebody else's
 transfer. The bank refused it, but no test tried it. Now one does.

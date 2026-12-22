@@ -32,9 +32,8 @@ function counterName(username, address) {
   return known === undefined ? 'login' : `login of ${known.id}`;
 }
 
-// role: which entry was used. The wrong entry gets the same answer as a wrong password,
-// so the customer entry can't be used to find out who is staff
-export async function login(username, password, address, role = 'customer') {
+// For customers and staff. Who is staff comes out only with the right password: a wrong one always gets the same answer
+export async function login(username, password, address) {
   if (typeof username !== 'string' || typeof password !== 'string') throw new BankError(REFUSED, 401);
   await limitTries(counterName(username, address), address);
 
@@ -61,7 +60,7 @@ export async function login(username, password, address, role = 'customer') {
   });
 
   const correct = await checkPassword(password, user === undefined ? nobody : user.password_hash);
-  if (user === undefined || !correct || user.role !== role) throw new BankError(REFUSED, 401);
+  if (user === undefined || !correct) throw new BankError(REFUSED, 401);
   if (user.status !== 'active') throw new BankError('this user is closed');
   if (hasRunOut(user.id)) throw new BankError('this password from the bank has run out, please go to the bank again', 401);
 
@@ -76,5 +75,5 @@ export async function login(username, password, address, role = 'customer') {
     `).run();
     db.prepare('INSERT OR IGNORE INTO known_places (user_id, address) VALUES (?, ?)').run(user.id, address);
   });
-  return { userId: user.id, passwordHash: user.password_hash };
+  return { userId: user.id, passwordHash: user.password_hash, role: user.role };
 }

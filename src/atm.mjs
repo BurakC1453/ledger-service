@@ -16,6 +16,18 @@ export async function addAtm(place, staffId = null) {
   return { atmId, key };
 }
 
+// A new key for a machine we already have: somebody lost the old one, or another computer takes its place.
+// The old key stops working at once, so there is never more than one computer that is this ATM
+export async function newAtmKey(atmId, staffId) {
+  const key = randomBytes(32).toString('hex');
+  return change(() => {
+    const atm = db.prepare("UPDATE atms SET key_hash = ? WHERE id = ? AND status = 'active' RETURNING place").get(fingerprint(key), atmId);
+    if (atm === undefined) throw new BankError('no open ATM with this number');
+    logStaff(staffId, 'ATM new key', `ATM ${atmId}, ${atm.place}`.slice(0, 200));
+    return { atmId, place: atm.place, key };
+  });
+}
+
 // When a machine is stolen: its key stops working, the other machines don't notice
 export async function closeAtm(atmId, staffId = null) {
   await change(() => {

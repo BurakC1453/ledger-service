@@ -1,4 +1,4 @@
-import { amountText, ask, askPassword, badge, chat, dayText, exchangeRateText, parseRate, el, logOut, menu, needLogin, say, stateBadge, sure, table, thisAtm, when, withNote } from './api.js';
+import { checkThisAtm, amountText, ask, askPassword, badge, chat, dayText, exchangeRateText, parseRate, el, logOut, menu, needLogin, say, stateBadge, sure, table, thisAtm, when, withNote } from './api.js';
 import { dayChart } from './chart.js';
 import { showProfile } from './profile.js';
 
@@ -82,7 +82,7 @@ async function newPassword(account) {
   }
 }
 
-const DID = { 'money on hold': 'Money on hold', 'investigation closed': 'Closed an investigation', 'ATM added': 'Added an ATM', 'ATM closed': 'Closed an ATM', 'staff added': 'New staff member',
+const DID = { 'money on hold': 'Money on hold', 'investigation closed': 'Closed an investigation', 'ATM added': 'Added an ATM', 'ATM closed': 'Closed an ATM', 'ATM new key': 'Gave an ATM a new key', 'staff added': 'New staff member',
   'staff closed': 'Staff member left', 'password given': 'Gave a new password', 'exchange rate': 'Set an exchange rate', loan: 'Decided a loan', message: 'Answered a message', looked: 'Looked at the history', 'boss made': 'Became a boss', 'boss ended': 'Is no boss any more' };
 
 async function showLog(before) {
@@ -350,6 +350,7 @@ const cashLines = (cash, which) => (cash.length === 0 ? el('span', { class: 'mut
   : el('span', {}, cash.map((row) => el('span', { class: 'line amount' }, amountText(row[which], row.currency)))));
 
 async function showAtms() {
+  await checkThisAtm();
   showThisAtm();
   try {
     const atms = await ask('GET', '/staff/atms');
@@ -361,11 +362,27 @@ async function showAtms() {
       ['Cash in', (a) => cashLines(a.cash, 'cashIn'), 'num'],
       ['Cash out', (a) => cashLines(a.cash, 'cashOut'), 'num'],
       ['Status', (a) => el('span', {}, stateBadge(a.status), String(a.id) === here ? [' ', badge('this computer', 'accent')] : '')],
-      ['', (a) => (a.status === 'active' ? el('button', { type: 'button', class: 'small danger', onclick: () => closeAtm(a) }, 'Close (stolen or broken)') : ''), 'end'],
+      ['', (a) => (a.status === 'active' ? el('div', { class: 'buttons right' },
+        String(a.id) === here ? '' : el('button', { type: 'button', class: 'small primary', onclick: () => useHere(a) }, 'Use this computer'),
+        el('button', { type: 'button', class: 'small danger', onclick: () => closeAtm(a) }, 'Close (stolen or broken)')) : ''), 'end'],
     ], 'No ATMs yet.'));
   } catch (error) {
     say(messageOf('atms'), error.message);
   }
+}
+
+// This computer becomes the ATM, also when nobody kept the key from the day it was added
+async function useHere(atm) {
+  if (!await sure(`Make this computer ATM ${atm.id}?`, [['Place', atm.place], 'If another machine is this ATM now, it stops working.'], 'Use this computer')) return;
+  try {
+    const { key } = await ask('POST', `/staff/atms/${atm.id}/key`);
+    thisAtm.save({ key, id: String(atm.id), place: atm.place });
+    document.getElementById('new-atm').replaceChildren();
+    say(messageOf('atms'), `This computer is now ATM ${atm.id}. Customers can use it on their ATM page.`, 'good');
+  } catch (error) {
+    say(messageOf('atms'), error.message);
+  }
+  await showAtms();
 }
 
 async function closeAtm(atm) {
@@ -399,7 +416,7 @@ document.getElementById('atm-form').addEventListener('submit', async (event) => 
           box.replaceChildren();
           say(messageOf('atms'), `This computer is now ATM ${atmId}. Customers can use it on their ATM page.`, 'good');
           showAtms();
-        } }, 'Make this computer this ATM'),
+        } }, 'Use this computer'),
         el('button', { type: 'button', onclick: () => box.replaceChildren() }, 'I wrote the key down'))));
     await showAtms();
   } catch (error) {

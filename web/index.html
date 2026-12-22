@@ -16,13 +16,8 @@
     <h1><span class="logo">₺</span> Ledger Bank</h1>
     <p class="tagline">Internet banking</p>
 
-    <!-- Logging in: customer or staff -->
+    <!-- Logging in, for everybody: the bank knows who is staff -->
     <div id="login-part">
-      <div class="tabs" role="tablist">
-        <button type="button" class="tab active" data-entry="customer">Customer entry</button>
-        <button type="button" class="tab" data-entry="staff">Staff entry</button>
-      </div>
-
       <div class="message-place"></div>
 
       <form id="login-form">
@@ -31,9 +26,8 @@
         <button type="submit" class="primary">Log in</button>
       </form>
 
-      <p id="join-link" class="muted center">New here? <button type="button" class="link" id="show-join">Join the bank</button><br>
+      <p class="muted center">New here? <button type="button" class="link" id="show-join">Join the bank</button><br>
         Forgot your password? Go to the bank with your ID card.</p>
-      <p id="staff-note" class="muted center" hidden>Staff logins are made on the server: <code>npm run staff add</code></p>
     </div>
 
     <!-- Joining: takes the place of the login form, customers only -->

@@ -242,10 +242,6 @@ body.login-page { display: flex; align-items: center; justify-content: center; }
 .login-card .tagline { text-align: center; color: var(--muted); margin: 0 0 1.75rem; font-size: 0.9rem; }
 .login-card h2 { margin-top: 0; }
 .login-card button[type=submit] { width: 100%; padding: 0.75rem; margin-top: 0.25rem; }
-.tabs { display: grid; grid-template-columns: 1fr 1fr; background: var(--back); border: 1px solid var(--line); border-radius: 10px; padding: 4px; margin-bottom: 1.5rem; }
-.tab { border: 0; background: none; color: var(--muted); padding: 0.55rem; border-radius: 7px; }
-.tab:hover { background: none; color: var(--ink); }
-.tab.active { background: var(--raise); color: var(--ink); font-weight: 600; box-shadow: 0 1px 0 var(--line-strong) inset; }
 .login-card p.center { margin: 1.25rem 0 0; font-size: 0.9rem; }
 
 /* ---------- Savings goals ---------- */

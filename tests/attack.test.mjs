@@ -1216,14 +1216,17 @@ attack('a refused staff command says why in one line, without a crash report', a
 // ---------- Case 18: the staff gets a login ----------
 
 const STAFF_PAGES = [['GET', '/staff/overview'], ['GET', '/staff/accounts'], ['GET', '/staff/accounts/1/history'], ['GET', '/staff/withdrawals'], ['POST', '/staff/withdrawals/1'],
-  ['GET', '/staff/investigations'], ['POST', '/staff/investigations/1/done'], ['GET', '/staff/check'], ['GET', '/staff/atms'], ['POST', '/staff/atms'], ['POST', '/staff/atms/1/close'],
+  ['GET', '/staff/investigations'], ['POST', '/staff/investigations/1/done'], ['GET', '/staff/check'], ['GET', '/staff/atms'], ['POST', '/staff/atms'], ['POST', '/staff/atms/1/close'], ['POST', '/staff/atms/1/key'],
   ['GET', '/staff/log'], ['GET', '/staff/loans'], ['POST', '/staff/loans/1']];
 
 attack('only the server makes staff: joining on the website always makes a customer', async (bank) => {
   const joined = await bank.send('POST', '/users', { body: { username: 'thief', password: PASSWORD, name: 'Thief Test', role: 'staff', as: 'staff' } });
   assert.equal(joined.status, 201);
   assert.equal(bank.db.prepare('SELECT role FROM users WHERE id = ?').get(joined.body.userId).role, 'customer');
-  assert.equal((await bank.send('POST', '/sessions', { body: { username: 'thief', password: PASSWORD, as: 'staff' } })).status, 401);
+  // Asking for more power while logging in gives none
+  const login = await bank.send('POST', '/sessions', { body: { username: 'thief', password: PASSWORD, as: 'staff', role: 'staff' } });
+  assert.deepEqual([login.status, login.body.role], [201, 'customer']);
+  assert.equal((await get(bank, '/staff/atms', login.body.token)).status, 403);
   const staff = await bank.staff();
   assert.match(staff.password, /^[A-Za-z0-9_-]{16}$/);
   const again = await bank.tool('staff', 'add', 'zeynep', 'Other', 'Person').then(() => undefined, (error) => error);
@@ -1249,15 +1252,21 @@ attack("a staff login can't do a customer's work, and a customer login can't do 
   assert.equal((await bank.send('GET', '/staff/atms', { token: staff.token })).status, 401);
 });
 
-attack('the wrong entry looks exactly like a wrong password, and counts as one', async (bank) => {
+attack('one login for everybody: the bank says who is staff, and only with the right password', async (bank) => {
   await bank.customer('ali');
   const staff = await bank.staff();
-  const wrongPassword = await bank.send('POST', '/sessions', { body: { username: 'ali', password: 'wrong-password' } });
-  const customerAtStaffEntry = await bank.send('POST', '/sessions', { body: { username: 'ali', password: PASSWORD, as: 'staff' } });
-  const staffAtCustomerEntry = await bank.send('POST', '/sessions', { body: { username: staff.username, password: staff.password } });
-  for (const answer of [customerAtStaffEntry, staffAtCustomerEntry]) assert.deepEqual([answer.status, answer.body], [wrongPassword.status, wrongPassword.body]);
-  await bank.send('POST', '/sessions', { body: { username: 'ali', password: PASSWORD, as: 'staff' } });
-  assert.equal((await bank.login('ali')).status, 401, 'the staff entry gave extra guesses');
+  const right = await bank.login(staff.username, staff.password);
+  assert.deepEqual([right.status, right.body.role, Object.keys(right.body).join()], [201, 'staff', 'token,role']);
+  assert.equal((await get(bank, '/staff/atms', right.body.token)).status, 200);
+  assert.equal((await get(bank, '/accounts', right.body.token)).status, 403);
+  assert.equal((await bank.login('ali')).body.role, 'customer');
+  // A thief can't find out who is staff: a wrong password looks the same for all, also for a name that doesn't exist
+  const wrong = [];
+  for (const username of ['ali', staff.username, 'nobody']) wrong.push(await bank.login(username, 'wrong-password'));
+  for (const answer of wrong) assert.deepEqual([answer.status, answer.body], [401, wrong[0].body]);
+  // and staff logins are locked after 3 wrong tries like everybody's
+  for (let i = 0; i < 2; i++) await bank.login(staff.username, 'wrong-password');
+  assert.equal((await bank.login(staff.username, staff.password)).status, 401);
 });
 
 attack('staff can never own an account, and nobody becomes staff later', async (bank) => {
@@ -1345,11 +1354,11 @@ attack('strange staff messages are refused and never crash the server', async (b
 
 attack('a staff member who leaves is closed and logged out everywhere', async (bank) => {
   const staff = await bank.staff();
-  const second = (await bank.send('POST', '/sessions', { body: { username: staff.username, password: staff.password, as: 'staff' } })).body.token;
+  const second = (await bank.send('POST', '/sessions', { body: { username: staff.username, password: staff.password } })).body.token;
   await bank.tool('staff', 'close', staff.username);
   for (const token of [staff.token, second]) assert.equal((await bank.send('GET', '/staff/atms', { token })).status, 401);
   assert.equal(bank.db.prepare("SELECT COUNT(*) AS n FROM sessions JOIN users ON users.id = user_id WHERE role = 'staff'").get().n, 0);
-  assert.equal((await bank.send('POST', '/sessions', { body: { username: staff.username, password: staff.password, as: 'staff' } })).status, 400);
+  assert.equal((await bank.send('POST', '/sessions', { body: { username: staff.username, password: staff.password } })).status, 400);
   const again = await bank.tool('staff', 'close', staff.username).then(() => undefined, (error) => error);
   assert.equal(again.stderr.trim(), 'Refused, nothing was changed: no active staff member with this username');
 });
@@ -1513,9 +1522,7 @@ attack('a staff member can have a chosen password, with the same rules as a cust
   const output = await add(PASSWORD, PASSWORD);
   assert.match(output, /added with the password you chose/);
   assert.ok(!output.includes(PASSWORD), 'the password was shown on the screen');
-  const logIn = (as) => bank.send('POST', '/sessions', { body: { username: 'felixstaff', password: PASSWORD, as } });
-  assert.equal((await logIn('staff')).body.role, 'staff');
-  assert.equal((await logIn('customer')).status, 401);
+  assert.equal((await bank.login('felixstaff')).body.role, 'staff');
 });
 
 attack('a bank with people in it is only emptied after a typed yes', async (bank) => {
@@ -3194,4 +3201,37 @@ attack('a boss is only made on the server, only from the staff, and anybody may 
   await assert.rejects(bank.tool('staff', 'boss', 'zeynep'), /already a boss/);
   const { loanId } = (await askLoan(bank, ali, { amount: 10_000_000 })).body;
   assert.equal((await decide(bank, can, loanId, false)).status, 200);
+});
+
+// ---------- A new key for an ATM ----------
+
+attack('an ATM gets a new key: the old one stops at once, and no money is lost or doubled', async (bank) => {
+  const ali = await bank.customer('ali', 100_000);
+  const zeynep = await bank.staff();
+  const { atmId, key: old } = (await bank.send('POST', '/staff/atms', { token: zeynep.token, body: { place: 'Kızılay' } })).body;
+  const use = (key, path, body) => bank.send('POST', path, { token: ali.token, atm: key, body });
+  const works = async (key) => (await bank.send('GET', '/this-atm', { atm: key })).status;
+  const newKey = (id) => bank.send('POST', `/staff/atms/${id}/key`, { token: zeynep.token, body: {} });
+  await use(old, '/deposits', { accountId: ali.accountId, amount: 500, requestId: 'D1' });
+  await use(old, '/withdrawals', { accountId: ali.accountId, amount: 5000, requestId: 'W1' });
+  const answer = await newKey(atmId);
+  assert.deepEqual([answer.status, answer.body.atmId, answer.body.place], [201, atmId, 'Kızılay']);
+  const { key } = answer.body;
+  assert.match(key, /^[0-9a-f]{64}$/);
+  assert.deepEqual([await works(old), await works(key), await works('x'), await works(undefined)], [401, 200, 401, 401]);
+  assert.equal((await use(old, '/deposits', { accountId: ali.accountId, amount: 500, requestId: 'D2' })).status, 401);
+  // It's still the same machine: a message sent again counts once, and it can finish its withdrawal
+  assert.equal((await use(key, '/deposits', { accountId: ali.accountId, amount: 500, requestId: 'D1' })).status, 201);
+  assert.equal((await use(key, '/withdrawals/result', { requestId: 'W1', result: 'jammed' })).status, 200);
+  assert.equal(bank.balance(ali), 100_500);
+  assert.equal(bank.db.prepare('SELECT COUNT(*) AS n FROM atms WHERE key_hash = ?').get(key).n, 0, 'the key itself was saved');
+  assert.deepEqual((await staffLog(bank, zeynep))[0], ['zeynep', 'ATM new key', null, `ATM ${atmId}, Kızılay`]);
+  // The other machines don't notice
+  const other = (await bank.send('POST', '/staff/atms', { token: zeynep.token, body: { place: 'Ulus' } })).body;
+  // Many at once: exactly one key works in the end. A closed ATM never opens again
+  const keys = (await many(5, () => newKey(atmId))).map((one) => one.body.key);
+  assert.equal((await Promise.all(keys.map(works))).filter((status) => status === 200).length, 1);
+  assert.equal(await works(other.key), 200);
+  await bank.send('POST', `/staff/atms/${atmId}/close`, { token: zeynep.token, body: {} });
+  for (const id of [atmId, 999]) assert.equal((await newKey(id)).status, 400);
 });

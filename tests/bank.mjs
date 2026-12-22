@@ -103,10 +103,10 @@ export async function startBank({ servers = 1, loginLimit = 100_000, messageLimi
 
   bank.login = (username, password = PASSWORD) => bank.send('POST', '/sessions', { body: { username, password } });
 
-  // A staff member, made with the real command (npm run staff add) and logged in through the staff entry
+  // A staff member, made with the real command (npm run staff add) and logged in
   bank.staff = async (username = 'zeynep', name = 'Zeynep Kaya') => {
     const password = (await bank.tool('staff', 'add', username, ...name.split(' '))).trim().split('\n').at(-1);
-    const answer = await bank.send('POST', '/sessions', { body: { username, password, as: 'staff' } });
+    const answer = await bank.send('POST', '/sessions', { body: { username, password } });
     if (answer.status !== 201) throw new Error(`staff can't log in: ${JSON.stringify(answer.body)}`);
     return { username, password, token: answer.body.token };
   };
