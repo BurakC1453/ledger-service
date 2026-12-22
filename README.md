@@ -6,8 +6,8 @@ explain the code and try to break it (the "mystery game", see `HANDOFF.md`).
 
 **Stack:** Node.js v26 · Express 5 · SQLite (built-in `node:sqlite`) → PostgreSQL later (not in the next 1-2 months)
 
-**State (2026-12-22):** steps 1-9 and cases #1-#22 are done. 127 automatic attacks, all of them fail.
-Every new rule is also broken on purpose, one at a time, to see that a test notices (29 places for #20-#22).
+**State (2026-12-22):** steps 1-9 and cases #1-#25 are done. 141 automatic attacks, all of them fail.
+Every new rule is also broken on purpose, one at a time, to see that a test notices (59 places for #20-#25).
 Why the pages, the new modules and the phone version are built this way: `EXPLANATION.md`.
 
 ---
@@ -20,7 +20,8 @@ Why the pages, the new modules and the phone version are built this way: `EXPLAN
 |---|---|
 | Node.js 24 or newer (tested on 26) | it asks, and installs the LTS version with winget only after you type `y` |
 | Express (`npm install`) | installs it (needs the internet once) |
-| the bank, `db/bank.db` | builds an empty one. A bank that is already there is never touched |
+| the bank, `db/bank.db` | builds an empty one. A bank that is already there is never emptied |
+| the newest tables | upgrades an older bank: first a backup in `db/backups`, then the new tables. Nothing is lost |
 | a staff login | tells you to make one: `npm run staff add <username> <name>` |
 
 Then it starts the bank and opens the browser. Keep the window open, Ctrl+C stops the bank.
@@ -28,8 +29,8 @@ Then it starts the bank and opens the browser. Keep the window open, Ctrl+C stop
 
 Without start.bat: `npm install`, then `npm start`.
 
-When the tables have changed (the server says "the tables are old"). This **empties the bank**, so it shows what is
-in it and only does it after a typed `yes`. To just open the bank, use `start.bat`:
+When the server says "the tables are old", double-click `start.bat`: it upgrades them and keeps everything.
+To start again with an **empty bank** (it shows what is in it and only does it after a typed `yes`):
 
 ```powershell
 db\reset-db.bat
@@ -38,7 +39,7 @@ db\reset-db.bat
 Then open **http://127.0.0.1:3000** in the browser (for a PC screen and for a phone screen):
 
 - **Customer entry:** join, an overview with a chart of the last 30 days, open and close accounts, history, statements
-  (print or save for Excel), send money (people you sent to before are one click away), change the password, see and log out other devices.
+  (print or save for Excel), send money (people you sent to before are one click away) with a note, now or every month, names for accounts, notifications, change the password, see and log out other devices.
 - **Staff entry:** an overview of the whole bank, find accounts and see who is who, money on hold, investigations,
   ATMs with the cash that went in and out, the log check.
   The first staff login is made on the server: `npm run staff add <username> <name>`.
@@ -63,6 +64,7 @@ For the bank's staff:
 | `npm run atm close 1` | closes a stolen or broken ATM |
 | `npm run atm waiting` | withdrawals on hold: the ATM never said if the cash came out |
 | `npm run atm paid 7` / `jammed 7` | after counting the machine: the cash came out / give the money back |
+| `npm run backup` | a copy of the whole bank in `db/backups`, also while it's open |
 | `npm run check` | compares every balance with its log |
 | `npm run history 5` | account 5 with who is who behind every name (user and account numbers), 20 rows at a time |
 | `npm run investigate` / `investigate done 3` | customers with 20 deposits in 30 minutes: where did the money come from? / finished |
@@ -83,6 +85,8 @@ ledger-service/
 ├── db/
 │   ├── schema.sql          ← all tables, mostly written by me
 │   ├── bank.db             ← the real database (not in git, can always be rebuilt)
+│   ├── upgrades/           ← what is new in each version of the tables, for upgrading an old bank
+│   ├── backups/            ← copies of the bank (not in git)
 │   ├── practice.db         ← my SQL playground
 │   └── reset-db.bat / .ps1 ← rebuilds bank.db from schema.sql (with Node, nothing else needed)
 ├── src/
@@ -103,6 +107,9 @@ ledger-service/
 │   ├── statement.mjs       ← Case #20: one account from one day to another, it must add up
 │   ├── close-account.mjs   ← Case #20: only an empty account, never deleted
 │   ├── security.mjs        ← Case #21: my password and my devices
+│   ├── notes.mjs           ← Case #24: checks notes and account names
+│   ├── notifications.mjs   ← Case #24: what the bank tells a customer
+│   ├── standing-orders.mjs ← Case #25: the same transfer every month
 │   ├── approval.mjs        ← Case #13-14: the password above 1000 in 24 hours
 │   ├── check-log.mjs       ← does the balance match the log? Numbers every movement
 │   ├── limits.mjs          ← how many tries and messages per minute
@@ -170,6 +177,9 @@ ledger-service/
 | 20 | overview, statements, closing accounts | own transfers and jammed cash are not "in" or "out"; a statement adds up or is refused; only an empty account closes |
 | 21 | Ali thinks somebody knows his password | the old password is needed, and every other device is logged out |
 | 22 | the bank on a phone | the same pages, not a second app; after a lost answer the page repeats the same receipt number |
+| 23 | new tables, but people are in the bank | a backup, then upgrade everything or nothing |
+| 24 | notes, account names, notifications | a note is part of the log; the customer hears about money, locks and a new password |
+| 25 | the rent, every month | the password once; tried on 3 days without money; late months aren't paid all at once |
 
 ---
 
@@ -193,7 +203,10 @@ ATM key in `Atm-Key`. Every message that moves money has a receipt number `reque
 | `GET /accounts/:id/history?before=` | 20 rows, then `next` for the older ones |
 | `GET /accounts/:id/statement?from=&to=` | days like `2026-12-01`: balance at the start, in, out, at the end, and every row (1 year, 1000 rows at most) |
 | `POST /accounts/:id/close` | close an empty account |
-| `POST /transfers` | `senderId`, `receiverId`, `amount`, `shownBalance`, `requestId`, `password` above the limit |
+| `POST /accounts/:id/name` | `name` for my account, only I see it (empty = none) |
+| `GET /notifications` / `POST /notifications/seen` | the newest 30, and how many are new / `upTo` = seen up to this one |
+| `GET /orders` / `POST /orders` / `POST /orders/:id/stop` | standing orders / a new one: `senderId`, `receiverId`, `amount`, `day`, `note`, `requestId`, `password` / stop it |
+| `POST /transfers` | `senderId`, `receiverId`, `amount`, `shownBalance`, `requestId`, `note`, `password` above the limit |
 | `POST /deposits`, `POST /withdrawals` | from an ATM: `accountId`, `amount`, `requestId`, `password` above the limit |
 | `POST /withdrawals/result` | the ATM: `requestId`, `result` = `paid` or `jammed` |
 
@@ -225,6 +238,10 @@ With a staff login only (a customer login gets 403, and a staff login can't use 
 | `entries` | deposits, withdrawals and money back: account, ATM, receipt number, amount, approved, balance before/after, number, date |
 | `withdrawals` | did the cash come out: waiting (on hold), paid or jammed, who said so |
 | `atms` | place, fingerprint of the secret key, status |
+| `transfer_notes` | what a transfer was for, never changed |
+| `account_names` | what the customer calls an account |
+| `notifications` | what happened, for one customer, seen or not |
+| `standing_orders` | from, to, amount, day of the month, next date, how often it failed this month |
 | `investigations` | a customer with 20 deposits in 30 minutes: how many, when, open or closed (never deleted) |
 
 **The database itself refuses:** negative balances, amounts of 0 or less, fractions and text in money columns,
@@ -270,6 +287,8 @@ Example: Ali (1000 TL) sends 250 TL to Ayşe (500 TL), in kuruş:
 - **Staff:** only `npm run staff add` on the server makes staff, joining always makes a customer. Logging in at the
   wrong entry gets the same answer as a wrong password and counts as one. Staff can't own accounts, and a role never
   changes (the database itself refuses both).
+- **Standing orders:** paid by the server when it starts and then every minute. Payment, next date and notification are
+  saved together, so two servers never pay twice.
 - **Nothing to collect:** the same answer for every wrong receiver; login doesn't tell if a username exists.
   Names can't look like the bank or mix alphabets.
 
@@ -283,6 +302,8 @@ Example: Ali (1000 TL) sends 250 TL to Ayşe (500 TL), in kuruş:
   plus a matching fake log row is not.
 - **A stolen ATM key** can still create money until the machine is closed: 5000 at a time, and 19 deposits per
   customer every 30 minutes go unnoticed (spread over many customers, even more). **A hacked ATM** can pay and then say "jammed".
+- **Standing orders only run while the bank is running.** If it was off, the payment is made late, but only once.
+- **Backups are not locked:** a copy in `db/backups` has every name and balance in it, like `bank.db` itself.
 - **A forgotten password** can't be reset yet, only changed by somebody who knows the old one.
 - **Sign-up tells if a username is taken.** Two customers can have the same name: the customer can't tell them
   apart in the history, only the staff can (`npm run history`).

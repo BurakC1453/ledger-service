@@ -12,16 +12,19 @@ import { closeInvestigation, deposit, openInvestigations } from './deposit.mjs';
 import { checkOwner, checkSession, endAllSessions, endSession, findSession, startSession } from './guard.mjs';
 import { floodLimit, readLimit } from './limits.mjs';
 import { limitTries, login } from './login.mjs';
-import { openAccount } from './open-account.mjs';
+import { markSeen, notifications } from './notifications.mjs';
+import { nameAccount, openAccount } from './open-account.mjs';
 import { overview, recipients, staffOverview } from './overview.mjs';
 import { changePassword, endOtherSessions, me } from './security.mjs';
 import { accountOwner, findAccounts, listAtms, numberFrom } from './staff.mjs';
+import { addOrder, listOrders, payOrders, stopOrder } from './standing-orders.mjs';
 import { statement } from './statement.mjs';
 import { transfer } from './transfer.mjs';
 import { withdraw } from './withdraw.mjs';
 import { atmResult, finishWithdrawal, waitingWithdrawals } from './withdrawal-result.mjs';
 
 const PORT = readLimit('PORT', 3000);
+const ORDER_SECONDS = readLimit('ORDER_SECONDS', 60); // how often standing orders are looked at
 const OUR_NAMES = ['127.0.0.1', 'localhost'];
 const app = express();
 app.disable('x-powered-by');
@@ -151,11 +154,11 @@ app.post('/accounts', async (req, res) => {
 app.get('/accounts', (req, res) => {
   const userId = checkSession(tokenFrom(req));
   res.json(db.prepare(`
-    SELECT id, currency, balance, status, (
+    SELECT id, name, currency, balance, status, (
       SELECT COALESCE(SUM(amount), 0) FROM withdrawals JOIN entries ON entries.id = entry_id
       WHERE state = 'waiting' AND account_id = accounts.id
     ) AS onHold
-    FROM accounts WHERE user_id = ?
+    FROM accounts LEFT JOIN account_names ON account_id = accounts.id WHERE user_id = ? ORDER BY id
   `).all(userId));
 });
 
@@ -184,14 +187,51 @@ app.post('/accounts/:id/close', async (req, res) => {
   res.json({ message: 'closed' });
 });
 
+// Give an account a name, like "Savings". Only its owner sees it
+app.post('/accounts/:id/name', async (req, res) => {
+  const userId = checkSession(tokenFrom(req));
+  const accountId = numberFrom(req.params.id);
+  checkOwner(userId, accountId);
+  await nameAccount(accountId, req.body.name);
+  res.json({ message: 'saved' });
+});
+
+// What the bank tells me, and "I have seen everything up to this one"
+app.get('/notifications', (req, res) => {
+  res.json(notifications(checkSession(tokenFrom(req))));
+});
+app.post('/notifications/seen', async (req, res) => {
+  await markSeen(checkSession(tokenFrom(req)), req.body.upTo);
+  res.json({ message: 'seen' });
+});
+
+// Standing orders: the same transfer every month. A new one always needs the password
+app.get('/orders', (req, res) => {
+  res.json(listOrders(checkSession(tokenFrom(req))));
+});
+app.post('/orders', async (req, res) => {
+  const token = tokenFrom(req);
+  const userId = checkSession(token);
+  checkOwner(userId, req.body.senderId);
+  const order = await addOrder(userId, req.body, () => {
+    if (req.body.password === undefined) throw new BankError('please type your password to approve this standing order', 403);
+    return approve(userId, token, req.body.password);
+  });
+  res.status(201).json(order);
+});
+app.post('/orders/:id/stop', async (req, res) => {
+  await stopOrder(checkSession(tokenFrom(req)), numberFrom(req.params.id));
+  res.json({ message: 'stopped' });
+});
+
 // Send money. Above 1000 in 24 hours the customer has to type the password too
 app.post('/transfers', async (req, res) => {
-  const { senderId, receiverId, amount, shownBalance, requestId, password } = req.body;
+  const { senderId, receiverId, amount, shownBalance, requestId, password, note } = req.body;
   const token = tokenFrom(req);
   const userId = checkSession(token);
   checkOwner(userId, senderId);
   const checkApproval = password === undefined ? undefined : () => approve(userId, token, password);
-  const balance = await transfer(userId, senderId, receiverId, amount, shownBalance, requestId, checkApproval);
+  const balance = await transfer(userId, senderId, receiverId, amount, shownBalance, requestId, checkApproval, note);
   res.status(201).json({ balance });
 });
 
@@ -310,5 +350,8 @@ app.use((error, req, res, next) => {
 // 127.0.0.1 = only this computer can reach the server
 app.listen(PORT, '127.0.0.1', (error) => {
   if (error) throw error;
+  // One round after the other, never two at once
+  const pay = () => payOrders().catch((problem) => console.error(problem)).finally(() => setTimeout(pay, ORDER_SECONDS * 1000).unref());
+  pay();
   console.log(`The bank is open: http://127.0.0.1:${PORT}  (open it in the browser to log in)`);
 });

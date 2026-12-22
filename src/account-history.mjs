@@ -21,14 +21,14 @@ export function accountHistory(accountId, bookmark, forStaff = false) {
   const rows = db.prepare(`
     SELECT * FROM (
       SELECT number, type, NULL AS name, amount, balance_after AS balance, created_date AS date, state,
-        NULL AS otherUser, NULL AS otherAccount, atm_id AS atm
+        NULL AS otherUser, NULL AS otherAccount, atm_id AS atm, NULL AS note
       FROM entries LEFT JOIN withdrawals ON entry_id = entries.id WHERE account_id = :accountId ${newest}
     )
     UNION ALL
     SELECT * FROM (
       SELECT number, 'sent', users.name, amount, sender_balance_after, transfers.created_date, NULL,
-        users.id, receiver_account_id, NULL
-      FROM transfers
+        users.id, receiver_account_id, NULL, note
+      FROM transfers LEFT JOIN transfer_notes ON transfer_id = transfers.id
       JOIN accounts ON accounts.id = receiver_account_id
       JOIN users ON users.id = accounts.user_id
       WHERE sender_account_id = :accountId ${newest}
@@ -36,8 +36,8 @@ export function accountHistory(accountId, bookmark, forStaff = false) {
     UNION ALL
     SELECT * FROM (
       SELECT number, 'received', users.name, amount, receiver_balance_after, transfers.created_date, NULL,
-        users.id, sender_account_id, NULL
-      FROM transfers
+        users.id, sender_account_id, NULL, note
+      FROM transfers LEFT JOIN transfer_notes ON transfer_id = transfers.id
       JOIN accounts ON accounts.id = sender_account_id
       JOIN users ON users.id = accounts.user_id
       WHERE receiver_account_id = :accountId ${newest}
@@ -47,9 +47,9 @@ export function accountHistory(accountId, bookmark, forStaff = false) {
 
   const shown = rows.slice(0, PAGE_SIZE);
   return {
-    rows: shown.map(({ number, type, name, amount, balance, date, state, otherUser, otherAccount, atm }) => (forStaff
-      ? { number, type, name, otherUser, otherAccount, atm, amount, balance, date, state }
-      : { type, name, amount, balance, date, state })),
+    rows: shown.map(({ number, type, name, amount, balance, date, state, otherUser, otherAccount, atm, note }) => (forStaff
+      ? { number, type, name, otherUser, otherAccount, atm, amount, balance, date, state, note }
+      : { type, name, amount, balance, date, state, note })),
     next: rows.length > PAGE_SIZE ? String(shown.at(-1).number) : null,
   };
 }

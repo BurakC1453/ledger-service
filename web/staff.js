@@ -1,4 +1,4 @@
-import { amountText, ask, badge, el, logOut, menu, needLogin, say, stateBadge, sure, table, thisAtm, when } from './api.js';
+import { amountText, ask, badge, el, logOut, menu, needLogin, say, stateBadge, sure, table, thisAtm, when, withNote } from './api.js';
 import { dayChart } from './chart.js';
 import { showProfile } from './profile.js';
 
@@ -64,7 +64,7 @@ async function showHistory(accountId, before) {
         ['#', (r) => el('span', { class: 'muted' }, r.number)],
         ['Date', (r) => when(r.date)],
         ['What', (r) => WHAT[r.type] ?? r.type],
-        ['From / to', (r) => (r.otherUser === null ? `ATM ${r.atm}` : person(r.name, `user ${r.otherUser}`, `account ${r.otherAccount}`))],
+        ['From / to', (r) => (r.otherUser === null ? `ATM ${r.atm}` : withNote(person(r.name, `user ${r.otherUser}`, `account ${r.otherAccount}`), r.note))],
         ['State', (r) => (r.state ? stateBadge(r.state) : '')],
         ['Amount', (r) => el('span', { class: `amount ${OUT.includes(r.type) ? 'out' : 'in'}` },
           `${OUT.includes(r.type) ? '−' : '+'}${amountText(r.amount, owner.currency)}`), 'num'],

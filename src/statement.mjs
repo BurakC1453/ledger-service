@@ -25,15 +25,15 @@ export function statement(accountId, from, to) {
   `).get({ from, to });
 
   const log = `
-    SELECT number, type, NULL AS name, amount, balance_after AS balance, created_date AS date, state
+    SELECT number, type, NULL AS name, amount, balance_after AS balance, created_date AS date, state, NULL AS note
     FROM entries LEFT JOIN withdrawals ON entry_id = entries.id WHERE account_id = :accountId
     UNION ALL
-    SELECT number, 'sent', users.name, amount, sender_balance_after, transfers.created_date, NULL
-    FROM transfers JOIN accounts ON accounts.id = receiver_account_id JOIN users ON users.id = accounts.user_id
+    SELECT number, 'sent', users.name, amount, sender_balance_after, transfers.created_date, NULL, note
+    FROM transfers LEFT JOIN transfer_notes ON transfer_id = transfers.id JOIN accounts ON accounts.id = receiver_account_id JOIN users ON users.id = accounts.user_id
     WHERE sender_account_id = :accountId
     UNION ALL
-    SELECT number, 'received', users.name, amount, receiver_balance_after, transfers.created_date, NULL
-    FROM transfers JOIN accounts ON accounts.id = sender_account_id JOIN users ON users.id = accounts.user_id
+    SELECT number, 'received', users.name, amount, receiver_balance_after, transfers.created_date, NULL, note
+    FROM transfers LEFT JOIN transfer_notes ON transfer_id = transfers.id JOIN accounts ON accounts.id = sender_account_id JOIN users ON users.id = accounts.user_id
     WHERE receiver_account_id = :accountId`;
   const rows = db.prepare(`SELECT * FROM (${log}) WHERE date >= :start AND date < :end ORDER BY number LIMIT ${MAX_ROWS + 1}`)
     .all({ accountId, start, end });

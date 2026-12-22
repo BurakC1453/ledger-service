@@ -1,6 +1,7 @@
 import { BankError } from './bank-error.mjs';
 import { checkLog, nextNumber } from './check-log.mjs';
 import { change, db } from './db.mjs';
+import { notify } from './notifications.mjs';
 import { checkRequestId } from './receipt.mjs';
 
 // The ATM tells what happened: 'paid' = the cash came out, 'jammed' = it didn't.
@@ -35,7 +36,7 @@ export async function finishWithdrawal(entryId, result, decidedBy) {
 // The log is never changed: the withdrawal stays, and a new row brings the money back.
 // Works for a closed account too, because it's the customer's own money
 function giveBack(entryId, { account_id: accountId, atm_id: atmId, amount }) {
-  const { balance } = db.prepare('SELECT balance FROM accounts WHERE id = ?').get(accountId);
+  const { balance, user_id: userId } = db.prepare('SELECT balance, user_id FROM accounts WHERE id = ?').get(accountId);
   checkLog(accountId, balance);
 
   const newBalance = balance + amount;
@@ -46,6 +47,7 @@ function giveBack(entryId, { account_id: accountId, atm_id: atmId, amount }) {
     INSERT INTO entries (number, account_id, atm_id, request_id, type, cancels, amount, balance_before, balance_after)
     VALUES (?, ?, ?, ?, 'money back', ?, ?, ?, ?)
   `).run(nextNumber(), accountId, atmId, `cancels:${entryId}`, entryId, amount, balance, newBalance);
+  notify(userId, 'money back', { accountId, amount });
 }
 
 // Everything that is on hold, oldest first

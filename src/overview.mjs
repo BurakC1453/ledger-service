@@ -39,7 +39,7 @@ export function overview(userId) {
     .flatMap(({ id, currency }) => accountHistory(id, undefined, true).rows.map((row) => ({ ...row, accountId: id, currency })))
     .sort((a, b) => b.number - a.number)
     .slice(0, LATEST)
-    .map(({ accountId, currency, type, name, amount, date, state }) => ({ accountId, currency, type, name, amount, date, state }));
+    .map(({ accountId, currency, type, name, amount, date, state, note }) => ({ accountId, currency, type, name, amount, date, state, note }));
 
   return { today: today(), days, latest };
 }

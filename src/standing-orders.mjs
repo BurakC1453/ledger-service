@@ -1,0 +1,120 @@
+import { BankError } from './bank-error.mjs';
+import { change, db } from './db.mjs';
+import { checkText } from './notes.mjs';
+import { notify } from './notifications.mjs';
+import { checkRequestId } from './receipt.mjs';
+import { moveMoney, receiverProblem } from './transfer.mjs';
+
+const MAX_ORDERS = 20;
+const TRIES = 3; // not enough money: tried on 3 days, then this month is skipped
+
+const today = () => db.prepare("SELECT date('now', 'localtime') AS day").get().day;
+
+// The next time this day of the month comes, after "after". Day 31 in February = February 28 or 29
+export function nextDate(day, after) {
+  const [year, month] = after.split('-').map(Number);
+  for (let more = 0; ; more++) {
+    const lastDay = new Date(Date.UTC(year, month + more, 0)).getUTCDate();
+    const date = new Date(Date.UTC(year, month - 1 + more, Math.min(day, lastDay))).toISOString().slice(0, 10);
+    if (date > after) return date;
+  }
+}
+
+// checkApproval: always asked, because this money leaves later without anybody at the screen
+export async function addOrder(userId, { senderId, receiverId, amount, day, note, requestId }, checkApproval) {
+  checkRequestId(requestId);
+  if (!Number.isSafeInteger(amount) || amount <= 0) throw new BankError('amount must be a whole number above 0');
+  if (!Number.isInteger(day) || day < 1 || day > 31) throw new BankError('the day must be 1 to 31');
+  if (!Number.isSafeInteger(receiverId)) throw new BankError('account not found');
+  if (senderId === receiverId) throw new BankError('sender and receiver must be different');
+  const text = checkText(note, 'note', 60);
+
+  const findRepeat = () => {
+    const old = db.prepare('SELECT id, sender_account_id, receiver_account_id, amount, day, next_date FROM standing_orders WHERE user_id = ? AND request_id = ?').get(userId, requestId);
+    if (old === undefined) return undefined;
+    if (old.sender_account_id !== senderId || old.receiver_account_id !== receiverId || old.amount !== amount || old.day !== day) {
+      throw new BankError('this receipt number belongs to something else');
+    }
+    return { orderId: old.id, nextDate: old.next_date };
+  };
+  const earlier = findRepeat();
+  if (earlier !== undefined) return earlier;
+  await checkApproval();
+
+  return change(() => {
+    const repeat = findRepeat();
+    if (repeat !== undefined) return repeat;
+    const sender = db.prepare('SELECT currency, status FROM accounts WHERE id = ?').get(senderId);
+    if (sender.status !== 'active') throw new BankError('account is closed');
+    const { n } = db.prepare("SELECT COUNT(*) AS n FROM standing_orders WHERE user_id = ? AND status = 'active'").get(userId);
+    if (n >= MAX_ORDERS) throw new BankError(`you can have at most ${MAX_ORDERS} standing orders`);
+    const problem = receiverProblem(userId, receiverId, sender.currency);
+    if (problem !== undefined) return problem;
+
+    const next = nextDate(day, today());
+    const { lastInsertRowid } = db.prepare(`
+      INSERT INTO standing_orders (user_id, request_id, sender_account_id, receiver_account_id, amount, note, day, next_date)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(userId, requestId, senderId, receiverId, amount, text, day, next);
+    return { orderId: lastInsertRowid, nextDate: next };
+  });
+}
+
+export function listOrders(userId) {
+  return db.prepare(`
+    SELECT standing_orders.id, sender_account_id AS senderId, receiver_account_id AS receiverId, amount, currency, note, day, next_date AS nextDate
+    FROM standing_orders JOIN accounts ON accounts.id = sender_account_id
+    WHERE standing_orders.user_id = ? AND standing_orders.status = 'active' ORDER BY next_date, standing_orders.id
+  `).all(userId);
+}
+
+export async function stopOrder(userId, orderId) {
+  const { changes } = await change(() => db.prepare("UPDATE standing_orders SET status = 'closed' WHERE id = ? AND user_id = ? AND status = 'active'").run(orderId, userId));
+  if (changes === 0) throw new BankError('standing order not found');
+}
+
+// Pays everything that is due. The server calls this when it starts and then every minute.
+// If the computer was off for months, only ONE payment is made: nobody expects three rents on one morning
+export async function payOrders() {
+  const due = db.prepare("SELECT id FROM standing_orders WHERE status = 'active' AND next_date <= ? ORDER BY next_date, id").all(today());
+  for (const { id } of due) {
+    try {
+      await change(() => payOne(id));
+    } catch (error) {
+      console.error(`standing order ${id}:`, error); // the others still get their turn
+    }
+  }
+}
+
+// The payment, the next date and the notification are saved together. Two servers can't both pay:
+// the second one looks again here, and then it isn't due any more
+function payOne(id) {
+  const day = today();
+  const order = db.prepare("SELECT * FROM standing_orders WHERE id = ? AND status = 'active' AND next_date <= ?").get(id, day);
+  if (order === undefined) return;
+  const about = { accountId: order.sender_account_id, amount: order.amount, note: order.note };
+  const later = (date, failed) => db.prepare('UPDATE standing_orders SET next_date = ?, failed = ? WHERE id = ?').run(date, failed, id);
+
+  let result;
+  try {
+    result = moveMoney({
+      userId: order.user_id, senderId: order.sender_account_id, receiverId: order.receiver_account_id, amount: order.amount,
+      // A customer can't send a receipt number with ":", so this one is never taken
+      requestId: `order:${id}:${order.next_date}`, note: order.note, approved: true, isOrder: true,
+    });
+  } catch (error) {
+    // A BankError comes before anything was written. Anything else is a mistake of ours: nothing is saved
+    if (!(error instanceof BankError)) throw error;
+    if (order.failed + 1 < TRIES) later(db.prepare("SELECT date(?, '+1 day') AS day").get(day).day, order.failed + 1);
+    else later(nextDate(order.day, day), 0);
+    notify(order.user_id, 'order failed', about);
+    return;
+  }
+  if (result instanceof BankError) { // the receiver can't get money any more, and that never changes
+    db.prepare("UPDATE standing_orders SET status = 'closed' WHERE id = ?").run(id);
+    notify(order.user_id, 'order stopped', about);
+    return;
+  }
+  later(nextDate(order.day, day), 0);
+  notify(order.user_id, 'order paid', about);
+}

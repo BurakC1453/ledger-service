@@ -67,9 +67,13 @@ if (-not (Test-Path (Join-Path $root "node_modules\express\package.json"))) {
     if ($LASTEXITCODE -ne 0) { Stop-Here "npm install did not work. Is the internet on?" }
 }
 
-# 3. The bank. Only made when there is none: an existing bank is never touched
+# 3. The bank. Only made when there is none: an existing bank is never emptied
 & node tools/build-db.mjs --if-missing
 if ($LASTEXITCODE -ne 0) { Stop-Here "The bank could not be built (see above)." }
+
+# An older bank gets the new tables, after a backup. Nothing in it is lost
+& node tools/upgrade-db.mjs
+if ($LASTEXITCODE -ne 0) { Stop-Here "The bank could not be upgraded (see above). Nothing was changed." }
 
 # 4. Everything together
 Say ""

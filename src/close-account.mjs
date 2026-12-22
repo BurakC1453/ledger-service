@@ -13,5 +13,6 @@ export async function closeAccount(accountId) {
     if (n > 0) throw new BankError('a withdrawal of this account is still on hold, please wait until it is decided');
     checkLog(accountId, account.balance);
     db.prepare("UPDATE accounts SET status = 'closed' WHERE id = ?").run(accountId);
+    db.prepare("UPDATE standing_orders SET status = 'closed' WHERE sender_account_id = ?").run(accountId);
   });
 }

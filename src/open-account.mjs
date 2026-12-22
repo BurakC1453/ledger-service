@@ -1,5 +1,6 @@
 import { BankError } from './bank-error.mjs';
 import { change, db } from './db.mjs';
+import { checkText } from './notes.mjs';
 
 const CURRENCIES = ['TRY', 'USD', 'EUR'];
 const MAX_ACCOUNTS = 10;
@@ -18,4 +19,12 @@ export async function openAccount(userId, currency) {
 
     return db.prepare('INSERT INTO accounts (user_id, currency) VALUES (?, ?)').run(userId, currency).lastInsertRowid;
   });
+}
+
+// What the customer calls this account. '' = no name again
+export async function nameAccount(accountId, name) {
+  const text = checkText(name, 'name', 30);
+  await change(() => (text === null
+    ? db.prepare('DELETE FROM account_names WHERE account_id = ?').run(accountId)
+    : db.prepare('INSERT INTO account_names (account_id, name) VALUES (?, ?) ON CONFLICT (account_id) DO UPDATE SET name = excluded.name').run(accountId, text)));
 }

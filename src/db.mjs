@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { BankError } from './bank-error.mjs';
 
-const TABLES_VERSION = 8; // the same number as in schema.sql
+const TABLES_VERSION = 9; // the same number as in schema.sql
 const MAX_WAIT = 5000;
 const SQLITE_BUSY = 5;
 
@@ -15,7 +15,7 @@ if (!existsSync(file)) throw new Error(`there is no database at ${file}`);
 
 export const db = new DatabaseSync(file, { timeout: MAX_WAIT });
 if (db.prepare('PRAGMA user_version').get().user_version !== TABLES_VERSION) {
-  throw new Error('the tables are old, run db/reset-db.bat first (it empties the bank)');
+  throw new Error('the tables are old. Double-click start.bat, it upgrades them and nothing is lost');
 }
 
 // WAL: others can keep reading while somebody writes. FULL: a saved change survives a power cut

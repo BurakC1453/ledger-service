@@ -1,6 +1,7 @@
 import { BankError } from './bank-error.mjs';
 import { change, db } from './db.mjs';
 import { countTry, readLimit, tooManyTries } from './limits.mjs';
+import { notify } from './notifications.mjs';
 import { checkPassword, hashPassword } from './password.mjs';
 
 const REFUSED = 'wrong username or password. After 3 wrong tries you have to wait 15 minutes';
@@ -51,8 +52,10 @@ export async function login(username, password, address, role = 'customer') {
         locked_until = CASE WHEN last_wrong_try > datetime('now', '-15 minutes') AND failed >= 2 THEN datetime('now', '+15 minutes') END,
         last_wrong_try = datetime('now')
       WHERE locked_until IS NULL OR locked_until <= datetime('now')
-      RETURNING failed
+      RETURNING locked_until
     `).get({ userId: found.id, address });
+    // Somebody tried 3 times: the customer should know, maybe it wasn't them
+    if (counted?.locked_until && found.role === 'customer') found.warning = notify(found.id, 'locked');
     return counted === undefined ? undefined : found;
   });
 
@@ -64,6 +67,8 @@ export async function login(username, password, address, role = 'customer') {
   // Wrong tries somewhere else stay: those may be the thief's
   await change(() => {
     db.prepare('DELETE FROM wrong_logins WHERE user_id = ? AND address = ?').run(user.id, address);
+    // The 3rd try was counted as wrong before it was checked, but it was right: no false alarm
+    if (user.warning !== undefined) db.prepare('DELETE FROM notifications WHERE id = ?').run(user.warning);
     db.prepare(`
       DELETE FROM wrong_logins WHERE last_wrong_try <= datetime('now', '-15 minutes') AND (locked_until IS NULL OR locked_until <= datetime('now'))
     `).run();

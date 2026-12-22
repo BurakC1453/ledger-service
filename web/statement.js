@@ -1,5 +1,5 @@
 // A statement of one account: choose the days, look at it, print it, or save it for Excel
-import { amountText, ask, el, say, stateBadge, table, when } from './api.js';
+import { amountText, ask, el, say, stateBadge, table, when, withNote } from './api.js';
 
 const OUT = ['sent', 'withdrawal'];
 const WHAT = { sent: 'Sent', received: 'Received', deposit: 'Deposit', withdrawal: 'Withdrawal', 'money back': 'Money back' };
@@ -13,8 +13,8 @@ const plainMoney = (kurus) => `${kurus < 0 ? '-' : ''}${Math.floor(Math.abs(kuru
 
 export function statementFile(account, data) {
   const lines = [
-    ['Date', 'What', 'From / to', 'State', 'Amount', 'Balance after', 'Currency'].map(cell),
-    ...data.rows.map((r) => [cell(when(r.date)), cell(WHAT[r.type] ?? r.type), cell(r.name ?? 'ATM'), cell(r.state ?? ''),
+    ['Date', 'What', 'From / to', 'Note', 'State', 'Amount', 'Balance after', 'Currency'].map(cell),
+    ...data.rows.map((r) => [cell(when(r.date)), cell(WHAT[r.type] ?? r.type), cell(r.name ?? 'ATM'), cell(r.note ?? ''), cell(r.state ?? ''),
       plainMoney(OUT.includes(r.type) ? -r.amount : r.amount), plainMoney(r.balance), cell(account.currency)]),
   ];
   return `\uFEFF${lines.map((line) => line.join(';')).join('\r\n')}\r\n`; // the first sign tells Excel that ş and ğ are UTF-8
@@ -43,7 +43,7 @@ export async function showStatement(account, place, message) {
         table(data.rows, [
           ['Date', (r) => when(r.date)],
           ['What', (r) => WHAT[r.type] ?? r.type],
-          ['From / to', (r) => r.name ?? el('span', { class: 'muted' }, 'ATM')],
+          ['From / to', (r) => withNote(r.name ?? el('span', { class: 'muted' }, 'ATM'), r.note)],
           ['State', (r) => (r.state ? stateBadge(r.state) : '')],
           ['Amount', (r) => el('span', { class: `amount ${OUT.includes(r.type) ? 'out' : 'in'}` }, `${OUT.includes(r.type) ? '−' : '+'}${money(r.amount)}`), 'num'],
           ['Balance after', (r) => el('span', { class: 'amount' }, money(r.balance)), 'num'],

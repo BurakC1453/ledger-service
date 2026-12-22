@@ -1,5 +1,8 @@
 # What I built on 2026-12-22, how, and why this way
 
+Two rounds: cases #20-#22 first, then #23-#25 after you said "add anything that is suitable for a normal bank app"
+(they're at the end, under **Second round**). The numbers in the first part are from the first round.
+
 Written by Claude. You were away, so I made the decisions myself. Every one can still be changed:
 the list at the end shows the ones worth a look.
 
@@ -109,3 +112,62 @@ leaves by itself, so no balance stays on the screen.
 | a statement is at most 1 year and 1000 rows | more |
 | changing the password logs out all other devices | ask first |
 | a forgotten password can't be reset | the staff resets it after seeing an ID card |
+
+---
+
+# Second round: cases #23-#25
+
+| Case | What is new | Main reason |
+|---|---|---|
+| #23 | your bank gets new tables **without being emptied**, and `npm run backup` | every new feature used to cost you all your customers |
+| #24 | notes on transfers, names for accounts, notifications with a bell | "150,00 from Ayşe" means little without "rent" |
+| #25 | standing orders: the same transfer every month | the most normal thing a bank does by itself |
+
+141 attacks now. I broke 30 more rules on purpose; 29 were noticed at once. The missing one was "look again before
+paying a standing order". Without it, two servers could pay the same rent twice. Now 4 servers are made to collide, and it's noticed.
+
+## Case #23: upgrade, don't empty
+
+What `start.bat` does with an older bank:
+
+1. a backup into `db/backups`, and it checks that the backup can be opened
+2. the new tables, as **one** change: everything or nothing
+3. it compares every user, account and movement with before. One difference = everything goes back
+
+**Why only new tables?** I could have added a column "note" to `transfers`. But that touches the table with the money.
+A new table next to it can't break the old one. The price: one more `JOIN` when reading.
+
+## Case #24: notes, names, notifications
+
+- **A note can't be changed later**, like the rest of the log. Otherwise "loan" could become "gift" after a month.
+- **Invisible characters are refused.** Some of them turn text around on the screen, so 001 could look like 100.
+- **You hear about:** money from others, money back from a jammed ATM, a changed password, 3 wrong passwords, standing orders.
+  You don't hear about your own transfers, because you just made them.
+- **The bell doesn't check every few seconds.** Every message keeps the login alive, so the "5 quiet minutes" would never come.
+
+## Case #25: standing orders
+
+| Situation | What the bank does | Why |
+|---|---|---|
+| making one | always asks for the password | later nobody is at the screen to say yes |
+| day 31 in February | pays on the last day | skipping the rent in February would be worse |
+| not enough money | tries on 3 days, tells you each time, then skips the month | your salary may come a day later |
+| the PC was off for 3 months | pays **once** | three rents on one morning could empty the account |
+| the receiver's account is closed | stops the order and tells you | it would fail forever |
+
+They're paid only while the bank is running. A real bank never sleeps, your PC does.
+
+## What I left out on purpose
+
+- **HTTPS and your real phone.** It would let other devices reach the bank. That's a clear yes or no from you, not something I decide.
+- **Exchanging currencies.** It needs real rates from the internet, so the bank would have to trust another website.
+- **Cards and interest.** Both need rules from you first (which rate? who pays?). Good next cases for the mystery game.
+
+## Decisions you may want to change
+
+| I chose | It could also be |
+|---|---|
+| an order is tried on 3 days | only once, or a whole week |
+| late months are not paid | every missed month is paid |
+| at most 20 standing orders | more or fewer |
+| the newest 30 notifications are shown | all of them, page by page |

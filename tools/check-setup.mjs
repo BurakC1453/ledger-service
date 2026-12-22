@@ -7,7 +7,8 @@ import { join } from 'node:path';
 
 const root = join(import.meta.dirname, '..');
 const NEEDED_NODE = 24; // the bank is tested on Node.js 26
-const TABLES_VERSION = 8;
+const TABLES_VERSION = 9;
+const CAN_UPGRADE_FROM = 8;
 const problems = [];
 const ok = (text) => console.log(`  OK    ${text}`);
 const missing = (text, fix) => {
@@ -51,7 +52,8 @@ if (process.argv[2] !== 'node') {
     const db = new sqlite.DatabaseSync(file, { readOnly: true });
     const { user_version: version } = db.prepare('PRAGMA user_version').get();
     if (version !== TABLES_VERSION) {
-      missing(`the bank has old tables (version ${version}, needs ${TABLES_VERSION})`, 'double-click db\\reset-db.bat (it EMPTIES the bank)');
+      missing(`the bank has old tables (version ${version}, needs ${TABLES_VERSION})`, version >= CAN_UPGRADE_FROM && version < TABLES_VERSION
+        ? 'node tools/upgrade-db.mjs (start.bat does it, nothing is lost)' : 'double-click db\\reset-db.bat (it EMPTIES the bank)');
     } else {
       ok('the bank (db/bank.db) has the right tables');
       // 4. Somebody who can log in through the staff entry. Not needed to start, so only a tip

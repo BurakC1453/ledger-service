@@ -22,6 +22,7 @@
     </nav>
     <div class="who">
       <span class="badge accent">Customer</span>
+      <button type="button" class="small round" data-section="news" aria-label="Notifications"><svg class="icon" aria-hidden="true"><use href="/icons.svg#bell"></use></svg><b id="unseen" class="count" hidden></b></button>
       <button type="button" class="small round" data-section="profile" aria-label="Profile"><svg class="icon" aria-hidden="true"><use href="/icons.svg#person"></use></svg><span>Profile</span></button>
       <button type="button" id="log-out" class="small">Log out</button>
     </div>
@@ -70,7 +71,12 @@
           <div id="recipients" class="chips"></div>
           <label>To account number <input name="to" inputmode="numeric" pattern="[0-9]{1,15}" placeholder="for example 2" required></label>
           <label>Amount <input name="amount" inputmode="decimal" placeholder="250,00" required></label>
-          <label id="send-password" hidden>Password <small>above 1000 in 24 hours the bank asks for it</small>
+          <label>What for? <small>they see it too, you can leave it empty</small>
+            <input name="note" maxlength="60" placeholder="rent, coffee..." autocomplete="off"></label>
+          <label>When <select name="when"><option value="now">Now, once</option><option value="month">Every month (standing order)</option></select></label>
+          <label id="send-day" hidden>Day of the month <small>31 = always the last day</small>
+            <input name="day" type="number" min="1" max="31" value="1"></label>
+          <label id="send-password" hidden>Password <small>the bank asks for it above 1000 in 24 hours, and for standing orders</small>
             <input name="password" type="password" autocomplete="current-password"></label>
           <button type="submit" class="primary">Continue</button>
         </form>
@@ -85,6 +91,14 @@
           </ul>
         </div>
       </div>
+      <h2>My standing orders</h2>
+      <div id="orders"></div>
+    </section>
+
+    <section id="news" hidden>
+      <div class="page-head"><div><h1>Notifications</h1><p class="muted">What happened, the newest first.</p></div></div>
+      <div class="message-place"></div>
+      <div id="news-list"></div>
     </section>
 
     <section id="atm" hidden>

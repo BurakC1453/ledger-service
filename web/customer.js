@@ -1,4 +1,4 @@
-import { amountText, ask, el, logOut, menu, needLogin, needsSameId, newRequestId, parseMoney, say, stateBadge, sure, table, thisAtm, when } from './api.js';
+import { amountText, ask, askText, dayText, el, logOut, menu, needLogin, needsSameId, newRequestId, parseMoney, say, stateBadge, sure, table, thisAtm, when, withNote } from './api.js';
 import { dayChart } from './chart.js';
 import { showProfile } from './profile.js';
 import { showStatement } from './statement.js';
@@ -16,7 +16,7 @@ async function loadAccounts() {
   return accounts;
 }
 
-const accountName = (account) => `No. ${account.id} · ${amountText(account.balance, account.currency)}`;
+const accountName = (account) => `${account.name ? `${account.name} · ` : ''}No. ${account.id} · ${amountText(account.balance, account.currency)}`;
 function accountChoice(select, onlyActive = true) {
   const chosen = select.value;
   select.replaceChildren(...accounts.filter((a) => !onlyActive || a.status === 'active')
@@ -68,7 +68,7 @@ async function showOverview() {
     draw();
 
     document.getElementById('latest').replaceChildren(table(latest, [
-      ['What', (r) => el('span', {}, el('strong', {}, WHAT[r.type] ?? r.type), el('span', { class: 'sub' }, r.name ?? 'ATM'))],
+      ['What', (r) => el('span', {}, el('strong', {}, WHAT[r.type] ?? r.type), el('span', { class: 'sub' }, r.name ?? 'ATM', r.note ? ` · “${r.note}”` : ''))],
       ['Date', (r) => when(r.date)],
       ['Account', (r) => `No. ${r.accountId}`],
       ['State', (r) => (r.state ? stateBadge(r.state) : '')],
@@ -91,7 +91,7 @@ async function showAccounts() {
     return say(messageOf('accounts'), error.message);
   }
   document.getElementById('account-list').replaceChildren(table(accounts, [
-    ['Account', (a) => el('strong', {}, `No. ${a.id}`)],
+    ['Account', (a) => el('span', {}, el('strong', {}, a.name ?? `No. ${a.id}`), a.name ? el('span', { class: 'sub' }, `No. ${a.id}`) : '')],
     ['Currency', (a) => a.currency],
     ['Status', (a) => stateBadge(a.status)],
     ['On hold', (a) => (a.onHold > 0
@@ -100,9 +100,22 @@ async function showAccounts() {
     ['Balance', (a) => el('span', { class: 'amount' }, amountText(a.balance, a.currency)), 'num'],
     ['', (a) => el('div', { class: 'buttons right' },
       a.status === 'active' && a.balance === 0 && a.onHold === 0 && el('button', { type: 'button', class: 'small danger', onclick: () => closeAccount(a) }, 'Close'),
+      el('button', { type: 'button', class: 'small', onclick: () => rename(a) }, 'Name'),
       el('button', { type: 'button', class: 'small', onclick: () => showStatement(a, details, messageOf('accounts')) }, 'Statement'),
       el('button', { type: 'button', class: 'small', onclick: () => showHistory(a) }, 'History')), 'end'],
   ], 'You have no account yet. Open one with the button above.'));
+}
+
+async function rename(account) {
+  const name = await askText(`Account No. ${account.id}`, 'Name, only you see it', account.name ?? '');
+  if (name === null) return;
+  try {
+    await ask('POST', `/accounts/${account.id}/name`, { name });
+    say(messageOf('accounts'), '');
+  } catch (error) {
+    say(messageOf('accounts'), error.message);
+  }
+  await showAccounts();
 }
 
 async function closeAccount(account) {
@@ -124,7 +137,7 @@ async function showHistory(account, before) {
     const rows = table(page.rows, [
       ['Date', (r) => when(r.date)],
       ['What', (r) => WHAT[r.type] ?? r.type],
-      ['From / to', (r) => r.name ?? el('span', { class: 'muted' }, 'ATM')],
+      ['From / to', (r) => withNote(r.name ?? el('span', { class: 'muted' }, 'ATM'), r.note)],
       ['State', (r) => (r.state ? stateBadge(r.state) : '')],
       ['Amount', (r) => signed(r, account.currency), 'num'],
       ['Balance after', (r) => el('span', { class: 'amount' }, amountText(r.balance, account.currency)), 'num'],
@@ -159,11 +172,40 @@ const sendForm = document.getElementById('send-form');
 // so a double click can never send the money twice
 let sendId = newRequestId();
 
+// Now or every month? A standing order always needs the password: later nobody is at the screen to say yes
+const monthly = () => sendForm.when.value === 'month';
+function showWhen() {
+  document.getElementById('send-day').hidden = !monthly();
+  document.getElementById('send-password').hidden = !monthly();
+  sendForm.password.value = '';
+}
+sendForm.when.addEventListener('change', showWhen);
+
+function showOrders(orders) {
+  document.getElementById('orders').replaceChildren(table(orders, [
+    ['To', (o) => withNote(`No. ${o.receiverId}`, o.note)],
+    ['From', (o) => `No. ${o.senderId}`],
+    ['Every month on', (o) => `day ${o.day}`],
+    ['Next', (o) => dayText(o.nextDate)],
+    ['Amount', (o) => el('span', { class: 'amount' }, amountText(o.amount, o.currency)), 'num'],
+    ['', (o) => el('button', { type: 'button', class: 'small danger', onclick: () => stopOrder(o) }, 'Stop'), 'end'],
+  ], 'None yet. Choose "Every month" above to make one, for the rent for example.'));
+}
+
+async function stopOrder(order) {
+  if (!await sure('Stop this standing order?', [['To', `No. ${order.receiverId}`], ['Amount', amountText(order.amount, order.currency)], 'Payments that were already made stay.'], 'Stop it', true)) return;
+  let problem;
+  await ask('POST', `/orders/${order.id}/stop`).catch((error) => { problem = error.message; });
+  await showSend();
+  say(messageOf('send'), problem ?? 'The standing order is stopped.', problem ? 'bad' : 'good');
+}
+
 async function showSend() {
   try {
     await loadAccounts();
     accountChoice(sendForm.from);
-    const people = await ask('GET', '/recipients');
+    const [people, orders] = await Promise.all([ask('GET', '/recipients'), ask('GET', '/orders')]);
+    showOrders(orders);
     const mine = accounts.filter((a) => a.status === 'active');
     // A click fills in the number, and picks an account of the same currency to send from
     const chip = (id, text, currency) => el('button', { type: 'button', class: 'chip', onclick: () => {
@@ -177,7 +219,7 @@ async function showSend() {
     } }, text);
     document.getElementById('recipients').replaceChildren(
       ...people.map((who) => chip(who.accountId, `${who.name} · No. ${who.accountId}`, who.currency)),
-      ...(mine.length < 2 ? [] : mine.map((a) => chip(a.id, `My No. ${a.id} · ${a.currency}`, a.currency))));
+      ...(mine.length < 2 ? [] : mine.map((a) => chip(a.id, `${a.name ?? 'My'} · No. ${a.id} · ${a.currency}`, a.currency))));
   } catch (error) {
     say(messageOf('send'), error.message);
   }
@@ -190,23 +232,28 @@ sendForm.addEventListener('submit', async (event) => {
   const sender = accounts.find((a) => String(a.id) === sendForm.from.value);
   if (sender === undefined) return say(messageOf('send'), 'please choose an account');
   const body = {
-    senderId: sender.id, receiverId: Number(sendForm.to.value), amount, requestId: sendId,
+    senderId: sender.id, receiverId: Number(sendForm.to.value), amount, requestId: sendId, note: sendForm.note.value,
     // The balance this screen showed: if it changed meanwhile, the bank refuses (before-check)
     shownBalance: sender.balance,
   };
   if (!document.getElementById('send-password').hidden) body.password = sendForm.password.value;
-  if (!await sure('Send this money?', [
-    ['From', `No. ${sender.id}`], ['To', `No. ${body.receiverId}`], ['Amount', amountText(amount, sender.currency)], "A transfer can't be taken back.",
-  ], 'Send')) return;
+  const everyMonth = monthly();
+  if (everyMonth) body.day = Number(sendForm.day.value);
+  if (!await sure(everyMonth ? 'Send this every month?' : 'Send this money?', [
+    ...(everyMonth ? [['Every month on', `day ${body.day}`]] : []),
+    ...(body.note.trim() ? [['For', body.note]] : []),
+    ['From', `No. ${sender.id}`], ['To', `No. ${body.receiverId}`], ['Amount', amountText(amount, sender.currency)], everyMonth ? 'You can stop it whenever you want.' : "A transfer can't be taken back.",
+  ], everyMonth ? 'Start it' : 'Send')) return;
   const button = sendForm.querySelector('button[type=submit]');
   button.disabled = true;
   try {
-    const { balance } = await ask('POST', '/transfers', body);
-    say(messageOf('send'), `Sent ${amountText(amount, sender.currency)}. Your balance is ${amountText(balance, sender.currency)}.`, 'good');
+    const answer = await ask('POST', everyMonth ? '/orders' : '/transfers', body);
     sendForm.reset();
-    document.getElementById('send-password').hidden = true;
+    showWhen();
     sendId = newRequestId();
     await showSend();
+    say(messageOf('send'), everyMonth ? `The standing order is made. The first ${amountText(amount, sender.currency)} leave on ${dayText(answer.nextDate)}.`
+      : `Sent ${amountText(amount, sender.currency)}. Your balance is ${amountText(answer.balance, sender.currency)}.`, 'good');
   } catch (error) {
     if (error.status === 403 && /password/.test(error.message)) {
       document.getElementById('send-password').hidden = false;
@@ -334,7 +381,51 @@ function showCash(place, atm) {
       el('button', { type: 'button', class: 'danger', onclick: () => tell('jammed') }, 'The machine jammed'))));
 }
 
+// ---------- Notifications ----------
+
+const NEWS = {
+  received: (n) => [`${n.name} sent you ${amountText(n.amount, n.currency)}`, 'good'],
+  'money back': (n) => [`The ATM jammed: ${amountText(n.amount, n.currency)} is back in your account`, 'good'],
+  'password changed': () => ['Your password was changed. Was it not you? Go to the bank at once', 'hold'],
+  locked: () => ['Somebody typed your password wrong 3 times. That address has to wait 15 minutes', 'bad'],
+  'order paid': (n) => [`Your standing order paid ${amountText(n.amount, n.currency)}`, 'accent'],
+  'order failed': (n) => [`Your standing order of ${amountText(n.amount, n.currency)} did not work. Is there enough money? It is tried on 3 days`, 'bad'],
+  'order stopped': (n) => [`Your standing order of ${amountText(n.amount, n.currency)} was stopped: the receiver can't get money any more`, 'bad'],
+};
+
+// The number on the bell. Only asked when a page opens, not every few seconds:
+// every message to the bank keeps the login alive, and then the 5 quiet minutes would never end
+function showUnseen(unseen) {
+  const count = document.getElementById('unseen');
+  count.textContent = unseen > 9 ? '9+' : unseen;
+  count.hidden = unseen === 0;
+}
+
+async function showNews() {
+  try {
+    const { rows } = await ask('GET', '/notifications');
+    document.getElementById('news-list').replaceChildren(rows.length === 0 ? el('div', { class: 'empty' }, 'Nothing new.')
+      : el('ul', { class: 'news' }, rows.map((n) => {
+        const [text, kind] = NEWS[n.type]?.(n) ?? [n.type, ''];
+        return el('li', { class: n.seen ? '' : 'new' }, el('i', { class: `dot ${kind}` }),
+          el('div', {}, withNote(text, n.note), el('span', { class: 'sub' }, `${when(n.date)}${n.accountId ? ` · account No. ${n.accountId}` : ''}`)));
+      })));
+    if (rows.length > 0) await ask('POST', '/notifications/seen', { upTo: rows[0].id });
+    showUnseen(0);
+  } catch (error) {
+    say(messageOf('news'), error.message);
+  }
+}
+
+// Every page also looks if there is something new
+const andBell = (show) => () => {
+  ask('GET', '/notifications').then(({ unseen }) => showUnseen(unseen)).catch(() => {});
+  return show();
+};
+
 // ---------- Menu ----------
 
-const open = menu({ overview: showOverview, accounts: showAccounts, send: showSend, atm: showAtm, profile: showProfile }, 'overview');
+const open = menu({
+  overview: andBell(showOverview), accounts: andBell(showAccounts), send: andBell(showSend), atm: andBell(showAtm), profile: andBell(showProfile), news: showNews,
+}, 'overview');
 document.getElementById('log-out').addEventListener('click', () => logOut());

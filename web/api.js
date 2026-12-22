@@ -155,6 +155,29 @@ export function sure(title, lines = [], yes = 'Yes', danger = false) {
   });
 }
 
+// Asks for one line of text. null = Cancel
+export function askText(title, label, value = '', maxlength = 30) {
+  return new Promise((resolve) => {
+    const answer = (text) => { box.remove(); resolve(text); };
+    const input = el('input', { name: 'text', value, maxlength, autocomplete: 'off' });
+    const box = el('dialog', { class: 'card' }, el('form', { onsubmit: (event) => { event.preventDefault(); answer(input.value); } },
+      el('h2', {}, title), el('label', {}, label, input),
+      el('div', { class: 'buttons' },
+        el('button', { type: 'button', onclick: () => answer(null) }, 'Cancel'),
+        el('button', { type: 'submit', class: 'primary' }, 'Save'))));
+    box.addEventListener('close', () => answer(null));
+    document.body.append(box);
+    box.showModal();
+    input.select();
+  });
+}
+
+// Who the money came from or went to, and what it was for
+export const withNote = (who, note) => (note ? el('span', {}, who, el('span', { class: 'sub note-text' }, `“${note}”`)) : who);
+
+// "2027-01-15" -> "15.01.2027"
+export const dayText = (day) => day.split('-').reverse().join('.');
+
 // The menu: shows one section at a time. The section is in the address (#/send), so the back button
 // of the browser or the phone goes to the section before, and a reload stays where you are
 export function menu(sections, first) {
