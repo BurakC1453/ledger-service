@@ -118,7 +118,7 @@ There is one login page for everybody. The bank looks in its own table who you a
 | `web/style.css` | colors and sizes, also for a phone | |
 | `db/schema.sql` | every table of the database, with comments | you know SQL a bit already |
 | `tests/attack.test.mjs` | all the attacks. Their names read like a list of rules | you want to know if a rule is really tested |
-| `README.md` | the short version: the rules, the messages, how to start | you search for something |
+| `README.md` | the short version: what the bank can do and how to start it | you want an overview |
 
 About 3700 lines are the server, 2300 the pages, and 4100 the tests. The tests are the biggest part, and that's normal for a bank.
 
