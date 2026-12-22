@@ -39,6 +39,16 @@ export async function startBank({ servers = 1, loginLimit = 100_000, messageLimi
   // wifi: the second door too. 127.0.0.2 is another address of this computer, nothing leaves it
   const doors = wifi ? { WIFI: '1', WIFI_ADDRESS: '127.0.0.2', WIFI_FOLDER: join(folder, 'wifi'), WIFI_PORT: String(await freePort()), SETUP_PORT: String(await freePort()) } : { WIFI: '' };
 
+  bank.stop = async () => {
+    db.close();
+    await Promise.all(programs.map((program) => {
+      const ended = once(program, 'exit');
+      program.kill();
+      return ended;
+    }));
+    rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  };
+
   let taken = 0; // another test can take the free port just before us: then we try the next one
   while (programs.length < servers) {
     const port = await freePort();
@@ -51,7 +61,10 @@ export async function startBank({ servers = 1, loginLimit = 100_000, messageLimi
       bank.errors = '';
       continue;
     }
-    if (!started) throw new Error(`the server didn't start: ${bank.errors}`);
+    if (!started) {
+      await bank.stop(); // or its folder stays in the temp folder forever
+      throw new Error(`the server didn't start: ${bank.errors}`);
+    }
     programs.push(program);
     urls.push(`http://127.0.0.1:${port}`);
   }
@@ -175,14 +188,5 @@ export async function startBank({ servers = 1, loginLimit = 100_000, messageLimi
     await ended;
   };
 
-  bank.stop = async () => {
-    db.close();
-    await Promise.all(programs.map((program) => {
-      const ended = once(program, 'exit');
-      program.kill();
-      return ended;
-    }));
-    rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
-  };
   return bank;
 }

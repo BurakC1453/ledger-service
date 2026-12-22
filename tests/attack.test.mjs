@@ -29,11 +29,15 @@ function attack(name, options, run) {
       if (second > 35) await new Promise((resolve) => setTimeout(resolve, (61 - second) * 1000));
     }
     const bank = await startBank(options);
+    let problem;
     try {
       await run(bank);
-    } finally {
-      await bank.stop();
+    } catch (error) {
+      problem = error;
     }
+    // If the attack failed, that's the error to show, not a file that can't be deleted because of it
+    await bank.stop().catch((error) => { problem ??= error; });
+    if (problem !== undefined) throw problem;
   });
 }
 
