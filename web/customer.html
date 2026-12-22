@@ -66,6 +66,16 @@
       <div id="account-list"></div>
       <div id="details"></div>
       <div class="no-print">
+        <h2>Exchange money</h2>
+        <form id="exchange-form" class="card">
+          <div id="exchange-rates"></div>
+          <div class="two">
+            <label>From <select name="from" required></select></label>
+            <label>To <select name="to" required></select></label>
+          </div>
+          <label>Amount <input name="amount" inputmode="decimal" placeholder="1000,00" autocomplete="off" required></label>
+          <button type="submit" class="primary">Exchange</button>
+        </form>
         <h2>My daily limit</h2>
         <p class="muted">At most so much can leave in 24 hours, all your accounts together. Money between your own accounts doesn't count.</p>
         <div id="limits"></div>
@@ -130,6 +140,15 @@
       <div class="page-head"><div><h1>Notifications</h1><p class="muted">What happened, the newest first.</p></div></div>
       <div class="message-place"></div>
       <div id="news-list"></div>
+      <h2>Write to the bank</h2>
+      <div class="card">
+        <div id="my-messages"></div>
+        <form id="message-form">
+          <label>Message <small>the bank never asks for your password, so never write it here</small>
+            <input name="text" maxlength="300" autocomplete="off" required></label>
+          <button type="submit" class="primary">Send</button>
+        </form>
+      </div>
     </section>
 
     <section id="atm" hidden>

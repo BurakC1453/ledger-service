@@ -77,6 +77,18 @@ export function parseMoney(text) {
   return Number(match[1]) * 100 + Number((match[2] ?? '0').padEnd(2, '0'));
 }
 
+// A rate: "42,1234" <-> 421234 (1/10000 lira). Whole numbers only, like money
+export function parseRate(text) {
+  const match = /^\s*(\d{1,4})(?:[.,](\d{1,4}))?\s*$/.exec(text);
+  return match === null ? null : Number(match[1]) * 10_000 + Number((match[2] ?? '0').padEnd(4, '0'));
+}
+export const exchangeRateText = (rate) => `${Math.floor(rate / 10_000)},${String(rate % 10_000).padStart(4, '0')}`;
+
+// What two people wrote to each other, oldest first. mine(m) = it belongs on the right side
+export function chat(messages, mine, writer) {
+  return el('div', { class: 'chat' }, messages.map((m) => el('div', { class: `bubble ${mine(m) ? 'mine' : ''}` }, el('p', {}, m.text), el('span', { class: 'sub' }, `${writer(m)} · ${when(m.date)}`))));
+}
+
 // 123456 -> "1234.56"
 export function money(kurus) {
   const sign = kurus < 0 ? '-' : '';

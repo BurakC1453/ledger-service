@@ -1,12 +1,12 @@
-import { amountText, ask, askPassword, badge, el, logOut, menu, needLogin, say, stateBadge, sure, table, thisAtm, when, withNote } from './api.js';
+import { amountText, ask, askPassword, badge, chat, exchangeRateText, parseRate, el, logOut, menu, needLogin, say, stateBadge, sure, table, thisAtm, when, withNote } from './api.js';
 import { dayChart } from './chart.js';
 import { showProfile } from './profile.js';
 
 needLogin('staff');
 
 const messageOf = (section) => document.querySelector(`#${section} .message-place`);
-const OUT = ['sent', 'withdrawal'];
-const WHAT = { sent: 'Sent', received: 'Received', deposit: 'Deposit', withdrawal: 'Withdrawal', 'money back': 'Money back', interest: 'Interest' };
+const OUT = ['sent', 'withdrawal', 'exchanged out'];
+const WHAT = { sent: 'Sent', received: 'Received', deposit: 'Deposit', withdrawal: 'Withdrawal', 'money back': 'Money back', interest: 'Interest', 'exchanged out': 'Exchanged', 'exchanged in': 'Exchanged' };
 // A person with the numbers behind the name: the name, then "user 2 · ali" under it
 const person = (name, ...ids) => el('span', {}, name, el('span', { class: 'sub' }, ids.filter(Boolean).join(' · ')));
 
@@ -14,6 +14,7 @@ const person = (name, ...ids) => el('span', {}, name, el('span', { class: 'sub' 
 
 async function showOverview() {
   showResets();
+  showRates();
   try {
     const bank = await ask('GET', '/staff/overview');
     // Work first: what waits for the staff. A click opens that page
@@ -21,6 +22,7 @@ async function showOverview() {
       el('span', { class: 'label' }, label), el('span', { class: 'value' }, count), el('span', { class: 'note' }, count > 0 ? 'waiting for you' : 'nothing to do'));
     document.getElementById('work').replaceChildren(
       work('Money on hold', bank.waiting, 'hold'),
+      work('Messages', bank.messages, 'messages'),
       work('Open investigations', bank.investigations, 'investigations'));
     const tile = (label, value, note) => el('div', { class: 'tile' }, el('div', { class: 'label' }, label), el('div', { class: 'value' }, value), el('div', { class: 'note plain' }, note));
     document.getElementById('totals').replaceChildren(
@@ -77,6 +79,82 @@ async function newPassword(account) {
   }
 }
 
+async function showRates() {
+  try {
+    document.getElementById('rate-list').replaceChildren(table(await ask('GET', '/exchange-rates'), [
+      ['Currency', (r) => el('strong', {}, r.currency)],
+      ['We buy for', (r) => `${exchangeRateText(r.buy)} ₺`, 'num'],
+      ['We sell for', (r) => `${exchangeRateText(r.sell)} ₺`, 'num'],
+      ['Since', (r) => when(r.date), 'num'],
+    ], 'No rates yet. Without one nobody can exchange money.'));
+  } catch (error) {
+    say(messageOf('overview'), error.message);
+  }
+}
+
+document.getElementById('rate-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const form = event.target;
+  const [buy, sell] = [parseRate(form.buy.value), parseRate(form.sell.value)];
+  let text = 'please write the rates like 42,10';
+  let good = false;
+  if (buy && sell) {
+    const currency = form.currency.value;
+    if (!await sure(`New rate for ${currency}?`, [['We buy for', `${exchangeRateText(buy)} ₺`], ['We sell for', `${exchangeRateText(sell)} ₺`], 'It works at once, for every customer. Your name stays in the log.'], 'Continue')) return;
+    const password = await askPassword('Your own staff password', 'Set the rate');
+    if (password === null) return;
+    try {
+      await ask('POST', '/staff/exchange-rates', { currency, buy, sell, password });
+      form.buy.value = form.sell.value = '';
+      [text, good] = [`The new rate for ${currency} works now.`, true];
+      await showRates();
+    } catch (error) {
+      text = error.message;
+    }
+  }
+  say(messageOf('overview'), text, good ? 'good' : 'bad');
+  window.scrollTo(0, 0);
+});
+
+// ---------- Messages ----------
+
+async function showMessages() {
+  document.getElementById('conversation').replaceChildren();
+  try {
+    document.getElementById('message-list').replaceChildren(table(await ask('GET', '/staff/messages'), [
+      ['Customer', (m) => person(m.name, `user ${m.userId}`, m.username)],
+      ['Last message', (m) => (m.text.length > 60 ? `${m.text.slice(0, 60)}…` : m.text)],
+      ['Date', (m) => when(m.date)],
+      ['State', (m) => (m.waiting ? badge('Waiting', 'hold') : badge('Answered', 'good'))],
+      ['', (m) => el('button', { type: 'button', class: 'small', onclick: () => showConversation(m) }, 'Open'), 'end'],
+    ], 'Nobody has written yet.'));
+  } catch (error) {
+    say(messageOf('messages'), error.message);
+  }
+}
+
+async function showConversation(customer) {
+  try {
+    const messages = await ask('GET', `/staff/messages/${customer.userId}`);
+    const form = el('form', {}, el('label', {}, 'Answer', el('input', { name: 'text', maxlength: 300, autocomplete: 'off', required: true })), el('button', { type: 'submit', class: 'primary' }, 'Send'));
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      let problem = '';
+      await ask('POST', `/staff/messages/${customer.userId}`, { text: form.text.value, lastSeen: messages.at(-1).id }).catch((error) => { problem = error.message; });
+      const written = form.text.value;
+      await showMessages();
+      await showConversation(customer);
+      if (problem) document.querySelector('#conversation input').value = written; // nothing typed gets lost
+      say(messageOf('messages'), problem);
+    });
+    const place = document.getElementById('conversation');
+    place.replaceChildren(el('div', { class: 'card gap' }, el('h2', {}, customer.name), chat(messages, (m) => m.fromBank, (m) => m.staff ?? customer.name), form));
+    place.scrollIntoView();
+  } catch (error) {
+    say(messageOf('messages'), error.message);
+  }
+}
+
 async function showResets() {
   try {
     document.getElementById('reset-list').replaceChildren(table(await ask('GET', '/staff/resets'), [
@@ -101,7 +179,7 @@ async function showHistory(accountId, before) {
         ['#', (r) => el('span', { class: 'muted' }, r.number)],
         ['Date', (r) => when(r.date)],
         ['What', (r) => WHAT[r.type] ?? r.type],
-        ['From / to', (r) => (r.type === 'interest' ? 'The bank' : r.otherUser === null ? `ATM ${r.atm}` : withNote(person(r.name, `user ${r.otherUser}`, `account ${r.otherAccount}`), r.note))],
+        ['From / to', (r) => (r.type === 'interest' ? 'The bank' : r.type.startsWith('exchanged') ? `with account ${r.otherAccount}` : r.otherUser === null ? `ATM ${r.atm}` : withNote(person(r.name, `user ${r.otherUser}`, `account ${r.otherAccount}`), r.note))],
         ['State', (r) => (r.state ? stateBadge(r.state) : '')],
         ['Amount', (r) => el('span', { class: `amount ${OUT.includes(r.type) ? 'out' : 'in'}` },
           `${OUT.includes(r.type) ? '−' : '+'}${amountText(r.amount, owner.currency)}`), 'num'],
@@ -275,5 +353,5 @@ document.getElementById('check-button').addEventListener('click', async () => {
   }
 });
 
-const open = menu({ overview: showOverview, accounts: showAccounts, hold: showHold, investigations: showInvestigations, atms: showAtms, profile: showProfile }, 'overview');
+const open = menu({ overview: showOverview, accounts: showAccounts, messages: showMessages, hold: showHold, investigations: showInvestigations, atms: showAtms, profile: showProfile }, 'overview');
 document.getElementById('log-out').addEventListener('click', () => logOut());

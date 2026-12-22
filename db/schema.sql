@@ -1,6 +1,6 @@
 -- =====================================================================
 -- Ledger Service: database schema
--- Written by: me in Step 1, then grown with the cases (#1-#32)
+-- Written by: me in Step 1, then grown with the cases (#1-#34)
 --
 -- Rebuild the database from this file at any time with:
 --     double-click db\reset-db.bat
@@ -11,7 +11,7 @@ PRAGMA foreign_keys = ON;
 
 -- Make this number 1 higher when the tables change (also in src/db.mjs, tools/check-setup.mjs and
 -- tools/upgrade-db.mjs), and put the change into db/upgrades/<number>.sql too, so an old bank can be upgraded
-PRAGMA user_version = 12;
+PRAGMA user_version = 13;
 
 -- Tables needed (full list of rules: README, "Golden rules"):
 --   users       username (unique, ignoring case), password hash, name (what others see),
@@ -38,7 +38,8 @@ PRAGMA user_version = 12;
 --   frozen_accounts, savings_goals, money_requests: the same (version 10)
 --   daily_limits, transfer_categories, password_resets: the same (version 11)
 --   savings_accounts, interest: the same (version 12)
---   number (transfers, entries and interest): which movement of the whole bank it was, one line for all three.
+--   exchange_rates, exchanges, messages: the same (version 13)
+--   number (transfers, entries, interest and exchanges): which movement of the whole bank it was, one line for all four.
 --               Two movements can have the same time, but never the same number
 --
 -- Rules to remember:
@@ -379,3 +380,53 @@ CREATE TABLE interest
 CREATE INDEX interest_account ON interest (account_id, number, amount);
 CREATE TRIGGER interest_no_update BEFORE UPDATE ON interest BEGIN SELECT RAISE(ABORT, 'logs are never changed'); END;
 CREATE TRIGGER interest_no_delete BEFORE DELETE ON interest BEGIN SELECT RAISE(ABORT, 'logs are never deleted'); END;
+
+-- exchange_rates: what one dollar or euro costs in lira, in 1/10000 lira: 421234 = 42.1234.
+-- buy = what the bank pays for it, sell = what the bank wants for it. The newest row counts, old ones stay
+CREATE TABLE exchange_rates
+(
+    id INTEGER PRIMARY KEY,
+    currency TEXT NOT NULL CHECK (currency IN ('USD', 'EUR')),
+    buy INTEGER NOT NULL CHECK (typeof(buy) = 'integer' AND buy > 0),
+    sell INTEGER NOT NULL CHECK (typeof(sell) = 'integer' AND sell > buy),
+    staff_id INTEGER NOT NULL REFERENCES users(id),
+    created_date TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TRIGGER exchange_rates_no_update BEFORE UPDATE ON exchange_rates BEGIN SELECT RAISE(ABORT, 'logs are never changed'); END;
+CREATE TRIGGER exchange_rates_no_delete BEFORE DELETE ON exchange_rates BEGIN SELECT RAISE(ABORT, 'logs are never deleted'); END;
+
+-- exchanges: the fourth log. Two accounts of the same customer, two currencies, two amounts
+CREATE TABLE exchanges
+(
+    id INTEGER PRIMARY KEY,
+    number INTEGER NOT NULL UNIQUE,
+    from_account_id INTEGER NOT NULL REFERENCES accounts(id),
+    request_id TEXT NOT NULL,
+    to_account_id INTEGER NOT NULL REFERENCES accounts(id) CHECK (from_account_id <> to_account_id),
+    rate_id INTEGER NOT NULL REFERENCES exchange_rates(id),
+    from_amount BIGINT NOT NULL CHECK (typeof(from_amount) = 'integer' AND from_amount > 0),
+    to_amount BIGINT NOT NULL CHECK (typeof(to_amount) = 'integer' AND to_amount > 0),
+    from_balance_before BIGINT NOT NULL CHECK (typeof(from_balance_before) = 'integer'),
+    from_balance_after BIGINT NOT NULL CHECK (from_balance_after >= 0 AND from_balance_after = from_balance_before - from_amount),
+    to_balance_before BIGINT NOT NULL CHECK (typeof(to_balance_before) = 'integer' AND to_balance_before >= 0),
+    to_balance_after BIGINT NOT NULL CHECK (to_balance_after = to_balance_before + to_amount),
+    created_date TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now')),
+    UNIQUE (from_account_id, request_id)
+);
+CREATE INDEX exchanges_from ON exchanges (from_account_id, number, from_amount);
+CREATE INDEX exchanges_to ON exchanges (to_account_id, number, to_amount);
+CREATE TRIGGER exchanges_no_update BEFORE UPDATE ON exchanges BEGIN SELECT RAISE(ABORT, 'logs are never changed'); END;
+CREATE TRIGGER exchanges_no_delete BEFORE DELETE ON exchanges BEGIN SELECT RAISE(ABORT, 'logs are never deleted'); END;
+
+-- messages: what a customer and the bank wrote to each other. staff_id: who answered, empty = the customer wrote it
+CREATE TABLE messages
+(
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    staff_id INTEGER REFERENCES users(id),
+    text TEXT NOT NULL CHECK (length(text) BETWEEN 1 AND 300),
+    created_date TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX messages_user ON messages (user_id, id);
+CREATE TRIGGER messages_no_update BEFORE UPDATE ON messages BEGIN SELECT RAISE(ABORT, 'messages are never changed'); END;
+CREATE TRIGGER messages_no_delete BEFORE DELETE ON messages BEGIN SELECT RAISE(ABORT, 'messages are never deleted'); END;

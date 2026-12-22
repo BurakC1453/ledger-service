@@ -23,6 +23,7 @@
     </nav>
     <div class="who">
       <span class="badge hold">Staff</span>
+      <button type="button" class="small round" data-section="messages" aria-label="Messages"><svg class="icon" aria-hidden="true"><use href="/icons.svg#chat"></use></svg><span>Messages</span></button>
       <button type="button" class="small round" data-section="profile" aria-label="Profile"><svg class="icon" aria-hidden="true"><use href="/icons.svg#person"></use></svg><span>Profile</span></button>
       <button type="button" id="log-out" class="small">Log out</button>
     </div>
@@ -45,6 +46,16 @@
         </div>
         <div id="check-result"></div>
       </div>
+      <h2>Exchange rates</h2>
+      <div class="card">
+        <div id="rate-list"></div>
+        <form id="rate-form" class="inline above">
+          <select name="currency" aria-label="Currency"><option>USD</option><option>EUR</option></select>
+          <input name="buy" inputmode="decimal" placeholder="we buy for, like 42,10" aria-label="We buy for" autocomplete="off" required>
+          <input name="sell" inputmode="decimal" placeholder="we sell for, like 42,90" aria-label="We sell for" autocomplete="off" required>
+          <button type="submit" class="primary">Set the rate</button>
+        </form>
+      </div>
       <h2>New passwords given by the staff</h2>
       <div id="reset-list"></div>
     </section>
@@ -61,6 +72,13 @@
       <div id="new-password"></div>
       <div id="account-list"></div>
       <div id="history"></div>
+    </section>
+
+    <section id="messages" hidden>
+      <div class="page-head"><div><h1>Messages</h1><p class="muted">What customers wrote to the bank. Who waits longest is at the top.</p></div></div>
+      <div class="message-place"></div>
+      <div id="message-list"></div>
+      <div id="conversation"></div>
     </section>
 
     <section id="hold" hidden>

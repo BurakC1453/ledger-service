@@ -1,13 +1,14 @@
 import { db } from './db.mjs';
 
-// Every movement of money gets the next number, deposits, withdrawals, transfers and interest in one line.
+// Every movement of money gets the next number, deposits, withdrawals, transfers, interest and exchanges in one line.
 // The clock can't do this: two movements can happen in the same millisecond. Use it inside change()
 export function nextNumber() {
   return db.prepare(`
     SELECT 1 + MAX(
       (SELECT COALESCE(MAX(number), 0) FROM entries),
       (SELECT COALESCE(MAX(number), 0) FROM transfers),
-      (SELECT COALESCE(MAX(number), 0) FROM interest)
+      (SELECT COALESCE(MAX(number), 0) FROM interest),
+      (SELECT COALESCE(MAX(number), 0) FROM exchanges)
     ) AS number
   `).get().number;
 }
@@ -20,6 +21,8 @@ export function checkLog(accountId, balance) {
       (SELECT COALESCE(SUM(CASE type WHEN 'withdrawal' THEN -amount ELSE amount END), 0) FROM entries WHERE account_id = :id)
       + (SELECT COALESCE(SUM(amount), 0) FROM transfers WHERE receiver_account_id = :id)
       + (SELECT COALESCE(SUM(amount), 0) FROM interest WHERE account_id = :id)
+      + (SELECT COALESCE(SUM(to_amount), 0) FROM exchanges WHERE to_account_id = :id)
+      - (SELECT COALESCE(SUM(from_amount), 0) FROM exchanges WHERE from_account_id = :id)
       - (SELECT COALESCE(SUM(amount), 0) FROM transfers WHERE sender_account_id = :id) AS total
   `).get({ id: accountId });
   if (total !== balance) throw new Error(`account ${accountId}: the balance is ${balance}, but its log says ${total}`);

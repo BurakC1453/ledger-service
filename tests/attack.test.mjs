@@ -1438,14 +1438,14 @@ attack('building the bank on a new computer never touches a bank that is already
   // An old bank is reported, not deleted
   bank.db.exec('PRAGMA user_version = 7');
   const old = await bank.tool('check-setup').then(() => undefined, (error) => error);
-  assert.match(old.stdout, /NO {4}the bank has old tables \(version 7, needs 12\)[\s\S]*reset-db\.bat/);
+  assert.match(old.stdout, /NO {4}the bank has old tables \(version 7, needs 13\)[\s\S]*reset-db\.bat/);
   assert.equal(bank.balance(ali), 1000);
 });
 
 attack('a new bank is built with Node alone, with every table of schema.sql', async (bank) => {
   const fresh = join(bank.dir, 'fresh.db');
   const made = await bank.tool('build-db', '--if-missing', { BANK_DB: fresh });
-  assert.match(made, /An empty bank was built \(tables version 12\)/);
+  assert.match(made, /An empty bank was built \(tables version 13\)/);
   const tables = (file) => {
     const db = new DatabaseSync(file, { readOnly: true });
     const rows = db.prepare("SELECT type, name, sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY name").all().map((row) => ({ ...row }));
@@ -1811,8 +1811,8 @@ async function oldBank(bank, version = 8) {
   await bank.cash('withdrawals', ali, 100, 'W-old');
   const file = join(bank.dir, 'old.db');
   const db = new DatabaseSync(file);
-  let text = schemaText().replace('user_version = 12', `user_version = ${version}`);
-  for (let newer = version + 1; newer <= 12; newer++) {
+  let text = schemaText().replace('user_version = 13', `user_version = ${version}`);
+  for (let newer = version + 1; newer <= 13; newer++) {
     assert.ok(text.includes(upgradeText(newer)), `schema.sql and upgrades/${newer}.sql are not the same`);
     text = text.replace(upgradeText(newer), '');
   }
@@ -1832,9 +1832,9 @@ attack('an old bank gets the new tables: nothing is lost, and there is a backup'
   assert.equal(before[0].length, 2);
   db.close();
   const check = await refusal(bank.tool('check-setup', { BANK_DB: file }));
-  assert.match(check.stdout, /old tables \(version 8, needs 12\)[\s\S]*nothing is lost/);
+  assert.match(check.stdout, /old tables \(version 8, needs 13\)[\s\S]*nothing is lost/);
 
-  assert.match(await bank.tool('upgrade-db', { BANK_DB: file }), /Upgraded to version 12/);
+  assert.match(await bank.tool('upgrade-db', { BANK_DB: file }), /Upgraded to version 13/);
   const after = new DatabaseSync(file, { readOnly: true });
   assert.deepEqual(contents(after), before);
   assert.deepEqual(shape(after), shape(bank.db), 'an upgraded bank is not the same as a new one');
@@ -1867,7 +1867,7 @@ attack('an upgrade that changes old data is undone', async (bank) => {
   const { db, file } = await oldBank(bank);
   // A copy of the upgrade program, with a mistake in it: everybody gets 1 kuruş
   for (const folder of ['tools', 'src', 'db', 'db/upgrades']) mkdirSync(join(bank.dir, 'copy', folder), { recursive: true });
-  for (const name of ['tools/upgrade-db.mjs', 'src/backup.mjs', 'db/upgrades/9.sql', 'db/upgrades/10.sql', 'db/upgrades/11.sql', 'db/upgrades/12.sql']) copyFileSync(join(root, name), join(bank.dir, 'copy', name));
+  for (const name of ['tools/upgrade-db.mjs', 'src/backup.mjs', 'db/upgrades/9.sql', 'db/upgrades/10.sql', 'db/upgrades/11.sql', 'db/upgrades/12.sql', 'db/upgrades/13.sql']) copyFileSync(join(root, name), join(bank.dir, 'copy', name));
   writeFileSync(join(bank.dir, 'copy', 'db', 'upgrades', '10.sql'), `${upgradeText(10)}\nUPDATE accounts SET balance = balance + 1;`);
   const [before, shapeBefore] = [contents(db), shape(db)];
   const program = spawn(process.execPath, [join(bank.dir, 'copy', 'tools', 'upgrade-db.mjs')], { env: { ...process.env, BANK_DB: file } });
@@ -1882,12 +1882,12 @@ attack('an upgrade that changes old data is undone', async (bank) => {
 
 attack('an upgrade that fails in the middle leaves the bank exactly as it was', async (bank) => {
   const { db, file } = await oldBank(bank);
-  db.exec('CREATE TABLE interest (something TEXT)'); // the last new table can't be made any more
+  db.exec('CREATE TABLE messages (something TEXT)'); // the last new table can't be made any more
   const [before, shapeBefore] = [contents(db), shape(db)];
   assert.match((await refusal(bank.tool('upgrade-db', { BANK_DB: file }))).stderr, /did not work, the bank is as it was/);
   assert.deepEqual([contents(db), shape(db), db.prepare('PRAGMA user_version').get().user_version], [before, shapeBefore, 8]);
   // Tables it doesn't know: hands off
-  for (const version of [7, 13]) {
+  for (const version of [7, 14]) {
     db.exec(`PRAGMA user_version = ${version}`);
     assert.match((await refusal(bank.tool('upgrade-db', { BANK_DB: file }))).stderr, /Nothing was changed/);
     assert.deepEqual(shape(db), shapeBefore);
@@ -2572,4 +2572,165 @@ attack('one savings account per currency, and it shows what it earned so far', {
   await bank.transfer(ali, { senderId: savings, receiverId: ali.accountId, amount: 1_000_000, shownBalance: 1_000_000 });
   assert.equal((await act(bank, ali, `/accounts/${savings}/close`)).status, 200);
   assert.equal((await act(bank, ali, '/accounts', { currency: 'TRY', savings: true })).status, 201);
+});
+
+// ---------- Case 33: exchange lira, dollars and euros ----------
+
+const newRate = (bank, staff, currency, buy, sell, password = staff.password) => bank.send('POST', '/staff/exchange-rates', { token: staff.token, body: { currency, buy, sell, password } });
+const rateIdOf = (bank, currency) => bank.db.prepare('SELECT MAX(id) AS id FROM exchange_rates WHERE currency = ?').get(currency).id;
+const swap = (bank, who, fromId, toId, amount, more = {}) => act(bank, who, '/exchanges', {
+  fromId, toId, amount, shownBalance: bank.balance({ accountId: fromId }), rateId: rateIdOf(bank, 'USD'), requestId: randomUUID(), password: PASSWORD, ...more,
+});
+
+attack('an exchange moves both amounts exactly once, at the rate on the screen', { servers: 4 }, async (bank) => {
+  const ali = await bank.customer('ali', 500_000);
+  const dollars = (await act(bank, ali, '/accounts', { currency: 'USD' })).body.accountId;
+  const zeynep = await bank.staff();
+  assert.match((await swap(bank, ali, ali.accountId, dollars, 1000)).body.error, /no rate/);
+  assert.equal((await newRate(bank, zeynep, 'USD', 420_000, 430_000)).status, 201);
+  // 1000.00 lira / 43 = 23.2558 dollars, and 20.00 dollars x 42 = 840.00 lira
+  const answers = await many(3, () => swap(bank, ali, ali.accountId, dollars, 100_000, { requestId: 'one', shownBalance: 500_000 }));
+  assert.ok(answers.every(({ status, body }) => status === 201 && body.received === 2325 && body.balance === 400_000), JSON.stringify(answers.map((a) => a.body)));
+  assert.equal((await swap(bank, ali, ali.accountId, dollars, 100_001, { requestId: 'one' })).status, 400);
+  assert.deepEqual((await swap(bank, ali, dollars, ali.accountId, 2000)).body, { received: 84_000, balance: 325 });
+  assert.deepEqual([bank.balance(ali), bank.balance({ accountId: dollars })], [484_000, 325]);
+
+  // The rate changed after the screen showed it
+  const old = rateIdOf(bank, 'USD');
+  await newRate(bank, zeynep, 'USD', 425_000, 435_000);
+  assert.match((await swap(bank, ali, ali.accountId, dollars, 1000, { rateId: old })).body.error, /rate has changed/);
+  assert.match((await swap(bank, ali, ali.accountId, dollars, 1000, { shownBalance: 1 })).body.error, /balance has changed/);
+
+  // It's in the history, the statement and the check, but it's not income or spending
+  const { rows } = (await get(bank, `/accounts/${dollars}/history`, ali.token)).body;
+  assert.deepEqual(rows.map((row) => [row.type, row.amount, row.balance]), [['exchanged out', 2000, 325], ['exchanged in', 2325, 2325]]);
+  const paper = (await get(bank, `/accounts/${dollars}/statement?from=${localDay(-1)}&to=${localDay()}`, ali.token)).body;
+  assert.deepEqual([paper.moneyIn, paper.moneyOut, paper.closing], [2325, 2000, 325]);
+  assert.deepEqual((await get(bank, '/overview', ali.token)).body.days.map((day) => [day.currency, day.moneyIn, day.moneyOut]), [['TRY', 500_000, 0]]);
+  assert.match(await bank.tool('history', String(dollars)), /exchanged out .* with account/);
+  assert.deepEqual(bank.wrongAccounts(), []);
+  assert.throws(() => bank.db.exec('UPDATE exchanges SET to_amount = 1'), /never changed/);
+  assert.throws(() => bank.db.exec('DELETE FROM exchanges'), /never deleted/);
+  // Other movements still get their own number after it
+  assert.equal((await bank.cash('deposits', ali, 100)).status, 201);
+  assert.equal(bank.errors, '');
+});
+
+attack('nobody wins money by exchanging, not with circles and not with tiny amounts', async (bank) => {
+  const ali = await bank.customer('ali', 10_000);
+  const dollars = (await act(bank, ali, '/accounts', { currency: 'USD' })).body.accountId;
+  const zeynep = await bank.staff();
+  await newRate(bank, zeynep, 'USD', 429_999, 430_000); // the smallest difference there is
+  for (let i = 0; i < 5; i++) {
+    const before = bank.balance(ali);
+    const { received } = (await swap(bank, ali, ali.accountId, dollars, 44 + i)).body; // about 1 cent
+    await swap(bank, ali, dollars, ali.accountId, received);
+    assert.ok(bank.balance(ali) < before, `round ${i} won money`);
+  }
+  assert.match((await swap(bank, ali, ali.accountId, dollars, 42)).body.error, /too little/);
+  // 1 cent = 42.9999 kuruş: the customer gets 42, never 43
+  await swap(bank, ali, ali.accountId, dollars, 100);
+  assert.equal((await swap(bank, ali, dollars, ali.accountId, 1)).body.received, 42);
+  // A sum that is too big for a normal number: with one, this is 1 cent wrong
+  bank.give(ali, 9_000_000_000_000_000 - bank.balance(ali));
+  const { received } = (await swap(bank, ali, ali.accountId, dollars, 8_999_999_999_999_898)).body;
+  assert.equal(received, Number(8_999_999_999_999_898n * 10_000n / 430_000n));
+  assert.deepEqual(bank.wrongAccounts(), []);
+});
+
+attack('exchanging needs the password, my own two accounts and two currencies', async (bank) => {
+  const ali = await bank.customer('ali', 10_000);
+  const ayse = await bank.customer('ayse', 10_000, 'USD');
+  const open = async (currency) => (await act(bank, ali, '/accounts', { currency })).body.accountId;
+  const [dollars, euros, lira] = [await open('USD'), await open('EUR'), await open('TRY')];
+  const zeynep = await bank.staff();
+  await newRate(bank, zeynep, 'USD', 420_000, 430_000);
+  const from = ali.accountId;
+  assert.deepEqual([(await swap(bank, ali, from, dollars, 1000, { password: undefined })).status, (await swap(bank, ali, from, dollars, 1000, { password: 'wrong' })).status], [403, 403]);
+  assert.equal((await swap(bank, ali, from, ayse.accountId, 1000)).body.error, 'account not found');
+  assert.equal((await swap(bank, ali, ayse.accountId, from, 1000)).body.error, 'account not found');
+  for (const [a, b] of [[from, lira], [dollars, euros], [from, from]]) assert.match((await swap(bank, ali, a, b, 1000)).body.error, /one of the two accounts must be in lira/);
+  assert.match((await swap(bank, ali, from, euros, 1000)).body.error, /no rate/);
+  for (const amount of [0, -5, 1.5, '5', 10_001]) assert.equal((await swap(bank, ali, from, dollars, amount)).status, 400);
+  await act(bank, ali, `/accounts/${from}/freeze`);
+  assert.match((await swap(bank, ali, from, dollars, 1000)).body.error, /frozen/);
+  await act(bank, ali, `/accounts/${from}/unfreeze`, { password: PASSWORD });
+  await act(bank, ali, `/accounts/${dollars}/close`);
+  assert.equal((await swap(bank, ali, from, dollars, 1000)).body.error, 'account is closed');
+  assert.deepEqual([bank.balance(ali), bank.balance(ayse)], [10_000, 10_000]);
+});
+
+attack('only the staff sets rates, and not far from the last 24 hours', async (bank) => {
+  const ali = await bank.customer('ali', 10_000);
+  const dollars = (await act(bank, ali, '/accounts', { currency: 'USD' })).body.accountId;
+  const zeynep = await bank.staff();
+  assert.equal((await newRate(bank, { token: ali.token, password: PASSWORD }, 'USD', 1, 2)).status, 403);
+  assert.equal((await newRate(bank, zeynep, 'USD', 420_000, 430_000, 'wrong')).status, 403);
+  for (const [currency, buy, sell] of [['TRY', 1, 2], ['USD', 0, 2], ['USD', 2, 2], ['USD', 3, 2], ['USD', 1.5, 2], ['USD', '1', 2], ['USD', 1, 100_000_001]]) assert.equal((await newRate(bank, zeynep, currency, buy, sell)).status, 400);
+  // A typing mistake that nobody used yet
+  assert.equal((await newRate(bank, zeynep, 'USD', 42_000, 43_000)).status, 201);
+  assert.equal((await newRate(bank, zeynep, 'USD', 420_000, 430_000)).status, 201);
+  await swap(bank, ali, ali.accountId, dollars, 1000);
+  bank.db.exec("DROP TRIGGER exchange_rates_no_update; UPDATE exchange_rates SET created_date = datetime('now', '-3 days')");
+  // From now on: 20% a day, also in small steps, and also when the last rate is old
+  assert.match((await newRate(bank, zeynep, 'USD', 510_000, 520_000)).body.error, /20%/);
+  assert.equal((await newRate(bank, zeynep, 'USD', 480_000, 490_000)).status, 201);
+  assert.equal((await newRate(bank, zeynep, 'USD', 570_000, 580_000)).status, 201);
+  assert.match((await newRate(bank, zeynep, 'USD', 600_000, 610_000)).body.error, /20%/);
+  assert.deepEqual((await get(bank, '/exchange-rates', ali.token)).body.map(({ currency, buy, sell }) => [currency, buy, sell]), [['USD', 570_000, 580_000]]);
+  assert.equal(bank.db.prepare('SELECT COUNT(DISTINCT staff_id) AS n FROM exchange_rates').get().n, 1);
+});
+
+attack('exchanged money counts for the interest', async (bank) => {
+  const ali = await bank.customer('ali', 100_000);
+  const savings = await openSavings(bank, ali, 'USD');
+  await newRate(bank, await bank.staff(), 'USD', 420_000, 430_000);
+  fromThePast(bank, savings, [['2026-09-30 12:00', 1_000_000]]);
+  await swap(bank, ali, savings, ali.accountId, 1_000_000); // all of it leaves today: today earns nothing
+  const [{ savings: { soFar } }] = (await get(bank, '/accounts', ali.token)).body.filter((account) => account.id === savings);
+  assert.equal(soFar, Math.floor((Number(localDay().slice(8)) - 1) * 1_000_000 * 200 / 3_650_000));
+});
+
+// ---------- Case 34: messages between customers and the bank ----------
+
+attack('a customer and the bank write to each other, and nobody else reads it', async (bank) => {
+  const ali = await bank.customer('ali', 0, 'TRY', 'Ali Yılmaz');
+  const ayse = await bank.customer('ayse');
+  const zeynep = await bank.staff();
+  const write = (who, text) => act(bank, who, '/messages', { text });
+  const reply = (text, lastSeen, token = zeynep.token, id = ali.userId) => bank.send('POST', `/staff/messages/${id}`, { token, body: { text, lastSeen } });
+  assert.equal((await write(ali, '  Kartım nerede? <b>x</b>  ')).status, 201);
+  for (const text of ['', '  ', undefined, 5, 'x'.repeat(301), 'a\u202eb']) assert.equal((await write(ali, text)).status, 400);
+  assert.equal((await write(ali, '🏠'.repeat(300))).status, 201);
+  assert.deepEqual((await get(bank, '/messages', ayse.token)).body, []);
+  assert.equal((await get(bank, '/staff/overview', zeynep.token)).body.messages, 1);
+  for (const path of ['/staff/messages', `/staff/messages/${ali.userId}`]) assert.equal((await get(bank, path, ayse.token)).status, 403);
+  assert.equal((await reply('x', 1, ayse.token)).status, 403);
+
+  // The answer must fit the newest message, and two colleagues don't both answer
+  const seen = (await get(bank, `/staff/messages/${ali.userId}`, zeynep.token)).body;
+  assert.deepEqual([seen.length, seen[0].text], [2, 'Kartım nerede? <b>x</b>']);
+  assert.match((await reply('Hangi kart?', seen[0].id)).body.error, /newer message/);
+  assert.equal(count(await many(5, () => reply('Hangi kart?', seen[1].id)), 201), 1);
+  assert.equal((await reply('Hello?', 1, zeynep.token, ayse.userId)).status, 400);
+  const mine = (await get(bank, '/messages', ali.token)).body;
+  assert.deepEqual([mine.length, mine[2].fromBank, mine[2].text, Object.keys(mine[2]).join()], [3, true, 'Hangi kart?', 'fromBank,text,date']);
+  assert.equal((await news(bank, ali)).rows[0].type, 'answer');
+  assert.equal((await get(bank, '/staff/overview', zeynep.token)).body.messages, 0);
+  assert.throws(() => bank.db.exec("UPDATE messages SET text = 'x'"), /never changed/);
+  assert.throws(() => bank.db.exec('DELETE FROM messages'), /never deleted/);
+});
+
+attack('nobody can bury the staff in messages, and who waits longest is first', async (bank) => {
+  const [ali, ayse, mehmet] = [await bank.customer('ali'), await bank.customer('ayse'), await bank.customer('mehmet')];
+  const zeynep = await bank.staff();
+  assert.equal(count(await many(25, () => act(bank, ali, '/messages', { text: 'hey' })), 201), 20);
+  for (const who of [ayse, mehmet]) await act(bank, who, '/messages', { text: 'hi' });
+  const list = async () => (await get(bank, '/staff/messages', zeynep.token)).body.map((row) => [row.username, row.waiting]);
+  assert.deepEqual(await list(), [['ali', true], ['ayse', true], ['mehmet', true]]);
+  const last = (await get(bank, `/staff/messages/${ali.userId}`, zeynep.token)).body.at(-1).id;
+  await bank.send('POST', `/staff/messages/${ali.userId}`, { token: zeynep.token, body: { text: 'yes?', lastSeen: last } });
+  assert.deepEqual(await list(), [['ayse', true], ['mehmet', true], ['ali', false]]);
+  bank.db.exec("DROP TRIGGER messages_no_update; UPDATE messages SET created_date = datetime('now', '-25 hours')");
+  assert.equal((await act(bank, ali, '/messages', { text: 'hey' })).status, 201);
 });

@@ -1,4 +1,4 @@
-import { CATEGORIES, amountText, ask, askPassword, askText, dayText, el, logOut, menu, needLogin, needsSameId, newRequestId, parseMoney, say, stateBadge, sure, table, thisAtm, when, withNote } from './api.js';
+import { CATEGORIES, amountText, chat, exchangeRateText, ask, askPassword, askText, dayText, el, logOut, menu, needLogin, needsSameId, newRequestId, parseMoney, say, stateBadge, sure, table, thisAtm, when, withNote } from './api.js';
 import { dayChart } from './chart.js';
 import { showProfile } from './profile.js';
 import { showStatement } from './statement.js';
@@ -7,8 +7,8 @@ needLogin('customer');
 
 let accounts = [];
 const messageOf = (section) => document.querySelector(`#${section} .message-place`);
-const OUT = ['sent', 'withdrawal'];
-const WHAT = { sent: 'Sent', received: 'Received', deposit: 'Deposit', withdrawal: 'Withdrawal', 'money back': 'Money back', interest: 'Interest' };
+const OUT = ['sent', 'withdrawal', 'exchanged out'];
+const WHAT = { sent: 'Sent', received: 'Received', deposit: 'Deposit', withdrawal: 'Withdrawal', 'money back': 'Money back', interest: 'Interest', 'exchanged out': 'Exchanged', 'exchanged in': 'Exchanged' };
 
 // The accounts, as the bank has them right now
 async function loadAccounts() {
@@ -152,11 +152,71 @@ async function showAccounts() {
       el('button', { type: 'button', class: 'small', onclick: () => showHistory(a) }, 'History')), 'end'],
   ], 'You have no account yet. Open one with the button above.'));
   try {
+    showExchange(await ask('GET', '/exchange-rates'));
     showLimits(await ask('GET', '/limits'));
   } catch (error) {
     say(messageOf('accounts'), error.message);
   }
 }
+
+// ---------- Exchange ----------
+
+const exchangeForm = document.getElementById('exchange-form');
+let exchangeId = newRequestId();
+let exchangeRates = [];
+
+function showExchange(rates) {
+  exchangeRates = rates;
+  document.getElementById('exchange-rates').replaceChildren(rates.length === 0
+    ? el('p', { class: 'muted' }, 'The bank has not set a rate yet.')
+    : table(rates, [
+      ['Currency', (r) => el('strong', {}, r.currency)],
+      ['You get for one', (r) => `${exchangeRateText(r.buy)} ₺`, 'num'],
+      ['You pay for one', (r) => `${exchangeRateText(r.sell)} ₺`, 'num'],
+      ['Since', (r) => when(r.date), 'num'],
+    ]));
+  accountChoice(exchangeForm.from);
+  accountChoice(exchangeForm.to);
+  // Start with two accounts that fit together
+  if (exchangeForm.from.value === exchangeForm.to.value) {
+    const from = accounts.find((a) => String(a.id) === exchangeForm.from.value);
+    const fits = accounts.find((a) => a.status === 'active' && (a.currency === 'TRY') !== (from?.currency === 'TRY'));
+    if (fits) exchangeForm.to.value = fits.id;
+  }
+}
+
+exchangeForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const place = messageOf('accounts');
+  const fail = (text) => { say(place, text); window.scrollTo(0, 0); };
+  const amount = parseMoney(exchangeForm.amount.value);
+  if (amount === null || amount === 0) return fail('please write the amount like 250 or 250,50');
+  const [from, to] = [exchangeForm.from, exchangeForm.to].map((select) => accounts.find((a) => String(a.id) === select.value));
+  if (!from || !to || (from.currency === 'TRY') === (to.currency === 'TRY')) return fail('choose one account in lira and one in dollars or euros');
+  const rate = exchangeRates.find((r) => r.currency === (from.currency === 'TRY' ? to.currency : from.currency));
+  if (rate === undefined) return fail('the bank has no rate for this currency yet');
+  // The same sum as in the bank (src/exchange.mjs), rounded down. The bank's own answer is the one that counts
+  const received = Number(from.currency === 'TRY' ? BigInt(amount) * 10_000n / BigInt(rate.sell) : BigInt(amount) * BigInt(rate.buy) / 10_000n);
+  if (!await sure('Exchange this money?', [['You give', `${amountText(amount, from.currency)} · No. ${from.id}`], ['You get', `${amountText(received, to.currency)} · No. ${to.id}`],
+    ['Rate', `1 ${rate.currency} = ${exchangeRateText(from.currency === 'TRY' ? rate.sell : rate.buy)} ₺`], "It can't be taken back. Exchanging it back costs money, because the bank sells for more than it buys."], 'Continue')) return;
+  const password = await askPassword('Exchanging needs your password', 'Exchange');
+  if (password === null) return;
+  let text;
+  let good = false;
+  try {
+    const answer = await ask('POST', '/exchanges', { fromId: from.id, toId: to.id, amount, shownBalance: from.balance, rateId: rate.id, requestId: exchangeId, password });
+    text = `You got ${amountText(answer.received, to.currency)}.`;
+    good = true;
+    exchangeId = newRequestId();
+    exchangeForm.amount.value = '';
+  } catch (error) {
+    if (!needsSameId(error)) exchangeId = newRequestId();
+    text = error.message;
+  }
+  await showAccounts();
+  say(place, text, good ? 'good' : 'bad');
+  window.scrollTo(0, 0);
+});
 
 function showLimits(limits) {
   document.getElementById('limits').replaceChildren(table(limits, [
@@ -598,6 +658,7 @@ const NEWS = {
   locked: () => ['Somebody typed your password wrong 3 times. That address has to wait 15 minutes', 'bad'],
   'order paid': (n) => [`Your standing order paid ${amountText(n.amount, n.currency)}`, 'accent'],
   'order failed': (n) => [`Your standing order of ${amountText(n.amount, n.currency)} did not work. Is there enough money, is the account not frozen, and is your daily limit high enough? It is tried on 3 days`, 'bad'],
+  answer: () => ['The bank answered your message, see below', 'accent'],
   interest: (n) => [`Your savings earned ${amountText(n.amount, n.currency)} interest`, 'good'],
   asked: (n) => [`${n.name} asks you for ${amountText(n.amount, n.currency)}. Answer it on the Send money page`, 'accent'],
   refused: (n) => [`Your request for ${amountText(n.amount, n.currency)} was refused`, 'bad'],
@@ -614,7 +675,36 @@ function showUnseen(unseen) {
   count.hidden = unseen === 0;
 }
 
+async function showMessages() {
+  try {
+    const messages = await ask('GET', '/messages');
+    document.getElementById('my-messages').replaceChildren(messages.length === 0 ? el('p', { class: 'muted' }, 'A question, or something is wrong? Write to us.')
+      : chat(messages, (m) => !m.fromBank, (m) => (m.fromBank ? 'Ledger Bank' : 'You')));
+  } catch (error) {
+    say(messageOf('news'), error.message);
+  }
+}
+
+document.getElementById('message-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const form = event.target;
+  const button = form.querySelector('button');
+  button.disabled = true;
+  try {
+    await ask('POST', '/messages', { text: form.text.value });
+    form.reset();
+    say(messageOf('news'), '');
+    await showMessages();
+  } catch (error) {
+    say(messageOf('news'), error.message);
+    window.scrollTo(0, 0);
+  } finally {
+    button.disabled = false;
+  }
+});
+
 async function showNews() {
+  showMessages();
   try {
     const { rows } = await ask('GET', '/notifications');
     document.getElementById('news-list').replaceChildren(rows.length === 0 ? el('div', { class: 'empty' }, 'Nothing new.')

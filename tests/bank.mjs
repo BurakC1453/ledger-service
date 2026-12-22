@@ -152,6 +152,8 @@ export async function startBank({ servers = 1, loginLimit = 100_000, messageLimi
       (SELECT COALESCE(SUM(CASE type WHEN 'withdrawal' THEN -amount ELSE amount END), 0) FROM entries WHERE account_id = accounts.id)
       + (SELECT COALESCE(SUM(amount), 0) FROM transfers WHERE receiver_account_id = accounts.id)
       + (SELECT COALESCE(SUM(amount), 0) FROM interest WHERE account_id = accounts.id)
+      + (SELECT COALESCE(SUM(to_amount), 0) FROM exchanges WHERE to_account_id = accounts.id)
+      - (SELECT COALESCE(SUM(from_amount), 0) FROM exchanges WHERE from_account_id = accounts.id)
       - (SELECT COALESCE(SUM(amount), 0) FROM transfers WHERE sender_account_id = accounts.id)
   `).all();
   bank.total = () => db.prepare('SELECT COALESCE(SUM(balance), 0) AS total FROM accounts').get().total;

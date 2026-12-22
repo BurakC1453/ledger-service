@@ -10,10 +10,12 @@ import { createUser } from './create-user.mjs';
 import { listLimits, setLimit } from './daily-limit.mjs';
 import { db } from './db.mjs';
 import { closeInvestigation, deposit, openInvestigations } from './deposit.mjs';
+import { exchange, listExchangeRates, setRate } from './exchange.mjs';
 import { freeze, unfreeze } from './freeze.mjs';
 import { checkOwner, checkSession, endAllSessions, endSession, findSession, startSession } from './guard.mjs';
 import { floodLimit, readLimit } from './limits.mjs';
 import { limitTries, login } from './login.mjs';
+import { answer, conversation, conversations, writeToBank } from './messages.mjs';
 import { askForMoney, cancelRequest, listRequests, payRequest, refuseRequest } from './money-requests.mjs';
 import { markSeen, notifications } from './notifications.mjs';
 import { nameAccount, openAccount, setGoal } from './open-account.mjs';
@@ -160,6 +162,33 @@ app.post('/accounts', async (req, res) => {
 app.get('/rates', (req, res) => {
   checkSession(tokenFrom(req));
   res.json(RATES);
+});
+
+// Dollars and euros: what the bank pays (buy) and wants (sell), in 1/10000 lira
+app.get('/exchange-rates', (req, res) => {
+  checkSession(tokenFrom(req), null);
+  res.json(listExchangeRates());
+});
+
+// Exchange between two of my own accounts, always with the password
+app.post('/exchanges', async (req, res) => {
+  const token = tokenFrom(req);
+  const userId = checkSession(token);
+  checkOwner(userId, req.body.fromId);
+  checkOwner(userId, req.body.toId);
+  res.status(201).json(await exchange(req.body, () => {
+    if (req.body.password === undefined) throw new BankError('please type your password to exchange money', 403);
+    return approve(userId, token, req.body.password);
+  }));
+});
+
+// Write to the bank, and read what it answered
+app.get('/messages', (req, res) => {
+  res.json(conversation(checkSession(tokenFrom(req))));
+});
+app.post('/messages', async (req, res) => {
+  await writeToBank(checkSession(tokenFrom(req)), req.body.text);
+  res.status(201).json({ message: 'sent' });
 });
 
 // See my accounts. savings = the rate and this month's interest so far. onHold = withdrawals where we don't know yet if the cash came out
@@ -385,6 +414,27 @@ app.post('/staff/users/:id/password', async (req, res) => {
 app.get('/staff/resets', (req, res) => {
   staffOnly(req);
   res.json(listResets());
+});
+
+// A new exchange rate, with the staff member's own password
+app.post('/staff/exchange-rates', async (req, res) => {
+  const staffId = staffOnly(req);
+  await approve(staffId, tokenFrom(req), req.body.password);
+  await setRate(staffId, req.body.currency, req.body.buy, req.body.sell);
+  res.status(201).json({ message: 'saved' });
+});
+
+app.get('/staff/messages', (req, res) => {
+  staffOnly(req);
+  res.json(conversations());
+});
+app.get('/staff/messages/:id', (req, res) => {
+  staffOnly(req);
+  res.json(conversation(numberFrom(req.params.id), true));
+});
+app.post('/staff/messages/:id', async (req, res) => {
+  await answer(staffOnly(req), numberFrom(req.params.id), req.body.text, req.body.lastSeen);
+  res.status(201).json({ message: 'sent' });
 });
 
 // Money on hold: the ATM never said if the cash came out

@@ -35,6 +35,8 @@ function interestOf(accountId, month, rate) {
       UNION ALL SELECT number, created_date, sender_balance_after FROM transfers WHERE sender_account_id = :id
       UNION ALL SELECT number, created_date, receiver_balance_after FROM transfers WHERE receiver_account_id = :id
       UNION ALL SELECT number, created_date, balance_after FROM interest WHERE account_id = :id
+      UNION ALL SELECT number, created_date, from_balance_after FROM exchanges WHERE from_account_id = :id
+      UNION ALL SELECT number, created_date, to_balance_after FROM exchanges WHERE to_account_id = :id
     ) ORDER BY number
   `).all({ id: accountId });
   const { last } = db.prepare("SELECT min(date(:month || '-01', '+1 month', '-1 day'), date('now', 'localtime')) AS last").get({ month });

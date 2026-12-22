@@ -322,3 +322,49 @@ catches it, or the money comes a minute later), and 3 were gaps in my tests: mid
 | 20% / 2% / 1% | any other rate |
 | closing the account in the middle of a month loses that month's interest (the page says so first) | pay it for the days until then |
 | no tax on the interest | real banks in Turkey take some of it for the state |
+
+---
+
+# Sixth round: cases #33 and #34, while you were in class
+
+## #33 Exchange lira, dollars and euros
+
+The staff sets two rates on its Overview: what the bank **pays** for a dollar and what it **wants** for one. For example 42,10 and 42,90.
+Customers exchange between their own accounts on the Accounts page.
+
+| Rule | Why |
+|---|---|
+| the bank always sells for more than it buys | otherwise you exchange in circles and win every time |
+| always rounded down | otherwise a thousand tiny exchanges win a thousand kuruş |
+| you get the rate you saw, or an error | the staff can change it while you read the screen |
+| always with the password | "1000 without a password" counts per currency. A thief could take 1000 lira, exchange the rest and take 1000 dollars too |
+| a rate that somebody used can move at most 20% in 24 hours | a typing mistake (4,21 instead of 42,1), or a dishonest staff member with a friend, would empty the bank |
+
+**Why no rates from the internet?** The bank would need another company's website, and would stop or be wrong whenever that one is.
+You also said nothing leaves localhost.
+
+**Where do the dollars come from?** Nowhere. A real bank has its own pile of dollars, this one acts as if it always had enough.
+It has its own log, the fourth one, so the check of every account still works.
+
+## #34 Messages with the bank
+
+A customer writes at the bottom of the notifications page (the bell). The staff has a Messages page, and who waits longest is at the top.
+
+| Rule | Why |
+|---|---|
+| at most 20 messages in 24 hours per customer | nobody can bury the staff |
+| an answer only works if the staff saw the newest message | two colleagues don't both answer, and nobody answers an old question |
+| the customer sees "Ledger Bank", colleagues see the name | customers don't need to know who works here |
+| messages are never changed or deleted | later nobody can say "I never wrote that" |
+
+**Tests:** 168 attacks now. I broke 35 of the new rules on purpose. 3 weren't really noticed: rounding up from dollars to lira, a huge sum
+with normal numbers, and dollars to euros directly. The bank did all three right, and now tests watch them.
+
+## Decisions you may want to change
+
+| I chose | It could also be |
+|---|---|
+| dollars to euros only through lira | directly, with a third rate |
+| exchanging doesn't count for the daily limit | count it: but the money stays yours |
+| 20% in 24 hours | any other number |
+| messages can't have pictures or files | allow them, but files are a common way to attack a bank |

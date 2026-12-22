@@ -9,7 +9,7 @@ const firstDay = `strftime('%Y-%m-%d %H:%M:%f', 'now', 'localtime', 'start of da
 const today = () => db.prepare("SELECT date('now', 'localtime') AS day").get().day;
 
 // The customer's first page: what came in and went out per day, and the newest movements of all accounts.
-// Money between the customer's own accounts is not in or out, and a jammed withdrawal never happened
+// Money between the customer's own accounts (also exchanged) is not in or out, and a jammed withdrawal never happened
 export function overview(userId) {
   const days = db.prepare(`
     WITH mine AS (SELECT id, currency FROM accounts WHERE user_id = :userId),
@@ -68,13 +68,14 @@ export function staffOverview() {
     accounts: count("accounts WHERE status = 'active'"),
     atms: count("atms WHERE status = 'active'"),
     waiting: count("withdrawals WHERE state = 'waiting'"),
+    messages: count('(SELECT MAX(id) AS id FROM messages GROUP BY user_id) JOIN messages USING (id) WHERE staff_id IS NULL'),
     investigations: count("investigations WHERE state = 'open'"),
     totals: db.prepare(`SELECT currency, SUM(status = 'active') AS accounts, SUM(balance) AS balance,
       (SELECT COALESCE(SUM(amount), 0) FROM interest JOIN accounts AS paid ON paid.id = account_id WHERE paid.currency = accounts.currency) AS interest
       FROM accounts GROUP BY currency ORDER BY currency <> 'TRY', currency`).all(),
     days: db.prepare(`
       SELECT date(date, 'localtime') AS day, COUNT(*) AS movements FROM (
-        SELECT created_date AS date FROM entries UNION ALL SELECT created_date FROM transfers UNION ALL SELECT created_date FROM interest
+        SELECT created_date AS date FROM entries UNION ALL SELECT created_date FROM transfers UNION ALL SELECT created_date FROM interest UNION ALL SELECT created_date FROM exchanges
       ) WHERE date >= ${firstDay} GROUP BY day ORDER BY day
     `).all(),
   };
