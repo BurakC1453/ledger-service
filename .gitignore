@@ -4,6 +4,8 @@ node_modules/
 *.db-wal
 *.db-shm
 .env
+# The secret key of the Wi-Fi door
+certificates.json
 
 # Private: stays on this computer only
 HANDOFF.md

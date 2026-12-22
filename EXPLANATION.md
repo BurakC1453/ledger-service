@@ -620,3 +620,33 @@ locks each, so breaking one alone changes nothing. For "not before the last day"
 | 24, 27 and 30% | any other rates: they are at the top of `src/term-deposits.mjs` |
 | lira only | dollars and euros too, with less interest |
 | on the last day the money comes back | it is locked again by itself until you say stop |
+
+---
+
+# Thirteenth round: case #46, the bank on a real phone
+
+Double-click `phone-test-bank.bat`. The PC shows two QR codes. The first one sets up the phone (once), the second one opens the bank.
+
+| Rule | Why |
+|---|---|
+| its own start file, and only the test bank | your own bank stays closed, like you said |
+| it asks "is this your own Wi-Fi at home?" first | everybody on the Wi-Fi can open the login page. No answer is a no |
+| everything is encrypted (HTTPS) | on a Wi-Fi other people could read your password |
+| customers only, no staff and no ATM | a stolen staff password is worth nothing from a phone, and cash is only at the machine |
+| the phone must trust a certificate once | that's how it knows it talks to your bank and not to somebody pretending |
+| the key that signed the certificate is thrown away | whoever has it could make a false website that your phone believes |
+| the same certificate for the whole home network, about 2 years | the router may give the PC a new number tomorrow, and you don't want to set up the phone again |
+
+**How it works inside:** the bank has two doors now. The old one only answers this PC. The new one opens only when it's asked for, and
+both lead to the same bank with the same rules. A third tiny page gives the phone the certificate. It knows nothing about the bank.
+The QR codes and the certificate are made by our own code, so nothing new had to be installed.
+
+**Tests:** 208 attacks now. I broke 25 of the new rules on purpose. One wasn't noticed: the certificate has two locks against signing others, and the test
+only looked at one. It looks at both now. The QR codes were compared with a well-known program (72 codes, all the same). Looking at the page
+found a mistake no test could see: the codes were black on dark blue. Not tried: a real phone.
+
+## What it can't do
+
+- The PC must be on, and the phone on the same Wi-Fi. Outside your home it doesn't work.
+- The first step (getting the certificate) isn't encrypted, it can't be. Whoever is careful compares the fingerprint on the PC with the one on the phone.
+- The phone keeps trusting the certificate until you delete it in its settings.

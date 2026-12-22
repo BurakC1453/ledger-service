@@ -223,6 +223,7 @@ button.quiet:hover { color: var(--ink); }
 .center { text-align: center; }
 .empty { padding: 2rem; text-align: center; color: var(--muted); border: 1px dashed var(--line-strong); border-radius: 12px; }
 .key { display: block; padding: 0.8rem; background: var(--back); border: 1px solid var(--line-strong); border-radius: 8px; word-break: break-all; margin: 0.5rem 0 1rem; user-select: all; }
+.qr { display: block; width: 100%; max-width: 15rem; margin: 0 auto 0.75rem; background: #fff; fill: #000; border-radius: 8px; } /* black on white, or no camera can read it */
 .rules { margin: 0; padding-left: 1.1rem; color: var(--muted); }
 .rules li { margin-bottom: 0.5rem; }
 

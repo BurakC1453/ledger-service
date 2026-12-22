@@ -6,8 +6,8 @@ explain the code and try to break it (the "mystery game", see `HANDOFF.md`).
 
 **Stack:** Node.js v26 · Express 5 · SQLite (built-in `node:sqlite`) → PostgreSQL later (not in the next 1-2 months)
 
-**State (2026-12-22):** steps 1-9 and cases #1-#45 are done. 201 automatic attacks, all of them fail.
-Every new rule is also broken on purpose, one at a time, to see that a test notices (372 places for #20-#45 and the one login).
+**State (2026-12-22):** steps 1-9 and cases #1-#46 are done. 208 automatic attacks, all of them fail.
+Every new rule is also broken on purpose, one at a time, to see that a test notices (397 places for #20-#46 and the one login).
 Why the pages, the new modules and the phone version are built this way: `EXPLANATION.md`.
 
 ---
@@ -50,8 +50,11 @@ Then open **http://127.0.0.1:3000** in the browser (for a PC screen and for a ph
   customer page of this browser can deposit and withdraw, and after a withdrawal asks "did the cash come out?".
 
 **As an app:** in Chrome or Edge choose "Install as an app" on the login page (or in the browser's menu). It gets its own
-icon and window. The bank must be running (`start.bat`). A real phone can't reach it yet: the bank only answers this
-computer until it has HTTPS. To see the phone version on the PC, make the window narrow (or press F12, then Ctrl+Shift+M).
+icon and window. The bank must be running (`start.bat`). To see the phone version on the PC, make the window narrow (or press F12, then Ctrl+Shift+M).
+
+**On a real phone (test bank only):** double-click `phone-test-bank.bat`, only on your own Wi-Fi at home. It asks first, then shows two QR codes:
+one sets up the phone (once), one opens the bank. Encrypted, customers only: the staff and the ATM stay on the PC. Closing the window closes it.
+`start.bat` never opens your own bank to the Wi-Fi.
 
 Attack it (about 2 minutes, uses temporary banks, never the real `bank.db`):
 
@@ -122,6 +125,8 @@ ledger-service/
 │   ├── staff-log.mjs       ← Case #37: who of the staff did what, and who looked at which account
 │   ├── term-deposits.mjs   ← Case #44: money locked for some months, with more interest
 │   ├── bills.mjs           ← Case #45: companies the bank checked, and paying their bills
+│   ├── wifi.mjs            ← Case #46: the second door, for phones on the same Wi-Fi
+│   ├── certificate.mjs     ← Case #46: makes the certificate for the encryption
 │   ├── budgets.mjs         ← Case #41: a plan per category, it warns but never stops a payment
 │   ├── transfer-receipt.mjs ← Case #42: a receipt for money I sent
 │   ├── customer-page.mjs   ← Case #43: everything about one customer, for the staff
@@ -222,12 +227,13 @@ ledger-service/
 | 43 | one customer | accounts, loans, open questions and warnings on one page for the staff. Opening it is saved in the staff log |
 | 44 | time deposits | lira locked for 3, 6 or 12 months at 24, 27 or 30% a year. Paid once, on the last day. Ended early (with the password): all the money, no interest |
 | 45 | bills | only to companies a boss put on the list. A normal transfer with all its rules, and the customer number must have the right length |
+| 46 | the bank on a phone | a second, encrypted door on the home Wi-Fi, closed unless asked for. Customers only, a staff password is worth nothing there |
 
 ---
 
 ## Messages the server understands
 
-Only programs on this computer (`127.0.0.1`) and the bank's own pages, never another website in a browser. Login token in `Authorization: Bearer …`,
+Only programs on this computer (`127.0.0.1`) and the bank's own pages, never another website in a browser. With `WIFI=1` also phones on the home Wi-Fi (https), customers only. Login token in `Authorization: Bearer …`,
 ATM key in `Atm-Key`. Every message that moves money has a receipt number `requestId`.
 
 | Message | What it does |

@@ -37,6 +37,7 @@ import { addOrder, listOrders, payOrders, stopOrder } from './standing-orders.mj
 import { statement } from './statement.mjs';
 import { TERMS, breakTerm, isTerm, listTerms, openTerm, payTerms, planTerm } from './term-deposits.mjs';
 import { transfer } from './transfer.mjs';
+import { customersOnly, openWifi, overWifi, phoneInfo, wifiHost } from './wifi.mjs';
 import { withdraw } from './withdraw.mjs';
 import { atmResult, finishWithdrawal, waitingWithdrawals } from './withdrawal-result.mjs';
 
@@ -68,8 +69,12 @@ app.use((req, res, next) => {
 app.use((req, res, next) => {
   const site = req.get('Sec-Fetch-Site') ?? 'none';
   const origin = req.get('Origin');
-  const us = `http://${req.get('Host')}`;
-  if (!OUR_NAMES.includes(req.hostname) || !['none', 'same-origin'].includes(site)
+  const us = `${req.protocol}://${req.get('Host')}`;
+  // Each door has its own names: http on this computer, https on the Wi-Fi (wifi.mjs)
+  const names = overWifi(req) ? [wifiHost()] : OUR_NAMES;
+  // A link may open our first page, like the button on the phone's setup page. Only the page: it's the same for everybody
+  if (overWifi(req) && names.includes(req.hostname) && req.method === 'GET' && req.url === '/' && req.get('Sec-Fetch-Mode') === 'navigate') return next();
+  if (!names.includes(req.hostname) || !['none', 'same-origin'].includes(site)
     || (origin !== undefined && (site !== 'same-origin' || origin !== us))) {
     throw new BankError('websites may not talk to the bank', 403);
   }
@@ -88,6 +93,13 @@ const flood = floodLimit(readLimit('MESSAGE_LIMIT', 1000), (req) => {
 app.use((req, res, next) => {
   if (req.method === 'POST' && ['/users', '/sessions'].includes(req.path)) return next();
   flood(req, res, next);
+});
+
+// Over the Wi-Fi only customers: no staff, no ATM
+app.use(['/staff', '/deposits', '/withdrawals', '/this-atm', '/phone-info'], customersOnly);
+app.use((req, res, next) => {
+  if (overWifi(req) && findSession(tokenFrom(req))?.role === 'staff') return customersOnly(req, res, next);
+  next();
 });
 
 // Turn the message's JSON text into an object in req.body. Our messages are all short
@@ -116,8 +128,14 @@ app.get('/bank', (req, res) => {
 
 // Log in, one entry for everybody. role in the answer: which pages to open. It comes from the bank's own table,
 // never from the message, and every /staff message checks it again
+// The page on this computer that shows how to open the bank on a phone
+app.get('/phone-info', (req, res) => {
+  res.json(phoneInfo());
+});
+
 app.post('/sessions', async (req, res) => {
   const user = await login(req.body.username, req.body.password, req.ip);
+  if (user.role === 'staff') customersOnly(req, res, () => {});
   res.status(201).json({ token: await startSession(user), role: user.role });
 });
 
@@ -646,4 +664,10 @@ app.listen(PORT, '127.0.0.1', (error) => {
   const pay = () => payInterest().then(payTerms).then(payLoans).then(payOrders).catch((problem) => console.error(problem)).finally(() => setTimeout(pay, ORDER_SECONDS * 1000).unref());
   pay();
   console.log(`The bank is open: http://127.0.0.1:${PORT}  (open it in the browser to log in)`);
+  if (process.env.WIFI === '1') {
+    openWifi(app).then(({ bank }) => console.log(`It is also open for phones on this Wi-Fi: ${bank}`), (problem) => {
+      console.error(problem.message);
+      process.exit(1); // asked for phones and it doesn't work: say so, and don't look open
+    });
+  }
 });

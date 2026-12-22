@@ -25,7 +25,7 @@ async function freePort() {
 }
 
 // servers: how many copies of the server share the same database
-export async function startBank({ servers = 1, loginLimit = 100_000, messageLimit = 1_000_000, freePerDay = 100_000, orderSeconds = 60, fill = false } = {}) {
+export async function startBank({ servers = 1, loginLimit = 100_000, messageLimit = 1_000_000, freePerDay = 100_000, orderSeconds = 60, fill = false, wifi = false } = {}) {
   const folder = mkdtempSync(join(tmpdir(), 'bank-test-'));
   const file = join(folder, 'bank.db');
   const db = new DatabaseSync(file, { timeout: 5000 });
@@ -36,12 +36,14 @@ export async function startBank({ servers = 1, loginLimit = 100_000, messageLimi
   const programs = [];
   const urls = [];
   const bank = { db, urls, errors: '' };
+  // wifi: the second door too. 127.0.0.2 is another address of this computer, nothing leaves it
+  const doors = wifi ? { WIFI: '1', WIFI_ADDRESS: '127.0.0.2', WIFI_FOLDER: join(folder, 'wifi'), WIFI_PORT: String(await freePort()), SETUP_PORT: String(await freePort()) } : { WIFI: '' };
 
   let taken = 0; // another test can take the free port just before us: then we try the next one
   while (programs.length < servers) {
     const port = await freePort();
     const program = spawn(process.execPath, [join(root, 'src', 'server.mjs')], {
-      env: { ...process.env, PORT: String(port), BANK_DB: file, LOGIN_LIMIT: String(loginLimit), MESSAGE_LIMIT: String(messageLimit), FREE_PER_DAY: String(freePerDay), ORDER_SECONDS: String(orderSeconds), TEST_BANK: fill ? '1' : '' },
+      env: { ...process.env, PORT: String(port), BANK_DB: file, LOGIN_LIMIT: String(loginLimit), MESSAGE_LIMIT: String(messageLimit), FREE_PER_DAY: String(freePerDay), ORDER_SECONDS: String(orderSeconds), TEST_BANK: fill ? '1' : '', ...doors },
     });
     program.stderr.on('data', (text) => { bank.errors += text; });
     const started = await Promise.race([once(program.stdout, 'data').then(() => true), once(program, 'close').then(() => false)]);

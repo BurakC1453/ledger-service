@@ -9,7 +9,10 @@ $url = "http://127.0.0.1:$port"
 Set-Location $root
 
 # NO_BROWSER=1: the bank's own tests start it without opening a browser
-function Open-Browser { if (-not $env:NO_BROWSER) { Start-Process $url } }
+# WIFI=1 (phone-test-bank.bat): the bank is open for phones too, and the browser shows how
+$wifi = $env:WIFI -eq "1"
+$page = if ($wifi) { "$url/phone.html" } else { $url }
+function Open-Browser { if (-not $env:NO_BROWSER) { Start-Process $page } }
 function Say($text, $color = "Gray") { Write-Host $text -ForegroundColor $color }
 function Stop-Here($text) { Say $text Red; exit 1 }
 
@@ -41,13 +44,28 @@ Say "Ledger Bank: checking this computer..." Cyan
 
 # Is the bank already open? Then only the browser is needed
 try {
-    $page = Invoke-WebRequest $url -UseBasicParsing -TimeoutSec 2
-    if ($page.Content -match "Ledger Bank") {
-        Say "The bank is already running. Opening $url" Green
-        Open-Browser
-        exit 0
+    $answer = Invoke-WebRequest $url -UseBasicParsing -TimeoutSec 2
+    if ($answer.Content -match "Ledger Bank") {
+        if ($wifi) {
+            try { Invoke-WebRequest "$url/phone-info" -UseBasicParsing -TimeoutSec 2 | Out-Null }
+            catch { $closedForPhones = $true }
+        }
+        if (-not $closedForPhones) { Say "The bank is already running. Opening $page" Green }
+        if (-not $closedForPhones) {
+            Open-Browser
+            exit 0
+        }
     }
 } catch { }
+if ($closedForPhones) { Stop-Here "This bank is already running, but not for phones. Close its other window first, then start this again." }
+
+# Everybody on this Wi-Fi will see the login page, so only a network the person knows. No answer is a no
+if ($wifi) {
+    Say "Phones on this Wi-Fi will be able to open this bank while this window is open." Yellow
+    Say "Only do this at home, never at the university, in a dormitory or in a cafe." Yellow
+    $home1 = "$(Read-Host "Is this your own Wi-Fi at home? (y/n)")".Trim()
+    if (@("y", "yes") -notcontains $home1) { Stop-Here "Nothing was opened." }
+}
 
 # 1. Node.js, new enough
 if (-not (Get-Command node -ErrorAction SilentlyContinue)) {

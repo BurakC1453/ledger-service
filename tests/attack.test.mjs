@@ -1,14 +1,16 @@
 // Every attack we could think of. Run them all with: npm test
 
-import { randomUUID } from 'node:crypto';
+import { X509Certificate, randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { request as secureRequest } from 'node:https';
 import { connect } from 'node:net';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
+import { checkServerIdentity } from 'node:tls';
 import { pathToFileURL } from 'node:url';
 import { MAX_DEPOSIT, PASSWORD, root, startBank } from './bank.mjs';
 
@@ -3637,4 +3639,158 @@ attack('only a boss puts a company on the list, with the password, and only an a
   assert.deepEqual(log.map(([who, what, username]) => [who, what, username]), [['can', 'company ended', 'elektrik'], ['zeynep', 'company added', 'elektrik'], ['zeynep', 'company added', 'elektrik']]);
   assert.equal((await addCompany(bank, zeynep, power.accountId, 8)).status, 201, 'back on the list');
   assert.equal((await companiesOf(bank, dollars)).length, 1);
+});
+
+// ---------- Case 46: the bank on a phone, over the Wi-Fi ----------
+
+// The second door. It opens a moment after the first one
+async function phoneDoor(bank) {
+  let answer;
+  await until(async () => { answer = await get(bank, '/phone-info'); return answer.status === 200; });
+  return answer.body;
+}
+// Like a phone that installed the certificate: anything that isn't really the bank is refused
+const phone = (door, root, method, path, { token, body, headers } = {}) => new Promise((resolve, reject) => {
+  const message = secureRequest(new URL(path, door.bank), { method, ca: root, agent: false, checkServerIdentity: (_, cert) => checkServerIdentity(new URL(door.bank).hostname, cert), headers: { 'Content-Type': 'application/json', ...(token && { Authorization: `Bearer ${token}` }), ...headers } }, (answer) => {
+    let text = '';
+    answer.on('data', (part) => { text += part; });
+    answer.on('end', () => { let json; try { json = JSON.parse(text); } catch { json = text; } resolve({ status: answer.statusCode, body: json, headers: answer.headers }); });
+  });
+  message.on('error', reject);
+  message.end(body && JSON.stringify(body));
+});
+const rootOf = async (door) => (await fetch(`${door.setup}ledger-bank.crt`)).text();
+
+attack('a customer can do everything on the phone, and the staff and the ATM can do nothing there', { wifi: true }, async (bank) => {
+  const ali = await bank.customer('ali', 50_000);
+  const ayse = await bank.customer('ayse');
+  const zeynep = await bank.staff();
+  const door = await phoneDoor(bank);
+  const root = await rootOf(door);
+  const ask = (...message) => phone(door, root, ...message);
+  assert.match((await ask('GET', '/')).body, /Ledger Bank/);
+  const { status, body } = await ask('POST', '/sessions', { body: { username: 'ali', password: PASSWORD } });
+  assert.deepEqual([status, body.role], [201, 'customer']);
+  const page = { 'Sec-Fetch-Site': 'same-origin', Origin: door.bank.slice(0, -1) }; // what the phone's browser adds
+  const sent = await ask('POST', '/transfers', { token: body.token, headers: page, body: { senderId: ali.accountId, receiverId: ayse.accountId, amount: 1000, shownBalance: 50_000, requestId: randomUUID() } });
+  assert.equal(sent.status, 201);
+  assert.equal(bank.balance(ayse), 1000);
+
+  // The right staff password is worth nothing here, and leaves no login behind
+  const logins = () => bank.db.prepare('SELECT COUNT(*) AS n FROM sessions').get().n;
+  const before = logins();
+  assert.equal((await ask('POST', '/sessions', { body: { username: 'zeynep', password: zeynep.password } })).status, 403);
+  assert.equal(logins(), before);
+  for (const [method, path] of [...STAFF_PAGES, ['GET', '/STAFF/overview'], ['GET', '/staff/overview/'], ['GET', '/me'], ['DELETE', '/sessions/others']]) {
+    assert.equal((await ask(method, path, { token: zeynep.token })).status, 403, `${method} ${path}`);
+  }
+  for (const [method, path] of [['POST', '/deposits'], ['POST', '/withdrawals'], ['POST', '/withdrawals/result'], ['POST', '/Deposits/'], ['GET', '/this-atm'], ['GET', '/phone-info']]) {
+    const answer = await ask(method, path, { token: body.token, headers: { 'Atm-Key': bank.atm.key }, body: method === 'POST' ? { accountId: ali.accountId, amount: 5000, requestId: randomUUID() } : undefined });
+    assert.equal(answer.status, 403, path);
+  }
+  assert.equal(bank.balance(ali), 49_000);
+  // At the bank's own computer everything still works
+  assert.equal((await get(bank, '/staff/overview', zeynep.token)).status, 200);
+  assert.equal((await bank.cash('deposits', ali, 100)).status, 201);
+});
+
+attack('other websites can\'t use the Wi-Fi door, and each door only has its own name', { wifi: true }, async (bank) => {
+  const ali = await bank.customer('ali', 100);
+  const door = await phoneDoor(bank);
+  const root = await rootOf(door);
+  const [here, port] = [door.bank.slice(0, -1), new URL(door.bank).port];
+  const status = async (headers, method = 'GET', path = '/accounts') => (await phone(door, root, method, path, { token: ali.token, headers })).status;
+  assert.equal(await status({}), 200);
+  assert.equal(await status({ 'Sec-Fetch-Site': 'same-origin', Origin: here }), 200);
+  for (const headers of [{ Origin: 'https://evil.example' }, { 'Sec-Fetch-Site': 'cross-site' }, { 'Sec-Fetch-Site': 'same-site' }, { 'Sec-Fetch-Site': 'same-origin', Origin: here.replace('https', 'http') },
+    { 'Sec-Fetch-Site': 'same-origin', Origin: bank.url }, { 'Sec-Fetch-Site': 'same-origin', Origin: door.setup.slice(0, -1) }, { Host: `evil.example:${port}` }, { Host: `127.0.0.1:${port}` }, { Host: 'localhost' },
+    { 'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-Mode': 'navigate' }]) assert.equal(await status(headers), 403, JSON.stringify(headers));
+  // The button on the setup page opens the first page, and only that
+  const link = { 'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-Mode': 'navigate' };
+  assert.equal(await status(link, 'GET', '/'), 200);
+  assert.equal(await status(link, 'GET', '/customer.html'), 403);
+  assert.equal(await status(link, 'POST', '/'), 403);
+  assert.equal(await status({ ...link, Host: 'evil.example' }, 'GET', '/'), 403);
+  // The first door doesn't answer to the name of the second one, or to such a link
+  assert.equal((await bank.rawSend('GET', '/', { headers: { Host: `127.0.0.2:${new URL(bank.url).port}` } })).status, 403);
+  assert.equal((await bank.rawSend('GET', '/', { headers: link })).status, 403);
+  // The setup page knows three things
+  for (const path of ['bank.db', 'accounts', '../package.json', 'ledger-bank.crt?x', 'certificates.json']) assert.equal((await fetch(door.setup + path)).status, 404, path);
+  assert.equal((await fetch(door.setup, { method: 'POST' })).status, 404);
+  assert.match(await (await fetch(door.setup)).text(), new RegExp(`href="${door.bank}"`));
+  assert.ok(!(await rootOf(door)).includes('PRIVATE'));
+});
+
+attack('without WIFI=1 no phone can reach the bank', async (bank) => {
+  assert.equal((await get(bank, '/phone-info')).status, 404);
+  const port = Number(new URL(bank.url).port);
+  const reached = await new Promise((resolve) => {
+    const socket = connect(port, '127.0.0.2', () => { socket.destroy(); resolve(true); });
+    socket.on('error', () => resolve(false));
+  });
+  assert.equal(reached, false);
+});
+
+attack('the certificate only fits this home network, can sign nothing, and stays the same tomorrow', async (bank) => {
+  const { loadCertificates } = await import(pathToFileURL(join(root, 'src', 'certificate.mjs')).href);
+  const folder = join(bank.dir, 'keys');
+  const first = loadCertificates(folder, '192.168.1.121');
+  const [cert, rootCert] = [new X509Certificate(first.cert), new X509Certificate(first.root)];
+  assert.deepEqual([rootCert.ca, cert.ca, first.fresh], [true, false, true]);
+  assert.ok(!cert.raw.includes(Buffer.from('30030101ff', 'hex')), 'it says itself that it may sign'); // .ca above also needs the right key usage
+  assert.ok(cert.verify(rootCert.publicKey) && rootCert.verify(rootCert.publicKey) && cert.checkIssued(rootCert));
+  for (const address of ['192.168.1.1', '192.168.1.254']) assert.ok(cert.checkIP(address), address);
+  for (const address of ['192.168.2.121', '192.168.1.255', '8.8.8.8']) assert.equal(cert.checkIP(address), undefined, address);
+  assert.equal(cert.checkHost('google.com'), undefined);
+  assert.ok(Date.parse(cert.validTo) - Date.now() < 825 * 86_400_000, 'an iPhone refuses more than 825 days');
+  assert.deepEqual(cert.keyUsage, ['1.3.6.1.5.5.7.3.1']);
+  // The root's secret key is gone: the file has only one key, and it isn't the root's
+  const file = readFileSync(join(folder, 'certificates.json'), 'utf8');
+  assert.equal(file.split('BEGIN PRIVATE KEY').length - 1, 1);
+  assert.ok(!rootCert.checkPrivateKey((await import('node:crypto')).createPrivateKey(first.key)));
+  // Another number in the same network: the phone needs nothing new. Another network, too old, or a broken file: new
+  const same = loadCertificates(folder, '192.168.1.7');
+  assert.deepEqual([same.root, same.fresh], [first.root, false]);
+  const later = Date.now() + 775 * 86_400_000;
+  assert.equal(loadCertificates(folder, '192.168.1.7', later - 10 * 86_400_000).fresh, false);
+  assert.equal(loadCertificates(folder, '192.168.1.7', later).fresh, true);
+  assert.equal(loadCertificates(folder, '10.0.0.5').fresh, true);
+  writeFileSync(join(folder, 'certificates.json'), '{"cert":"x"}');
+  assert.equal(loadCertificates(folder, '10.0.0.5').fresh, true);
+});
+
+attack('the Wi-Fi door only opens on a home network', async (bank) => {
+  for (const address of ['8.8.8.8', '172.32.0.1', '100.64.0.1', '169.254.1.1', '0.0.0.0', '::']) {
+    const program = spawn(process.execPath, [join(root, 'src', 'server.mjs')], { env: { ...process.env, PORT: String(20_000 + Math.floor(Math.random() * 20_000)), BANK_DB: bank.file, WIFI: '1', WIFI_ADDRESS: address, WIFI_FOLDER: join(bank.dir, 'no') } });
+    let text = '';
+    program.stderr.on('data', (part) => { text += part; });
+    const tooLong = setTimeout(() => program.kill(), 10_000); // it stayed open: that's the mistake
+    const [code] = await once(program, 'close');
+    clearTimeout(tooLong);
+    assert.equal(code, 1, address);
+    assert.match(text, /not on a home network/);
+  }
+  assert.ok(!existsSync(join(bank.dir, 'no')));
+});
+
+attack('phone-test-bank.bat opens nothing unless somebody says it is their own Wi-Fi', { skip: process.platform !== 'win32' }, async (bank) => {
+  for (const answer of ['', '\n', 'n\n', 'maybe\n']) {
+    const program = spawn('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(root, 'start.ps1')], { env: { ...process.env, PORT: String(20_000 + Math.floor(Math.random() * 20_000)), NO_BROWSER: '1', WIFI: '1', WIFI_ADDRESS: '127.0.0.2', BANK_DB: join(bank.dir, 'never.db') } });
+    let text = '';
+    program.stdout.on('data', (part) => { text += part; });
+    program.stdin.end(answer);
+    const [code] = await once(program, 'close');
+    assert.equal(code, 1);
+    assert.match(text, /Nothing was opened/);
+  }
+  assert.ok(!existsSync(join(bank.dir, 'never.db')));
+});
+
+attack('the QR code says the right thing', async () => {
+  const { qrCode } = await import(pathToFileURL(join(root, 'web', 'qr.js')).href);
+  // Compared once with a well-known program (python qrcode) for 9 texts and all 8 masks. This one is written down:
+  const rows = qrCode('http://192.168.1.121:3080/', 0).map((row) => parseInt(row.map(Number).join(''), 2).toString(36)).join(' ');
+  assert.equal(rows, 'jtxtr a5yyp ek4m5 ejbrx ejcd9 a5uf5 jvfy7 1mv4 iozpg 4plcx fl3sn etl2q a7be3 6zzl5 bu1fb 780dm ev6d4 2j33 jv58z a7xgb ekpv4 ejbmc ek2hl a6ufu jwa1v');
+  assert.equal(qrCode('x'.repeat(106)).length, 37);
+  assert.throws(() => qrCode('x'.repeat(107)), /too long/);
 });
