@@ -3,6 +3,7 @@ import { findRepeat } from './atm.mjs';
 import { BankError } from './bank-error.mjs';
 import { checkLog, nextNumber } from './check-log.mjs';
 import { checkDailyLimit } from './daily-limit.mjs';
+import { warnBudget } from './budgets.mjs';
 import { change, db } from './db.mjs';
 import { checkNotFrozen } from './freeze.mjs';
 import { checkNoReset } from './password-reset.mjs';
@@ -41,6 +42,7 @@ export async function withdraw(userId, accountId, amount, atmId, requestId, appr
     `).run(nextNumber(), accountId, atmId, requestId, approved ? 1 : 0, amount, account.balance, newBalance);
     // The money is on hold until we know if the cash came out, see withdrawal-result.mjs
     db.prepare('INSERT INTO withdrawals (entry_id) VALUES (?)').run(lastInsertRowid);
+    warnBudget(userId, 'cash', accountId, account.currency, amount);
     return newBalance;
   });
 }

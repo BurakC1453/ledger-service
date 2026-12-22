@@ -57,6 +57,24 @@ function goalBar(account) {
 
 // One month, one bar per category. The longest bar is the biggest category of that currency
 let month; // nothing = this month
+const categoryName = (category) => (category === 'cash' ? 'Cash' : category === 'loan' ? 'Loan payments' : CATEGORIES[category] ?? category);
+
+const budgetForm = document.getElementById('budget-form');
+budgetForm.category.replaceChildren(...[...Object.keys(CATEGORIES), 'cash'].map((value) => el('option', { value }, categoryName(value))));
+budgetForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const text = budgetForm.amount.value.trim();
+  const amount = text === '' ? null : parseMoney(text);
+  const name = categoryName(budgetForm.category.value);
+  let problem = text !== '' && !amount ? 'please write the amount like 2000 or 2000,50, or leave it empty for no budget' : undefined;
+  if (problem === undefined) await ask('POST', '/budgets', { category: budgetForm.category.value, amount }).catch((error) => { problem = error.message; });
+  if (problem === undefined) {
+    budgetForm.amount.value = '';
+    await showSpending();
+  } else window.scrollTo(0, 0);
+  say(messageOf('overview'), problem ?? (amount === null ? `No budget for ${name} any more.` : `Budget for ${name}: ${amountText(amount, 'TRY')} a month. You get a message when you go over it.`), problem ? 'bad' : 'good');
+});
+
 async function showSpending() {
   try {
     const answer = await ask('GET', `/spending${month ? `?month=${month}` : ''}`);
@@ -69,12 +87,18 @@ async function showSpending() {
     const now = new Date();
     after.disabled = month >= `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
     after.onclick = () => { month = move(1); showSpending(); };
-    document.getElementById('spending').replaceChildren(...(answer.rows.length === 0 ? [el('p', { class: 'muted' }, 'Nothing was spent this month.')] : answer.rows.map((row) => {
-      const most = Math.max(...answer.rows.filter((r) => r.currency === row.currency).map((r) => r.amount));
-      const name = row.category === 'cash' ? 'Cash' : row.category === 'loan' ? 'Loan payments' : CATEGORIES[row.category] ?? row.category;
+    // A category with a budget is there too when nothing was spent on it yet
+    const planned = answer.budgets.filter((b) => !answer.rows.some((r) => r.currency === 'TRY' && r.category === b.category)).map((b) => ({ currency: 'TRY', category: b.category, amount: 0 }));
+    const rows = [...answer.rows, ...planned];
+    document.getElementById('spending').replaceChildren(...(rows.length === 0 ? [el('p', { class: 'muted' }, 'Nothing was spent this month.')] : rows.map((row) => {
+      const most = Math.max(...rows.filter((r) => r.currency === row.currency).map((r) => r.amount));
+      const name = categoryName(row.category);
+      const budget = row.currency === 'TRY' ? answer.budgets.find((b) => b.category === row.category)?.amount : undefined;
+      const over = budget !== undefined && row.amount > budget;
+      const text = budget === undefined ? amountText(row.amount, row.currency) : `${amountText(row.amount, row.currency)} of ${amountText(budget, row.currency)}`;
       return el('div', { class: 'goal' },
-        el('div', { class: 'pair' }, el('span', {}, name), el('span', { class: 'amount' }, amountText(row.amount, row.currency))),
-        el('progress', { class: 'spent', max: most, value: row.amount, 'aria-label': `${name}: ${amountText(row.amount, row.currency)}` }));
+        el('div', { class: 'pair' }, el('span', {}, name, over ? [' ', badge('Over budget', 'bad')] : ''), el('span', { class: 'amount' }, text)),
+        el('progress', { class: over ? 'spent over' : 'spent', max: budget ?? most, value: Math.min(row.amount, budget ?? most), 'aria-label': `${name}: ${text}` }));
     })));
   } catch (error) {
     say(messageOf('overview'), error.message);
@@ -357,6 +381,25 @@ function categoryChoice(account, row) {
   return select;
 }
 
+// "I paid you": one transfer on its own page to print or save as a PDF
+async function showReceipt(account, ref) {
+  try {
+    const receipt = await ask('GET', `/accounts/${account.id}/receipt?ref=${encodeURIComponent(ref)}`);
+    const line = (label, value) => [el('dt', {}, label), el('dd', {}, value)];
+    details.replaceChildren(el('div', { class: 'card receipt' },
+      el('h2', {}, 'Ledger Bank · Receipt'),
+      el('p', { class: 'big amount' }, amountText(receipt.amount, receipt.currency)),
+      el('dl', {}, line('Date', when(receipt.date)), line('From', `${receipt.fromName} · No. ${receipt.fromAccount}`), line('To', `${receipt.toName} · No. ${receipt.toAccount}`),
+        receipt.note ? line('Note', receipt.note) : '', line('Receipt number', receipt.ref)),
+      el('div', { class: 'buttons above no-print' },
+        el('button', { type: 'button', class: 'primary', onclick: () => window.print() }, 'Print or save as PDF'),
+        el('button', { type: 'button', onclick: () => showHistory(account) }, 'Back to the history'))));
+    details.scrollIntoView();
+  } catch (error) {
+    say(messageOf('accounts'), error.message);
+  }
+}
+
 async function showHistory(account, before) {
   const place = details;
   try {
@@ -369,6 +412,7 @@ async function showHistory(account, before) {
       ['State', (r) => (r.state ? stateBadge(r.state) : '')],
       ['Amount', (r) => signed(r, account.currency), 'num'],
       ['Balance after', (r) => el('span', { class: 'amount' }, amountText(r.balance, account.currency)), 'num'],
+      ['', (r) => (r.ref ? el('button', { type: 'button', class: 'small', onclick: () => showReceipt(account, r.ref) }, 'Receipt') : ''), 'end'],
     ], 'Nothing happened on this account yet.', 'moves');
     place.replaceChildren(
       el('h2', {}, `History · account No. ${account.id} (${account.currency})`), rows,
@@ -719,6 +763,7 @@ const NEWS = {
   instalment: (n) => [`You paid ${amountText(n.amount, n.currency)} of your loan`, 'accent'],
   'loan paid': (n) => [`You paid the last ${amountText(n.amount, n.currency)}. Your loan is paid back`, 'good'],
   'loan late': (n) => [`${amountText(n.amount, n.currency)} for your loan are due, but the bank couldn't take them. Is there enough money, and is the account not frozen? The bank keeps trying`, 'bad'],
+  budget: (n) => [`You went over your budget of ${amountText(n.amount, n.currency)} for ${categoryName(n.note)} this month`, 'hold'],
   asked: (n) => [`${n.name} asks you for ${amountText(n.amount, n.currency)}. Answer it on the Send money page`, 'accent'],
   refused: (n) => [`Your request for ${amountText(n.amount, n.currency)} was refused`, 'bad'],
   'password reset': () => ['The bank gave you a new password, because somebody asked for it with your ID card. Was it not you? Go to the bank at once', 'hold'],

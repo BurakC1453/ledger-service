@@ -1,6 +1,6 @@
 // Starts a temporary bank for the tests. Your real bank.db is never touched.
 
-import { execFile, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -25,26 +25,31 @@ async function freePort() {
 }
 
 // servers: how many copies of the server share the same database
-export async function startBank({ servers = 1, loginLimit = 100_000, messageLimit = 1_000_000, freePerDay = 100_000, orderSeconds = 60 } = {}) {
+export async function startBank({ servers = 1, loginLimit = 100_000, messageLimit = 1_000_000, freePerDay = 100_000, orderSeconds = 60, fill = false } = {}) {
   const folder = mkdtempSync(join(tmpdir(), 'bank-test-'));
   const file = join(folder, 'bank.db');
   const db = new DatabaseSync(file, { timeout: 5000 });
   db.exec(readFileSync(join(root, 'db', 'schema.sql'), 'utf8'));
 
+  if (fill) execFileSync(process.execPath, [join(root, 'tools', 'fill-test-bank.mjs')], { env: { ...process.env, BANK_DB: file, TEST_BANK: '1' } });
+
   const programs = [];
   const urls = [];
   const bank = { db, urls, errors: '' };
 
-  for (let i = 0; i < servers; i++) {
+  let taken = 0; // another test can take the free port just before us: then we try the next one
+  while (programs.length < servers) {
     const port = await freePort();
     const program = spawn(process.execPath, [join(root, 'src', 'server.mjs')], {
-      env: { ...process.env, PORT: String(port), BANK_DB: file, LOGIN_LIMIT: String(loginLimit), MESSAGE_LIMIT: String(messageLimit), FREE_PER_DAY: String(freePerDay), ORDER_SECONDS: String(orderSeconds) },
+      env: { ...process.env, PORT: String(port), BANK_DB: file, LOGIN_LIMIT: String(loginLimit), MESSAGE_LIMIT: String(messageLimit), FREE_PER_DAY: String(freePerDay), ORDER_SECONDS: String(orderSeconds), TEST_BANK: fill ? '1' : '' },
     });
     program.stderr.on('data', (text) => { bank.errors += text; });
-    await Promise.race([
-      once(program.stdout, 'data'),
-      once(program, 'exit').then(() => { throw new Error(`the server didn't start: ${bank.errors}`); }),
-    ]);
+    const started = await Promise.race([once(program.stdout, 'data').then(() => true), once(program, 'close').then(() => false)]);
+    if (!started && bank.errors.includes('EADDRINUSE') && taken++ < 5) {
+      bank.errors = '';
+      continue;
+    }
+    if (!started) throw new Error(`the server didn't start: ${bank.errors}`);
     programs.push(program);
     urls.push(`http://127.0.0.1:${port}`);
   }

@@ -519,3 +519,51 @@ stops at once. So there are never two computers that are the same ATM. It's also
 | 3 wrong tries lock staff logins too | they can do more, so they need it even more |
 
 **Tests:** 188 attacks now. I broke 11 of these rules on purpose, and all 11 were noticed.
+
+---
+
+# Eleventh round: cases #40 to #43
+
+## #40 A test bank
+
+Double-click `test-bank.bat`. It opens a **second** bank with made-up people, past movements, a question and a loan that waits for an answer.
+Every password is `1234`.
+
+| Rule | Why |
+|---|---|
+| its own file (`db/test`) and its own address (port 3001) | nothing you try there can touch your real bank, and both can be open together |
+| the login page says "TEST bank" | so nobody mixes them up |
+| a bank with people in it is never filled | even if somebody points the tool at the real bank by mistake |
+| the easy password is only for the made-up people | somebody who joins the test bank still needs a good one |
+
+## #41 Budgets
+
+"At most 2.000 lira for food every month", under "Where the money went".
+
+It **never stops a payment**, it only tells you once when you go over it. Standing at the till without money because of your own plan would be
+worse. If you want something that really stops money, that's the daily limit. Budgets are in lira only.
+
+## #42 Receipts
+
+A button next to every payment to somebody else. Only the sender gets one, and it can be printed or saved as a PDF.
+
+## #43 Everything about one customer
+
+A staff member had to look at four pages to understand one customer. Now the **Customer** button shows accounts, loans, a locked login,
+an unanswered question and an open investigation together. Opening it is saved in the list of what the staff did.
+
+## What I did not build, and why
+
+I wanted to show customers when the bank looked at their account. But then somebody under investigation would notice it, and your rule is that they
+aren't told. So I left it out.
+
+**Tests:** 194 attacks now. I broke 27 of the new rules on purpose. The first time 6 weren't noticed, and one only by luck: the code was right, but
+my tests were too weak. I made them stronger, and now all 27 are noticed.
+
+## Decisions you may want to change
+
+| I chose | It could also be |
+|---|---|
+| a message only when the budget is passed | also at 80% |
+| budgets are the same every month | another one for each month |
+| every staff member sees the customer page | only a boss |

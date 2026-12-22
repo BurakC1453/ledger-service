@@ -49,6 +49,11 @@
         <div class="card-head"><h2 id="spending-title">Where the money went</h2>
           <div class="buttons"><button type="button" class="small" id="month-before" aria-label="Month before">‹</button><button type="button" class="small" id="month-after" aria-label="Month after">›</button></div></div>
         <div id="spending"></div>
+        <form id="budget-form" class="inline above">
+          <select name="category" aria-label="Category"></select>
+          <input name="amount" inputmode="decimal" placeholder="at most a month, like 2000" autocomplete="off" aria-label="At most a month, in lira">
+          <button type="submit">Save the budget</button>
+        </form>
       </div>
       <h2 id="latest-title">Latest movements</h2>
       <form id="search-form" class="card search">

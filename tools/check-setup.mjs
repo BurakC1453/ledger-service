@@ -7,7 +7,7 @@ import { join } from 'node:path';
 
 const root = join(import.meta.dirname, '..');
 const NEEDED_NODE = 24; // the bank is tested on Node.js 26
-const TABLES_VERSION = 16;
+const TABLES_VERSION = 17;
 const CAN_UPGRADE_FROM = 8;
 const problems = [];
 const ok = (text) => console.log(`  OK    ${text}`);
@@ -55,7 +55,7 @@ if (process.argv[2] !== 'node') {
       missing(`the bank has old tables (version ${version}, needs ${TABLES_VERSION})`, version >= CAN_UPGRADE_FROM && version < TABLES_VERSION
         ? 'node tools/upgrade-db.mjs (start.bat does it, nothing is lost)' : 'double-click db\\reset-db.bat (it EMPTIES the bank)');
     } else {
-      ok('the bank (db/bank.db) has the right tables');
+      ok(`the bank (${process.env.TEST_BANK === '1' ? 'TEST bank, db/test/bank.db' : 'db/bank.db'}) has the right tables`);
       // 4. Somebody who can log in as staff. Not needed to start, so only a tip
       const staff = db.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'staff' AND status = 'active'").get().n;
       if (staff > 0) ok(`${staff} staff ${staff === 1 ? 'login' : 'logins'}`);

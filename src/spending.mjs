@@ -11,13 +11,14 @@ export function checkCategory(category) {
 }
 
 // Use it inside change(), with a new transfer to somebody else. Not chosen = the same as the last time
-// for this receiver, so the rent of a standing order is "home" every month
+// for this receiver, so the rent of a standing order is "home" every month. Gives back which one it was
 export function saveCategory(transferId, userId, receiverId, category) {
   const chosen = category ?? db.prepare(`
     SELECT category FROM transfer_categories JOIN transfers ON transfers.id = transfer_id JOIN accounts ON accounts.id = sender_account_id
     WHERE user_id = ? AND receiver_account_id = ? ORDER BY transfers.id DESC LIMIT 1
   `).get(userId, receiverId)?.category;
   if (chosen !== undefined) db.prepare('INSERT INTO transfer_categories (transfer_id, category) VALUES (?, ?)').run(transferId, chosen);
+  return chosen ?? 'other';
 }
 
 // Change it later. ref = the receipt number of a transfer that left this account

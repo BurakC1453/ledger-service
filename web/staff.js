@@ -53,6 +53,7 @@ async function showAccounts() {
       ['On hold', (a) => (a.onHold > 0 ? el('span', { class: 'amount hold' }, amountText(a.onHold, a.currency)) : el('span', { class: 'muted' }, '–')), 'num'],
       ['Balance', (a) => el('span', { class: 'amount' }, amountText(a.balance, a.currency)), 'num'],
       ['', (a) => el('div', { class: 'buttons right' },
+        el('button', { type: 'button', class: 'small', onclick: () => showCustomer(a.userId) }, 'Customer'),
         a.userStatus === 'active' && el('button', { type: 'button', class: 'small', onclick: () => newPassword(a) }, 'New password'),
         el('button', { type: 'button', class: 'small', onclick: () => showHistory(a.id) }, 'History')), 'end'],
     ], search ? 'No account matches.' : 'No accounts yet.'));
@@ -83,7 +84,7 @@ async function newPassword(account) {
 }
 
 const DID = { 'money on hold': 'Money on hold', 'investigation closed': 'Closed an investigation', 'ATM added': 'Added an ATM', 'ATM closed': 'Closed an ATM', 'ATM new key': 'Gave an ATM a new key', 'staff added': 'New staff member',
-  'staff closed': 'Staff member left', 'password given': 'Gave a new password', 'exchange rate': 'Set an exchange rate', loan: 'Decided a loan', message: 'Answered a message', looked: 'Looked at the history', 'boss made': 'Became a boss', 'boss ended': 'Is no boss any more' };
+  'staff closed': 'Staff member left', 'password given': 'Gave a new password', 'exchange rate': 'Set an exchange rate', loan: 'Decided a loan', message: 'Answered a message', looked: 'Looked at', 'boss made': 'Became a boss', 'boss ended': 'Is no boss any more' };
 
 async function showLog(before) {
   try {
@@ -236,6 +237,41 @@ async function showResets() {
   }
 }
 
+// Everything about one customer. Opening it is saved in the staff log
+async function showCustomer(userId) {
+  try {
+    const c = await ask('GET', `/staff/customers/${userId}`);
+    const signs = [c.status === 'closed' && badge('User closed'), c.locked && badge('Login locked, wrong passwords', 'bad'), c.newPassword && badge('Has not used the new password yet', 'hold'),
+      c.investigations > 0 && badge('Open investigation, do not tell them', 'bad'), c.waitsSince && badge(`Waits for an answer since ${when(c.waitsSince)}`, 'hold')].filter(Boolean);
+    const place = document.getElementById('customer');
+    place.replaceChildren(el('div', { class: 'card gap' },
+      el('div', { class: 'card-head' }, el('h2', {}, c.name, el('span', { class: 'sub' }, `user ${c.id} · ${c.username} · customer since ${when(c.since)} · ${c.orders} standing orders`)),
+        el('button', { type: 'button', class: 'small', onclick: () => place.replaceChildren() }, 'Close')),
+      signs.length > 0 && el('div', { class: 'buttons' }, signs),
+      el('h3', {}, 'Accounts'),
+      table(c.accounts, [
+        ['Account', (a) => el('strong', {}, `No. ${a.id}`)],
+        ['Kind', (a) => (a.savings ? 'Savings' : 'Normal')],
+        ['Since', (a) => when(a.since)],
+        ['Status', (a) => stateBadge(a.status)],
+        ['Balance', (a) => el('span', { class: 'amount' }, amountText(a.balance, a.currency)), 'num'],
+        ['', (a) => el('button', { type: 'button', class: 'small', onclick: () => showHistory(a.id) }, 'History'), 'end'],
+      ], 'No accounts yet.'),
+      el('h3', {}, 'Loans'),
+      table(c.loans, [
+        ['Asked', (l) => when(l.date)],
+        ['State', (l) => (l.late ? badge('Late', 'bad') : badge(LOAN_STATE[l.state] ?? l.state))],
+        ['Loan', (l) => amountText(l.amount, 'TRY'), 'num'],
+        ['Paid', (l) => `${l.paid} of ${l.months}`, 'num'],
+        ['Still owed', (l) => amountText(l.state === 'active' ? l.remaining : 0, 'TRY'), 'num'],
+      ], 'Never asked for a loan.')));
+    place.scrollIntoView();
+  } catch (error) {
+    say(messageOf('accounts'), error.message);
+  }
+}
+const LOAN_STATE = { waiting: 'Waiting', active: 'Paying back', paid: 'Paid back', refused: 'Refused', cancelled: 'Cancelled' };
+
 async function showHistory(accountId, before) {
   try {
     const { owner, rows, next } = await ask('GET', `/staff/accounts/${accountId}/history${before ? `?before=${before}` : ''}`);
@@ -266,6 +302,7 @@ async function showHistory(accountId, before) {
 searchForm.addEventListener('submit', (event) => {
   event.preventDefault();
   document.getElementById('history').replaceChildren();
+  document.getElementById('customer').replaceChildren();
   showAccounts();
 });
 

@@ -2,6 +2,7 @@ import { needsApproval } from './approval.mjs';
 import { BankError } from './bank-error.mjs';
 import { checkLog, nextNumber } from './check-log.mjs';
 import { checkDailyLimit } from './daily-limit.mjs';
+import { warnBudget } from './budgets.mjs';
 import { change, db } from './db.mjs';
 import { checkNotFrozen } from './freeze.mjs';
 import { countTry, tooManyTries } from './limits.mjs';
@@ -103,7 +104,7 @@ export function moveMoney({ userId, senderId, receiverId, amount, shownBalance, 
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(nextNumber(), senderId, receiverId, requestId, amount, approved ? 1 : 0, sender.balance, senderAfter, receiver.balance, receiverAfter);
   if (note !== null) db.prepare('INSERT INTO transfer_notes (transfer_id, note) VALUES (?, ?)').run(lastInsertRowid, note);
-  if (!toMyself) saveCategory(lastInsertRowid, userId, receiverId, category);
+  if (!toMyself) warnBudget(userId, saveCategory(lastInsertRowid, userId, receiverId, category), senderId, sender.currency, amount);
   if (!toMyself) notify(receiver.user_id, 'received', { accountId: receiverId, amount, name: sender.name, note });
 
   // After-check: read both balances again and compare each one

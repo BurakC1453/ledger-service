@@ -5,6 +5,9 @@ import { approve } from './approval.mjs';
 import { addAtm, checkAtm, closeAtm, findRepeat, newAtmKey } from './atm.mjs';
 import { BankError } from './bank-error.mjs';
 import { checkBoss } from './boss.mjs';
+import { listBudgets, setBudget } from './budgets.mjs';
+import { customerPage } from './customer-page.mjs';
+import { transferReceipt } from './transfer-receipt.mjs';
 import { checkAllAccounts } from './check-log.mjs';
 import { closeAccount } from './close-account.mjs';
 import { createUser } from './create-user.mjs';
@@ -102,6 +105,11 @@ app.post('/users', async (req, res) => {
   await limitTries('join', req.ip);
   const userId = await createUser(req.body.username, req.body.password, req.body.name);
   res.status(201).json({ userId });
+});
+
+// Is this the test bank (test-bank.bat)? Then the login page says so, and which made-up people are in it
+app.get('/bank', (req, res) => {
+  res.json({ test: process.env.TEST_BANK === '1' });
 });
 
 // Log in, one entry for everybody. role in the answer: which pages to open. It comes from the bank's own table,
@@ -313,7 +321,17 @@ app.post('/limits', async (req, res) => {
 
 // Where the money went: /spending?month=2026-12
 app.get('/spending', (req, res) => {
-  res.json(spending(checkSession(tokenFrom(req)), req.query.month));
+  const userId = checkSession(tokenFrom(req));
+  res.json({ ...spending(userId, req.query.month), budgets: listBudgets(userId) });
+});
+// A plan for one category in lira: amount, or null for none
+app.post('/budgets', async (req, res) => {
+  await setBudget(checkSession(tokenFrom(req)), req.body.category, req.body.amount ?? null);
+  res.json({ message: 'saved' });
+});
+// A receipt for money I sent: /accounts/1/receipt?ref=...
+app.get('/accounts/:id/receipt', (req, res) => {
+  res.json(transferReceipt(checkSession(tokenFrom(req)), numberFrom(req.params.id), req.query.ref));
 });
 app.post('/accounts/:id/category', async (req, res) => {
   const userId = checkSession(tokenFrom(req));
@@ -432,6 +450,12 @@ app.get('/staff/overview', (req, res) => {
 });
 
 // Accounts by number, owner's name or username: /staff/accounts?search=yilmaz
+app.get('/staff/customers/:id', async (req, res) => {
+  const staffId = staffOnly(req);
+  const customer = customerPage(numberFrom(req.params.id));
+  await logLook(staffId, 'the customer page', customer.id);
+  res.json(customer);
+});
 app.get('/staff/accounts', (req, res) => {
   staffOnly(req);
   res.json(findAccounts(req.query.search));
@@ -443,7 +467,7 @@ app.get('/staff/accounts/:id/history', async (req, res) => {
   const accountId = numberFrom(req.params.id);
   const owner = accountOwner(accountId);
   const page = accountHistory(accountId, req.query.before, true);
-  await logLook(staffId, accountId, owner.userId);
+  await logLook(staffId, `account ${accountId}`, owner.userId);
   res.json({ owner, ...page });
 });
 

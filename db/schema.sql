@@ -1,6 +1,6 @@
 -- =====================================================================
 -- Ledger Service: database schema
--- Written by: me in Step 1, then grown with the cases (#1-#39)
+-- Written by: me in Step 1, then grown with the cases (#1-#43)
 --
 -- Rebuild the database from this file at any time with:
 --     double-click db\reset-db.bat
@@ -11,7 +11,7 @@ PRAGMA foreign_keys = ON;
 
 -- Make this number 1 higher when the tables change (also in src/db.mjs, tools/check-setup.mjs and
 -- tools/upgrade-db.mjs), and put the change into db/upgrades/<number>.sql too, so an old bank can be upgraded
-PRAGMA user_version = 16;
+PRAGMA user_version = 17;
 
 -- Tables needed (full list of rules: README, "Golden rules"):
 --   users       username (unique, ignoring case), password hash, name (what others see),
@@ -42,6 +42,7 @@ PRAGMA user_version = 16;
 --   loans, loan_moves, one_time_orders: the same (version 14)
 --   staff_log: the same (version 15)
 --   bosses: the same (version 16)
+--   budgets: the same (version 17)
 --   number (transfers, entries, interest, exchanges and loan_moves): which movement of the whole bank it was, one line for all five.
 --               Two movements can have the same time, but never the same number
 --
@@ -512,3 +513,12 @@ CREATE TABLE bosses
     until TEXT
 );
 CREATE TRIGGER bosses_no_delete BEFORE DELETE ON bosses BEGIN SELECT RAISE(ABORT, 'bosses are never deleted'); END;
+
+-- budgets: how much lira a customer wants to spend on something in a month. Only a plan, it never stops money
+CREATE TABLE budgets
+(
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    category TEXT NOT NULL,
+    amount BIGINT NOT NULL CHECK (typeof(amount) = 'integer' AND amount > 0),
+    PRIMARY KEY (user_id, category)
+);

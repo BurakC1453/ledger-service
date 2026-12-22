@@ -6,8 +6,8 @@ explain the code and try to break it (the "mystery game", see `HANDOFF.md`).
 
 **Stack:** Node.js v26 · Express 5 · SQLite (built-in `node:sqlite`) → PostgreSQL later (not in the next 1-2 months)
 
-**State (2026-12-22):** steps 1-9 and cases #1-#39 are done. 188 automatic attacks, all of them fail.
-Every new rule is also broken on purpose, one at a time, to see that a test notices (296 places for #20-#39 and the one login).
+**State (2026-12-22):** steps 1-9 and cases #1-#43 are done. 194 automatic attacks, all of them fail.
+Every new rule is also broken on purpose, one at a time, to see that a test notices (323 places for #20-#43 and the one login).
 Why the pages, the new modules and the phone version are built this way: `EXPLANATION.md`.
 
 ---
@@ -38,6 +38,8 @@ db\reset-db.bat
 
 Then open **http://127.0.0.1:3000** in the browser (for a PC screen and for a phone screen):
 
+- **Only trying it out?** Double-click `test-bank.bat`: a second bank on http://127.0.0.1:3001 with made-up people, every password is `1234`.
+  Your own bank isn't touched. From zero again: close it and delete the folder `db\test`.
 - **One login for everybody:** the bank sees by itself who is a customer and who is staff, and opens the right pages.
 - **Customers:** join, an overview with a chart of the last 30 days, open and close accounts, history, statements
   (print or save for Excel), send money (people you sent to before are one click away) with a note, now or every month, names and savings goals for accounts, savings accounts with interest, exchange lira, dollars and euros, loans, payments on a later day, a search through all movements, messages to the bank, freeze an account, an own daily limit, spending by category, ask somebody for money, notifications, change the password, see and log out other devices.
@@ -118,6 +120,9 @@ ledger-service/
 │   ├── exchange.mjs        ← Case #33: exchange rates, and exchanging money between own accounts
 │   ├── loans.mjs           ← Case #35: loans, the monthly rate, and taking the instalments
 │   ├── staff-log.mjs       ← Case #37: who of the staff did what, and who looked at which account
+│   ├── budgets.mjs         ← Case #41: a plan per category, it warns but never stops a payment
+│   ├── transfer-receipt.mjs ← Case #42: a receipt for money I sent
+│   ├── customer-page.mjs   ← Case #43: everything about one customer, for the staff
 │   ├── boss.mjs            ← Case #39: what only a boss may do
 │   ├── search.mjs          ← Case #38: find a movement in all my accounts
 │   ├── messages.mjs        ← Case #34: messages between customers and the staff
@@ -209,6 +214,10 @@ ledger-service/
 | 37 | staff log | every decision of the staff and every look at a customer's history is saved with the name, together with what was done |
 | 38 | search | by name, note, day, amount, in or out; only my own accounts; says when it didn't look at everything |
 | 39 | a boss | only a boss reads the staff log and says yes to a loan above 25 000 lira. Made on the server only. A bank that never had a boss works like before |
+| 40 | test bank | made-up people with easy passwords in their own file on their own port. An existing bank is never filled |
+| 41 | budgets | per category and month, in lira. One message when it is passed, a payment is never stopped |
+| 42 | receipts | only for the sender, only for money to somebody else, to print or save as PDF |
+| 43 | one customer | accounts, loans, open questions and warnings on one page for the staff. Opening it is saved in the staff log |
 
 ---
 
@@ -237,6 +246,7 @@ ATM key in `Atm-Key`. Every message that moves money has a receipt number `reque
 | `POST /accounts/:id/goal` | `amount`, or `null` for no goal |
 | `POST /accounts/:id/freeze` / `unfreeze` | nothing / `password` |
 | `GET /search?text=&from=&to=&min=&max=&way=` | find movements in all my accounts, the newest 50 that fit |
+| `GET /staff/customers/:id` | everything about one customer |
 | `GET /staff/log?before=` | a boss: who did what, 20 at a time |
 | `GET /loans` / `POST /loans` | my loans and what the bank offers / ask for one, with the password |
 | `GET /loans/plan?amount=&months=` | what it would cost |
@@ -249,6 +259,9 @@ ATM key in `Atm-Key`. Every message that moves money has a receipt number `reque
 | `GET /rates` | interest per year in hundredths of a percent. `POST /accounts` with `savings: true` opens a savings account |
 | `GET /limits` / `POST /limits` | my daily limits / `currency`, `amount` or `null`, `password` to raise it |
 | `GET /spending?month=2026-12` / `POST /accounts/:id/category` | where the money went / `ref` (from the history), `category` |
+| `POST /budgets` | a budget in lira: `category`, `amount` (`null` = none) |
+| `GET /accounts/:id/receipt?ref=` | a receipt for money I sent |
+| `GET /bank` | is this the test bank? |
 | `POST /staff/users/:id/password` / `GET /staff/resets` | staff: `password` (their own), the answer has the new one once / who gave whom a new one |
 | `GET /requests` / `POST /requests` | what I'm asked for and what I asked for / `receiverId` (mine), `payerId` (theirs), `amount`, `note`, `requestId` |
 | `POST /requests/:id/pay` / `refuse` / `cancel` | `shownBalance`, `password` above the limit / nothing / nothing |
@@ -289,6 +302,7 @@ With a staff login only (a customer login gets 403, and a staff login can't use 
 | `transfer_notes` | what a transfer was for, never changed |
 | `account_names` | what the customer calls an account |
 | `notifications` | what happened, for one customer, seen or not |
+| `budgets` | how much a customer wants to spend per category |
 | `bosses` | which staff members are a boss, and until when |
 | `staff_log` | everything the staff did, and whose account they looked at, never changed |
 | `loans` | who borrowed how much, what is still owed, and which staff member said yes |

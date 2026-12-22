@@ -75,6 +75,12 @@ if ($LASTEXITCODE -ne 0) { Stop-Here "The bank could not be built (see above)." 
 & node tools/upgrade-db.mjs
 if ($LASTEXITCODE -ne 0) { Stop-Here "The bank could not be upgraded (see above). Nothing was changed." }
 
+# The test bank (test-bank.bat) gets made-up people, once
+if ($env:TEST_BANK -eq "1") {
+    & node tools/fill-test-bank.mjs
+    if ($LASTEXITCODE -ne 0) { Stop-Here "The test bank could not be filled (see above). Close it, delete the folder db\test and start this again." }
+}
+
 # 4. Everything together
 Say ""
 & node tools/check-setup.mjs

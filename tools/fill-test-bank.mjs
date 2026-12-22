@@ -1,0 +1,88 @@
+// Fills an EMPTY bank with made-up people, so everything can be tried without typing for an hour.
+// test-bank.bat runs this for db/test/bank.db. Never for the real bank: BANK_DB must be given, and nobody may be in it
+
+import { randomUUID } from 'node:crypto';
+
+const PASSWORD = '1234'; // too easy for the real bank on purpose: these people don't exist
+if (process.env.TEST_BANK !== '1' || !process.env.BANK_DB) {
+  console.error('This is only for the test bank: double-click test-bank.bat.');
+  process.exit(1);
+}
+
+const { change, db } = await import('../src/db.mjs');
+if (db.prepare('SELECT 1 FROM users UNION ALL SELECT 1 FROM atms LIMIT 1').get() !== undefined) {
+  console.log('The test bank already has people in it, nothing was changed.');
+  process.exit(0);
+}
+const { addAtm } = await import('../src/atm.mjs');
+const { setBoss } = await import('../src/boss.mjs');
+const { checkAllAccounts, nextNumber } = await import('../src/check-log.mjs');
+const { createUser } = await import('../src/create-user.mjs');
+const { setRate } = await import('../src/exchange.mjs');
+const { askLoan } = await import('../src/loans.mjs');
+const { writeToBank } = await import('../src/messages.mjs');
+const { openAccount } = await import('../src/open-account.mjs');
+const { hashPassword } = await import('../src/password.mjs');
+const { addStaff } = await import('../src/staff.mjs');
+const { transfer } = await import('../src/transfer.mjs');
+
+// The people. They get a good password first, like everybody, and then the easy one
+const good = randomUUID();
+const [ali, ayse, mehmet] = [await createUser('ali', good, 'Ali Yılmaz'), await createUser('ayse', good, 'Ayşe Demir'), await createUser('mehmet', good, 'Mehmet Öztürk')];
+const zeynep = (await addStaff('zeynep', 'Zeynep Kaya')).userId;
+await addStaff('can', 'Can Demir');
+await setBoss('zeynep', true);
+const easy = await hashPassword(PASSWORD);
+await change(() => db.prepare('UPDATE users SET password_hash = ?').run(easy));
+
+const { atmId } = await addAtm('Kızılay Metro', zeynep);
+await setRate(zeynep, 'USD', 421_000, 429_000);
+await setRate(zeynep, 'EUR', 495_000, 504_500);
+const [aliLira, ayseLira, mehmetLira] = [await openAccount(ali, 'TRY'), await openAccount(ayse, 'TRY'), await openAccount(mehmet, 'TRY')];
+await openAccount(ali, 'TRY', true);
+await openAccount(ali, 'USD');
+
+// The last weeks, oldest first: [days ago, from, to, kuruş, note, category]. null = cash at the ATM
+const PAST = [
+  [40, null, aliLira, 500_000], [39, null, ayseLira, 450_000], [38, null, mehmetLira, 300_000],
+  [35, aliLira, ayseLira, 120_000, 'Kira', 'home'], [33, aliLira, null, 20_000], [30, ayseLira, mehmetLira, 25_050, 'Pizza', 'food'],
+  [27, null, aliLira, 400_000], [24, aliLira, mehmetLira, 18_990, 'Market', 'food'], [21, mehmetLira, aliLira, 7500, 'Kahve'],
+  [18, aliLira, mehmetLira, 45_000, 'Elektrik', 'bills'], [14, null, ayseLira, 250_000], [11, ayseLira, aliLira, 60_000, 'Tatil'],
+  [8, aliLira, null, 30_000], [5, aliLira, ayseLira, 120_000, 'Kira', 'home'], [3, mehmetLira, aliLira, 12_500, 'Sinema'], [1, aliLira, mehmetLira, 8250, 'Taksi', 'transport'],
+];
+await change(() => {
+  const balanceOf = (id) => db.prepare('SELECT balance FROM accounts WHERE id = ?').get(id).balance;
+  const setBalance = db.prepare('UPDATE accounts SET balance = ? WHERE id = ?');
+  for (const [daysAgo, from, to, amount, note, category] of PAST) {
+    const date = db.prepare("SELECT strftime('%Y-%m-%d %H:%M:%f', 'now', ?) AS date").get(`-${daysAgo} days`).date;
+    if (from !== null && to !== null) {
+      const [sender, receiver] = [balanceOf(from), balanceOf(to)];
+      const { lastInsertRowid: id } = db.prepare(`
+        INSERT INTO transfers (number, sender_account_id, receiver_account_id, request_id, amount, approved, sender_balance_before, sender_balance_after, receiver_balance_before, receiver_balance_after, created_date)
+        VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)
+      `).run(nextNumber(), from, to, randomUUID(), amount, sender, sender - amount, receiver, receiver + amount, date);
+      setBalance.run(sender - amount, from);
+      setBalance.run(receiver + amount, to);
+      if (note) db.prepare('INSERT INTO transfer_notes (transfer_id, note) VALUES (?, ?)').run(id, note);
+      if (category) db.prepare('INSERT INTO transfer_categories (transfer_id, category) VALUES (?, ?)').run(id, category);
+    } else {
+      const account = from ?? to;
+      const before = balanceOf(account);
+      const after = from === null ? before + amount : before - amount;
+      const { lastInsertRowid: id } = db.prepare(`
+        INSERT INTO entries (number, account_id, atm_id, request_id, type, approved, amount, balance_before, balance_after, created_date) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?)
+      `).run(nextNumber(), account, atmId, randomUUID(), from === null ? 'deposit' : 'withdrawal', amount, before, after, date);
+      setBalance.run(after, account);
+      if (from !== null) db.prepare("INSERT INTO withdrawals (entry_id, state, decided_by, decided_date) VALUES (?, 'paid', 'atm', ?)").run(id, date);
+    }
+  }
+});
+
+// And something for today: a transfer, a question and a loan for the staff to answer
+await transfer(ayse, ayseLira, aliLira, 15_000, db.prepare('SELECT balance FROM accounts WHERE id = ?').get(ayseLira).balance, randomUUID(), () => {}, 'Teşekkürler');
+await writeToBank(ayse, 'Merhaba, when is the bank open on Saturday?');
+await askLoan(mehmet, { accountId: mehmetLira, amount: 4_000_000, months: 12 });
+
+const { checked, wrong } = checkAllAccounts();
+if (wrong.length > 0) throw new Error(`the test bank is wrong: ${wrong.join(', ')}`);
+console.log(`The test bank is ready: ${checked} accounts. Customers ali, ayse, mehmet. Staff zeynep (a boss) and can. Every password is ${PASSWORD}`);

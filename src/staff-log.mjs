@@ -15,9 +15,8 @@ export const logMoney = (kurus, currency) => `${Math.floor(kurus / 100)}.${Strin
 
 // Somebody at the bank reads a customer's history. Nothing changes, but it must not happen in secret:
 // a staff member could look at what a neighbour earns.
-// Saved BEFORE they see it
-export async function logLook(staffId, accountId, userId) {
-  const detail = `account ${accountId}`;
+// Saved BEFORE they see it. detail: what they looked at, like 'account 7'
+export async function logLook(staffId, detail, userId) {
   const seen = () => db.prepare(`
     SELECT 1 FROM staff_log WHERE user_id = ? AND what = 'looked' AND staff_id IS ? AND detail = ? AND created_date > datetime('now', '-${LOOK_MINUTES} minutes')
   `).get(userId, staffId, detail) !== undefined;

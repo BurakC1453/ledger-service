@@ -11,6 +11,9 @@ const joinMessage = joinPart.querySelector('.message-place');
 const out = new URLSearchParams(location.search).get('out');
 if (out) say(loginMessage, out, out.startsWith('logged out') ? 'good' : 'bad');
 
+// The test bank says so, or somebody mixes it up with the real one
+ask('GET', '/bank').then(({ test }) => { document.getElementById('test-bank').hidden = !test; }, () => {});
+
 // Log in and go to the right page: the bank says if this is a customer or somebody from the staff
 async function logIn(username, password) {
   const { token, role } = await ask('POST', '/sessions', { username, password });

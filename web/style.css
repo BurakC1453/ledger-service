@@ -217,6 +217,7 @@ button.quiet:hover { color: var(--ink); }
 
 .message { padding: 0.75rem 1rem; border-radius: 8px; margin: 0 0 1.25rem; border: 1px solid transparent; }
 .message.good { background: var(--good-soft); color: var(--good); border-color: rgb(61 220 151 / 0.25); }
+.message.hold { background: var(--hold-soft); color: var(--hold); }
 .message.bad { background: var(--bad-soft); color: var(--bad); border-color: rgb(255 107 129 / 0.25); }
 .muted { color: var(--muted); }
 .center { text-align: center; }
@@ -260,6 +261,11 @@ progress::-webkit-progress-value { background: var(--good); border-radius: 4px; 
 progress::-moz-progress-bar { background: var(--good); }
 progress.spent::-webkit-progress-value { background: #5b7cfa; }
 progress.spent::-moz-progress-bar { background: #5b7cfa; }
+progress.over::-webkit-progress-value { background: var(--bad); }
+progress.over::-moz-progress-bar { background: var(--bad); }
+#customer { margin-bottom: 1.25rem; }
+.receipt { max-width: 34rem; margin-top: 1.25rem; }
+.receipt .big { font-size: 2rem; margin: 0.25rem 0 1rem; }
 select.small { width: auto; margin: 0; padding: 0.3rem 0.5rem; font-size: 0.85rem; }
 
 /* ---------- Icons, chips, charts, boxes ---------- */
@@ -416,6 +422,8 @@ form.inline { align-items: flex-end; }
   .table-box.moves td[data-label="State"] { order: 7; }
   .table-box.moves td[data-label="Category"] { order: 5; grid-column: 2; text-align: right; }
   .table-box.moves td[data-label="#"] { display: none; }
+  .table-box.moves td[data-label=""] { order: 8; }
+  .table-box.moves td[data-label=""]:empty { display: none; }
 
   body.login-page { align-items: flex-start; }
   .login-card { flex: 1 1 auto; width: 100%; min-height: 100vh; min-height: 100dvh; padding: calc(2.5rem + env(safe-area-inset-top)) 1.25rem 2rem; border: 0; border-radius: 0; box-shadow: none; }
