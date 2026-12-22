@@ -2,6 +2,7 @@ import { BankError } from './bank-error.mjs';
 import { change, db } from './db.mjs';
 import { checkText } from './notes.mjs';
 import { notify } from './notifications.mjs';
+import { logStaff } from './staff-log.mjs';
 
 const MAX_LETTERS = 300;
 const PER_DAY = 20; // for one customer, so nobody can bury the staff in messages
@@ -32,6 +33,7 @@ export async function answer(staffId, userId, text, lastSeen) {
     if (last !== lastSeen) throw new BankError('there is a newer message, please read it first', 409);
     db.prepare('INSERT INTO messages (user_id, staff_id, text) VALUES (?, ?, ?)').run(userId, staffId, checked);
     notify(userId, 'answer');
+    logStaff(staffId, 'message', 'answered the customer', userId);
   });
 }
 

@@ -5,6 +5,7 @@
 
 import { accountHistory } from '../src/account-history.mjs';
 import { db } from '../src/db.mjs';
+import { logLook } from '../src/staff-log.mjs';
 import { staffCommand } from './refuse.mjs';
 
 await staffCommand(async () => {
@@ -19,6 +20,7 @@ await staffCommand(async () => {
     process.exitCode = 1;
   } else {
     const { rows, next } = accountHistory(accountId, before, true);
+    await logLook(null, accountId, owner.id);
     console.log(`account ${accountId} (${owner.currency}) of user ${owner.id} (${owner.username}, ${owner.name})`);
     for (const { number, type, name, otherUser, otherAccount, atm, amount, balance, date, state } of rows) {
       const who = type === 'interest' || type === 'loan' ? 'from the bank' : type === 'loan payment' ? 'to the bank' : type.startsWith('exchanged') ? `with account ${otherAccount}` : otherUser === null ? `ATM ${atm}` : `${type === 'sent' ? 'to' : 'from'} ${name} (user ${otherUser}, account ${otherAccount})`;

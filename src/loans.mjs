@@ -4,6 +4,7 @@ import { change, db } from './db.mjs';
 import { checkNotFrozen } from './freeze.mjs';
 import { notify } from './notifications.mjs';
 import { checkNoReset } from './password-reset.mjs';
+import { logMoney, logStaff } from './staff-log.mjs';
 import { nextDate } from './standing-orders.mjs';
 
 // Per month, in hundredths of a percent: 300 = 3%. It must cost more than savings earn (savings.mjs),
@@ -87,6 +88,7 @@ export async function decideLoan(staffId, loanId, yes) {
     const loan = db.prepare("SELECT * FROM loans WHERE id = ? AND state = 'waiting'").get(loanId);
     if (loan === undefined) throw new BankError('this loan is not waiting any more', 409);
     const about = { accountId: loan.account_id, amount: loan.amount };
+    logStaff(staffId, 'loan', `loan ${loanId}, ${logMoney(loan.amount, LOAN.currency)} for ${loan.months} months: ${yes ? 'yes' : 'no'}`, loan.user_id);
     if (!yes) {
       db.prepare("UPDATE loans SET state = 'refused', staff_id = ?, decided_date = datetime('now') WHERE id = ?").run(staffId, loanId);
       notify(loan.user_id, 'loan refused', about);

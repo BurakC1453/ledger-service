@@ -3,6 +3,7 @@ import { BankError } from './bank-error.mjs';
 import { change, db } from './db.mjs';
 import { notify } from './notifications.mjs';
 import { hashPassword } from './password.mjs';
+import { logStaff } from './staff-log.mjs';
 
 const HOURS = 24;
 
@@ -19,6 +20,7 @@ export async function resetPassword(staffId, userId) {
     db.prepare('DELETE FROM wrong_logins WHERE user_id = ?').run(userId); // they forgot it, so they typed it wrong many times
     db.prepare('INSERT INTO password_resets (user_id, staff_id) VALUES (?, ?)').run(userId, staffId);
     notify(userId, 'password reset');
+    logStaff(staffId, 'password given', 'the customer forgot it', userId);
   });
   return password;
 }

@@ -2,6 +2,7 @@ import { findRepeat } from './atm.mjs';
 import { BankError } from './bank-error.mjs';
 import { checkLog, nextNumber } from './check-log.mjs';
 import { change, db } from './db.mjs';
+import { logStaff } from './staff-log.mjs';
 
 // One deposit is at most 5000.00, in kuruş (or cents, each currency on its own).
 // A stolen ATM key can't create a fortune with one message
@@ -77,9 +78,12 @@ export function openInvestigations() {
   `).all();
 }
 
-export async function closeInvestigation(id) {
-  const result = await change(() => db.prepare(`
-    UPDATE investigations SET state = 'closed', closed_date = strftime('%Y-%m-%d %H:%M:%f', 'now') WHERE id = ? AND state = 'open'
-  `).run(id));
-  if (result.changes === 0) throw new BankError('no open investigation with this number');
+export async function closeInvestigation(id, staffId = null) {
+  await change(() => {
+    const closed = db.prepare(`
+      UPDATE investigations SET state = 'closed', closed_date = strftime('%Y-%m-%d %H:%M:%f', 'now') WHERE id = ? AND state = 'open' RETURNING user_id
+    `).get(id);
+    if (closed === undefined) throw new BankError('no open investigation with this number');
+    logStaff(staffId, 'investigation closed', `investigation ${id}`, closed.user_id);
+  });
 }

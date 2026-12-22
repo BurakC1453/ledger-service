@@ -24,6 +24,8 @@ import { overview, recipients, staffOverview } from './overview.mjs';
 import { listResets, resetPassword } from './password-reset.mjs';
 import { RATES, payInterest, savingsOf } from './savings.mjs';
 import { changePassword, endOtherSessions, me } from './security.mjs';
+import { search } from './search.mjs';
+import { logLook, staffLog } from './staff-log.mjs';
 import { accountOwner, findAccounts, listAtms, numberFrom } from './staff.mjs';
 import { changeCategory, spending } from './spending.mjs';
 import { addOrder, listOrders, payOrders, stopOrder } from './standing-orders.mjs';
@@ -145,6 +147,11 @@ app.post('/password', async (req, res) => {
 // The first page: in and out per day, and the newest movements of all my accounts
 app.get('/overview', (req, res) => {
   res.json(overview(checkSession(tokenFrom(req))));
+});
+
+// Find a movement in all my accounts: /search?text=kira&from=2026-12-01&to=2026-12-31&min=1000&max=5000&way=out
+app.get('/search', (req, res) => {
+  res.json(search(checkSession(tokenFrom(req)), req.query));
 });
 
 // People I sent money to before
@@ -425,10 +432,13 @@ app.get('/staff/accounts', (req, res) => {
 });
 
 // One account's history with who is who behind every name
-app.get('/staff/accounts/:id/history', (req, res) => {
-  staffOnly(req);
+app.get('/staff/accounts/:id/history', async (req, res) => {
+  const staffId = staffOnly(req);
   const accountId = numberFrom(req.params.id);
-  res.json({ owner: accountOwner(accountId), ...accountHistory(accountId, req.query.before, true) });
+  const owner = accountOwner(accountId);
+  const page = accountHistory(accountId, req.query.before, true);
+  await logLook(staffId, accountId, owner.userId);
+  res.json({ owner, ...page });
 });
 
 // A customer forgot the password. The staff member types their OWN password, so an open page is not enough
@@ -483,8 +493,8 @@ app.get('/staff/withdrawals', (req, res) => {
 
 // The staff counted the machine: result = paid or jammed
 app.post('/staff/withdrawals/:id', async (req, res) => {
-  staffOnly(req);
-  res.json({ result: await finishWithdrawal(numberFrom(req.params.id), req.body.result, 'staff') });
+  const staffId = staffOnly(req);
+  res.json({ result: await finishWithdrawal(numberFrom(req.params.id), req.body.result, 'staff', staffId) });
 });
 
 app.get('/staff/investigations', (req, res) => {
@@ -493,9 +503,15 @@ app.get('/staff/investigations', (req, res) => {
 });
 
 app.post('/staff/investigations/:id/done', async (req, res) => {
-  staffOnly(req);
-  await closeInvestigation(numberFrom(req.params.id));
+  const staffId = staffOnly(req);
+  await closeInvestigation(numberFrom(req.params.id), staffId);
   res.json({ message: 'closed' });
+});
+
+// Who of the staff did what, newest first
+app.get('/staff/log', (req, res) => {
+  staffOnly(req);
+  res.json(staffLog(req.query.before));
 });
 
 // Does every balance match its log?
@@ -511,15 +527,15 @@ app.get('/staff/atms', (req, res) => {
 
 // A new machine: its key is in this answer only, the bank keeps just the fingerprint
 app.post('/staff/atms', async (req, res) => {
-  staffOnly(req);
+  const staffId = staffOnly(req);
   const { place } = req.body;
   if (typeof place !== 'string' || !/^[\p{L}0-9 .'-]{2,40}$/u.test(place)) throw new BankError('the place must be 2 to 40 letters or numbers');
-  res.status(201).json(await addAtm(place));
+  res.status(201).json(await addAtm(place, staffId));
 });
 
 app.post('/staff/atms/:id/close', async (req, res) => {
-  staffOnly(req);
-  await closeAtm(numberFrom(req.params.id));
+  const staffId = staffOnly(req);
+  await closeAtm(numberFrom(req.params.id), staffId);
   res.json({ message: 'closed' });
 });
 

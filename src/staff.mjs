@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { BankError } from './bank-error.mjs';
 import { createUser } from './create-user.mjs';
 import { change, db } from './db.mjs';
+import { logStaff } from './staff-log.mjs';
 
 // A number in an address like /staff/withdrawals/7. Anything else is "not found", never a crash
 export function numberFrom(text) {
@@ -52,15 +53,16 @@ export function listAtms() {
 // Staff is only made on the server: npm run staff add. The password is made up by the bank and shown once,
 // or chosen with npm run staff add-own. A chosen one follows the same rules as a customer's password
 export async function addStaff(username, name, password = randomBytes(12).toString('base64url')) {
-  const userId = await createUser(username, password, name, 'staff');
+  const userId = await createUser(username, password, name, 'staff', () => logStaff(null, 'staff added', `${name} (${username})`));
   return { userId, password };
 }
 
 // When somebody leaves the bank: closed, never deleted, and every login of theirs ends now
 export async function closeStaff(username) {
   await change(() => {
-    const result = db.prepare("UPDATE users SET status = 'closed' WHERE username = ? AND role = 'staff' AND status = 'active' RETURNING id").get(username);
+    const result = db.prepare("UPDATE users SET status = 'closed' WHERE username = ? AND role = 'staff' AND status = 'active' RETURNING id, name, username").get(username);
     if (result === undefined) throw new BankError('no active staff member with this username');
     db.prepare('DELETE FROM sessions WHERE user_id = ?').run(result.id);
+    logStaff(null, 'staff closed', `${result.name} (${result.username})`);
   });
 }

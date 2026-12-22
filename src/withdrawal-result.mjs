@@ -3,6 +3,7 @@ import { checkLog, nextNumber } from './check-log.mjs';
 import { change, db } from './db.mjs';
 import { notify } from './notifications.mjs';
 import { checkRequestId } from './receipt.mjs';
+import { logMoney, logStaff } from './staff-log.mjs';
 
 // The ATM tells what happened: 'paid' = the cash came out, 'jammed' = it didn't.
 // If it never tells (power cut), the money stays on hold until the bank's staff has counted the machine
@@ -14,12 +15,13 @@ export async function atmResult(atmId, requestId, result) {
   return finishWithdrawal(entry.id, result, 'atm');
 }
 
-export async function finishWithdrawal(entryId, result, decidedBy) {
+// decidedBy: 'atm' or 'staff'. staffId: which staff member, null = a command on the server
+export async function finishWithdrawal(entryId, result, decidedBy, staffId = null) {
   if (result !== 'paid' && result !== 'jammed') throw new BankError('the result must be paid or jammed');
 
   return change(() => {
     const withdrawal = db.prepare(`
-      SELECT state, account_id, atm_id, amount FROM withdrawals JOIN entries ON entries.id = entry_id WHERE entry_id = ?
+      SELECT state, account_id, atm_id, amount, currency, user_id FROM withdrawals JOIN entries ON entries.id = entry_id JOIN accounts ON accounts.id = account_id WHERE entry_id = ?
     `).get(entryId);
     if (withdrawal === undefined) throw new BankError('withdrawal not found');
     // The first answer counts. The same one again is fine, the money doesn't move again
@@ -29,6 +31,9 @@ export async function finishWithdrawal(entryId, result, decidedBy) {
     db.prepare('UPDATE withdrawals SET state = ?, decided_by = ?, decided_date = CURRENT_TIMESTAMP WHERE entry_id = ?')
       .run(result, decidedBy, entryId);
     if (result === 'jammed') giveBack(entryId, withdrawal);
+    if (decidedBy === 'staff') {
+      logStaff(staffId, 'money on hold', `withdrawal ${entryId}, ${logMoney(withdrawal.amount, withdrawal.currency)}: ${result === 'paid' ? 'the cash came out' : 'jammed, the money went back'}`, withdrawal.user_id);
+    }
     return result;
   });
 }

@@ -413,3 +413,46 @@ could have left a month too early, and no test looked. The bank did it right, an
 | being late costs nothing extra | a fee, or more interest. Real banks do both |
 | a frozen account doesn't pay its loan | take it anyway: but the page promises that nothing leaves a frozen account |
 | only the staff says yes | small loans automatically, for customers who paid one back before |
+
+---
+
+# Eighth round: cases #37 and #38
+
+## #37 What the staff did
+
+I looked at every button the staff has and asked: does the bank know who pressed it? For money on hold, investigations and ATMs
+the answer was **no**. Somebody could say "the machine jammed", a friend gets the money back, and nobody could find out who did it.
+
+Now there is one list for everything, at the bottom of the staff's Overview: who, what, which customer, when.
+
+| Rule | Why |
+|---|---|
+| the line is saved together with the action, or neither of them | otherwise a power cut leaves an action without a name |
+| **looking** at a customer's history is saved too | a staff member could be curious what a neighbour earns. Real banks watch this |
+| if the look can't be saved, the history isn't shown | otherwise a full disk would be a way to look in secret |
+| looking again within an hour is one line | turning pages isn't a new look, and the list stays short enough to read |
+| the text of a message isn't copied into it | it's already saved once, and private things shouldn't lie around twice |
+| commands like `npm run atm` say "On the server" | they have no login, so the bank can't know the name |
+
+The list starts with this upgrade. What the staff did before isn't in it.
+
+## #38 Find a movement
+
+On the customer's Overview: by name or note, day, amount, money in or out, in all accounts at once.
+
+| Rule | Why |
+|---|---|
+| "isil", "ISIL" and "Işıl" find the same | most programs get the Turkish ı and İ wrong |
+| only my own accounts, and only names I could already see | a search must not become a way to find other people |
+| the newest 50 that fit, and it says when there are more | you should never think that you saw everything when you didn't |
+| at most 5000 movements of each account are looked at, and it says so | one person with a huge account must not keep everybody else waiting |
+
+**Tests:** 181 attacks now. I broke 37 of the new rules on purpose, and all 37 were noticed.
+
+## Decisions you may want to change
+
+| I chose | It could also be |
+|---|---|
+| every staff member can read the whole staff log | only a boss. But the bank has no boss role yet |
+| customers don't see who looked at their account | show it to them, some banks do |
+| looking at the list of accounts (with balances) isn't saved, only opening a history | save every search too, but then the list gets very long |

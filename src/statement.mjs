@@ -5,7 +5,7 @@ const MAX_DAYS = 366;
 const MAX_ROWS = 1000;
 
 // "2026-12-22", and a day that really exists (not February 30)
-function checkDay(day) {
+export function checkDay(day) {
   if (typeof day !== 'string' || !/^20\d\d-\d\d-\d\d$/.test(day)
     || db.prepare('SELECT date(julianday(?)) AS day').get(day).day !== day) {
     throw new BankError('please choose a start and an end day');

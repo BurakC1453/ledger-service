@@ -3,6 +3,7 @@ import { checkLog, nextNumber } from './check-log.mjs';
 import { change, db } from './db.mjs';
 import { checkNotFrozen } from './freeze.mjs';
 import { checkRequestId } from './receipt.mjs';
+import { logStaff } from './staff-log.mjs';
 
 const ONE = 10_000; // a rate of 10 000 = 1 lira
 const MAX_CHANGE = 20; // percent: a new rate may be at most so far from every rate of the last 24 hours
@@ -30,6 +31,8 @@ export async function setRate(staffId, currency, buy, sell) {
     const tooFar = (next, before) => Math.abs(next - before) * 100 > before * MAX_CHANGE;
     if (recent.some((old) => tooFar(buy, old.buy) || tooFar(sell, old.sell))) throw new BankError(`a rate can change at most ${MAX_CHANGE}% in 24 hours`);
     db.prepare('INSERT INTO exchange_rates (currency, buy, sell, staff_id) VALUES (?, ?, ?, ?)').run(currency, buy, sell, staffId);
+    const text = (rate) => `${Math.floor(rate / ONE)}.${String(rate % ONE).padStart(4, '0')}`;
+    logStaff(staffId, 'exchange rate', `${currency}: buy ${text(buy)}, sell ${text(sell)}`);
   });
 }
 

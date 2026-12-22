@@ -109,17 +109,63 @@ async function showOverview() {
     };
     draw();
 
-    document.getElementById('latest').replaceChildren(table(latest, [
-      ['What', (r) => el('span', {}, el('strong', {}, WHAT[r.type] ?? r.type), el('span', { class: 'sub' }, r.name ?? 'ATM', r.note ? ` · “${r.note}”` : ''))],
-      ['Date', (r) => when(r.date)],
-      ['Account', (r) => `No. ${r.accountId}`],
-      ['State', (r) => (r.state ? stateBadge(r.state) : '')],
-      ['Amount', (r) => signed(r, r.currency), 'num'],
-    ], accounts.length === 0 ? 'You have no account yet. Open one on the Accounts page.' : 'Nothing happened yet.', 'moves'));
+    if (!searching) showMovements(latest, accounts.length === 0 ? 'You have no account yet. Open one on the Accounts page.' : 'Nothing happened yet.');
   } catch (error) {
     say(messageOf('overview'), error.message);
   }
 }
+
+function showMovements(rows, empty) {
+  document.getElementById('latest').replaceChildren(table(rows, [
+    ['What', (r) => el('span', {}, el('strong', {}, WHAT[r.type] ?? r.type), el('span', { class: 'sub' }, r.name ?? 'ATM', r.note ? ` · “${r.note}”` : ''))],
+    ['Date', (r) => when(r.date)],
+    ['Account', (r) => `No. ${r.accountId}`],
+    ['State', (r) => (r.state ? stateBadge(r.state) : '')],
+    ['Amount', (r) => signed(r, r.currency), 'num'],
+  ], empty, 'moves'));
+}
+
+// Search in all my accounts. The answer takes the place of the latest movements
+const searchForm = document.getElementById('search-form');
+let searching = false;
+searchForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const place = messageOf('overview');
+  const words = new URLSearchParams();
+  for (const name of ['text', 'from', 'to', 'way']) if (searchForm[name].value.trim()) words.set(name, searchForm[name].value.trim());
+  for (const name of ['min', 'max']) {
+    if (!searchForm[name].value.trim()) continue;
+    const amount = parseMoney(searchForm[name].value);
+    if (amount === null) {
+      window.scrollTo(0, 0);
+      return say(place, 'please write the amount like 250 or 250,50');
+    }
+    words.set(name, amount);
+  }
+  try {
+    const { rows, more, complete } = await ask('GET', `/search?${words}`);
+    searching = true;
+    say(place, '');
+    showMovements(rows, 'Nothing fits.');
+    const all = rows.length === 1 ? '1 movement' : `${rows.length} movements`;
+    document.getElementById('latest-title').textContent = more ? `The newest ${all} that fit` : `Found ${all}`;
+    if (more || !complete) {
+      document.getElementById('latest').append(el('p', { class: 'muted' }, more ? 'There are more. Choose fewer days or a longer word to see the others.' : 'You have very many movements, so the oldest ones were not searched.'));
+    }
+    document.getElementById('search-end').hidden = false;
+    document.getElementById('latest-title').scrollIntoView();
+  } catch (error) {
+    say(place, error.message);
+    window.scrollTo(0, 0);
+  }
+});
+document.getElementById('search-end').addEventListener('click', () => {
+  searching = false;
+  searchForm.reset();
+  document.getElementById('search-end').hidden = true;
+  document.getElementById('latest-title').textContent = 'Latest movements';
+  showOverview();
+});
 for (const button of document.querySelectorAll('[data-go]')) button.addEventListener('click', () => open(button.dataset.go));
 
 // ---------- My accounts ----------

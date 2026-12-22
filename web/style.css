@@ -279,6 +279,8 @@ form .chips:not(:empty) { margin-bottom: 1rem; }
 .card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; }
 .card-head h2, .card-head p { margin: 0; }
 .gap { margin-top: 1.25rem; }
+.search { display: grid; grid-template-columns: 2fr repeat(5, minmax(0, 1fr)); gap: 0 0.9rem; align-items: end; margin-bottom: 1.25rem; }
+.search .buttons { grid-column: 1 / -1; }
 #my-loans .card { margin-bottom: 1.25rem; }
 #my-loans .pair { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 0.75rem; }
 #my-loans .pair h2 { margin: 0; }
@@ -374,6 +376,8 @@ form.inline { align-items: flex-end; }
   .page-head { flex-direction: column; align-items: stretch; margin-bottom: 1rem; }
   .page-head .buttons button { flex: 1; }
   .two { grid-template-columns: minmax(0, 1fr); }
+  .search { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .search label:first-child, .search label:nth-of-type(6) { grid-column: 1 / -1; }
   .tiles { grid-template-columns: minmax(0, 1fr); gap: 0.6rem; }
   .tiles.four, #work { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .tiles.four .value { font-size: 1.05rem; }

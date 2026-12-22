@@ -15,6 +15,7 @@ const person = (name, ...ids) => el('span', {}, name, el('span', { class: 'sub' 
 async function showOverview() {
   showResets();
   showRates();
+  showLog();
   try {
     const bank = await ask('GET', '/staff/overview');
     // Work first: what waits for the staff. A click opens that page
@@ -80,6 +81,27 @@ async function newPassword(account) {
     say(messageOf('accounts'), error.message);
   }
 }
+
+const DID = { 'money on hold': 'Money on hold', 'investigation closed': 'Closed an investigation', 'ATM added': 'Added an ATM', 'ATM closed': 'Closed an ATM', 'staff added': 'New staff member',
+  'staff closed': 'Staff member left', 'password given': 'Gave a new password', 'exchange rate': 'Set an exchange rate', loan: 'Decided a loan', message: 'Answered a message', looked: 'Looked at the history' };
+
+async function showLog(before) {
+  try {
+    const { rows, next } = await ask('GET', `/staff/log${before ? `?before=${before}` : ''}`);
+    document.getElementById('staff-log').replaceChildren(table(rows, [
+      ['Date', (r) => when(r.date)],
+      ['Who', (r) => (r.staff ? person(r.staff, r.staffUsername) : el('span', { class: 'muted' }, 'On the server'))],
+      ['What', (r) => DID[r.what] ?? r.what],
+      ['Customer', (r) => (r.userId ? person(r.name, `user ${r.userId}`, r.username) : '')],
+      ['Details', (r) => r.detail],
+    ], 'Nothing yet.'), el('div', { class: 'pager' },
+      before ? el('button', { type: 'button', class: 'small', onclick: () => showLog().then(toLog) }, 'Newest') : '',
+      next ? el('button', { type: 'button', class: 'small', onclick: () => showLog(next).then(toLog) }, 'Older') : ''));
+  } catch (error) {
+    say(messageOf('overview'), error.message);
+  }
+}
+const toLog = () => document.getElementById('log-title').scrollIntoView();
 
 async function showRates() {
   try {

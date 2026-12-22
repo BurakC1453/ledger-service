@@ -50,7 +50,16 @@
           <div class="buttons"><button type="button" class="small" id="month-before" aria-label="Month before">‹</button><button type="button" class="small" id="month-after" aria-label="Month after">›</button></div></div>
         <div id="spending"></div>
       </div>
-      <h2>Latest movements</h2>
+      <h2 id="latest-title">Latest movements</h2>
+      <form id="search-form" class="card search">
+        <label>Name or note <input name="text" maxlength="60" placeholder="rent, Ayşe..." autocomplete="off"></label>
+        <label>From <input name="from" type="date"></label>
+        <label>To <input name="to" type="date"></label>
+        <label>At least <input name="min" inputmode="decimal" placeholder="0,00" autocomplete="off"></label>
+        <label>At most <input name="max" inputmode="decimal" placeholder="any" autocomplete="off"></label>
+        <label>In or out <select name="way"><option value="">Both</option><option value="in">Money in</option><option value="out">Money out</option></select></label>
+        <div class="buttons"><button type="submit" class="primary">Search</button><button type="button" id="search-end" hidden>Show the latest again</button></div>
+      </form>
       <div id="latest"></div>
     </section>
 

@@ -1,6 +1,6 @@
 -- =====================================================================
 -- Ledger Service: database schema
--- Written by: me in Step 1, then grown with the cases (#1-#36)
+-- Written by: me in Step 1, then grown with the cases (#1-#38)
 --
 -- Rebuild the database from this file at any time with:
 --     double-click db\reset-db.bat
@@ -11,7 +11,7 @@ PRAGMA foreign_keys = ON;
 
 -- Make this number 1 higher when the tables change (also in src/db.mjs, tools/check-setup.mjs and
 -- tools/upgrade-db.mjs), and put the change into db/upgrades/<number>.sql too, so an old bank can be upgraded
-PRAGMA user_version = 14;
+PRAGMA user_version = 15;
 
 -- Tables needed (full list of rules: README, "Golden rules"):
 --   users       username (unique, ignoring case), password hash, name (what others see),
@@ -40,6 +40,7 @@ PRAGMA user_version = 14;
 --   savings_accounts, interest: the same (version 12)
 --   exchange_rates, exchanges, messages: the same (version 13)
 --   loans, loan_moves, one_time_orders: the same (version 14)
+--   staff_log: the same (version 15)
 --   number (transfers, entries, interest, exchanges and loan_moves): which movement of the whole bank it was, one line for all five.
 --               Two movements can have the same time, but never the same number
 --
@@ -485,3 +486,18 @@ CREATE TABLE one_time_orders
 (
     order_id INTEGER PRIMARY KEY REFERENCES standing_orders(id)
 );
+
+-- staff_log: everything the staff did, and which customer's account they looked at.
+-- staff_id: who, empty = a command on the server (npm run ...). user_id: which customer it was about, if any
+CREATE TABLE staff_log
+(
+    id INTEGER PRIMARY KEY,
+    staff_id INTEGER REFERENCES users(id),
+    what TEXT NOT NULL CHECK (length(what) BETWEEN 1 AND 30),
+    user_id INTEGER REFERENCES users(id),
+    detail TEXT NOT NULL CHECK (length(detail) BETWEEN 1 AND 200),
+    created_date TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX staff_log_look ON staff_log (user_id, what, id);
+CREATE TRIGGER staff_log_no_update BEFORE UPDATE ON staff_log BEGIN SELECT RAISE(ABORT, 'logs are never changed'); END;
+CREATE TRIGGER staff_log_no_delete BEFORE DELETE ON staff_log BEGIN SELECT RAISE(ABORT, 'logs are never deleted'); END;

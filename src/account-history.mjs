@@ -15,12 +15,24 @@ export function accountHistory(accountId, bookmark, forStaff = false) {
   if (bookmark !== undefined && (typeof bookmark !== 'string' || !/^[0-9]{1,15}$/.test(bookmark))) {
     throw new BankError('this bookmark is not valid');
   }
+  // We ask for one row more than we show, to know if there are older ones
   const before = bookmark === undefined ? Number.MAX_SAFE_INTEGER : Number(bookmark);
 
+  const rows = newestRows(accountId, before, PAGE_SIZE + 1);
+  const shown = rows.slice(0, PAGE_SIZE);
+  return {
+    rows: shown.map(({ number, type, name, amount, balance, date, state, otherUser, otherAccount, atm, note, ref, category }) => (forStaff
+      ? { number, type, name, otherUser, otherAccount, atm, amount, balance, date, state, note }
+      : { type, name, amount, balance, date, state, note, ref, category })),
+    next: rows.length > PAGE_SIZE ? String(shown.at(-1).number) : null,
+  };
+}
+
+// Everything about the newest rows before this number. For this file and search.mjs: they decide what may be shown
+export function newestRows(accountId, before, size) {
   // Each part takes only its own newest rows and stops, even if the account has a million of them.
-  // We ask for one row more than we show, to know if there are older ones
-  const newest = `AND number < :before ORDER BY number DESC LIMIT ${PAGE_SIZE + 1}`;
-  const rows = db.prepare(`
+  const newest = `AND number < :before ORDER BY number DESC LIMIT ${size}`;
+  return db.prepare(`
     SELECT * FROM (
       SELECT number, type, NULL AS name, amount, balance_after AS balance, created_date AS date, state,
         NULL AS otherUser, NULL AS otherAccount, atm_id AS atm, NULL AS note, NULL AS ref, NULL AS category
@@ -65,14 +77,6 @@ export function accountHistory(accountId, bookmark, forStaff = false) {
       JOIN users ON users.id = accounts.user_id
       WHERE receiver_account_id = :accountId ${newest}
     )
-    ORDER BY number DESC LIMIT ${PAGE_SIZE + 1}
+    ORDER BY number DESC LIMIT ${size}
   `).all({ accountId, before });
-
-  const shown = rows.slice(0, PAGE_SIZE);
-  return {
-    rows: shown.map(({ number, type, name, amount, balance, date, state, otherUser, otherAccount, atm, note, ref, category }) => (forStaff
-      ? { number, type, name, otherUser, otherAccount, atm, amount, balance, date, state, note }
-      : { type, name, amount, balance, date, state, note, ref, category })),
-    next: rows.length > PAGE_SIZE ? String(shown.at(-1).number) : null,
-  };
 }

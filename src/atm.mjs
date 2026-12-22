@@ -3,18 +3,28 @@ import { BankError } from './bank-error.mjs';
 import { change, db } from './db.mjs';
 import { fingerprint } from './guard.mjs';
 import { checkRequestId } from './receipt.mjs';
+import { logStaff } from './staff-log.mjs';
 
 // When a machine is installed: make its own secret key and save only the fingerprint
-export async function addAtm(place) {
+export async function addAtm(place, staffId = null) {
   const key = randomBytes(32).toString('hex');
-  const result = await change(() => db.prepare('INSERT INTO atms (place, key_hash) VALUES (?, ?)').run(place, fingerprint(key)));
-  return { atmId: result.lastInsertRowid, key };
+  const atmId = await change(() => {
+    const { lastInsertRowid } = db.prepare('INSERT INTO atms (place, key_hash) VALUES (?, ?)').run(place, fingerprint(key));
+    logStaff(staffId, 'ATM added', `ATM ${lastInsertRowid}, ${place}`.slice(0, 200));
+    return lastInsertRowid;
+  });
+  return { atmId, key };
 }
 
 // When a machine is stolen: its key stops working, the other machines don't notice
-export async function closeAtm(atmId) {
-  const result = await change(() => db.prepare("UPDATE atms SET status = 'closed' WHERE id = ?").run(atmId));
-  if (result.changes === 0) throw new BankError('ATM not found');
+export async function closeAtm(atmId, staffId = null) {
+  await change(() => {
+    const atm = db.prepare('SELECT place, status FROM atms WHERE id = ?').get(atmId);
+    if (atm === undefined) throw new BankError('ATM not found');
+    if (atm.status === 'closed') return; // closing it again changes nothing
+    db.prepare("UPDATE atms SET status = 'closed' WHERE id = ?").run(atmId);
+    logStaff(staffId, 'ATM closed', `ATM ${atmId}, ${atm.place}`.slice(0, 200));
+  });
 }
 
 // With every cash message: is this really one of our machines?
