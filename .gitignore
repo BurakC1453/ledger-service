@@ -10,6 +10,7 @@ certificates.json
 # Private: stays on this computer only
 HANDOFF.md
 readforroadmap.md
+explanation-personal.md
 .claude/
 
 # Learning material: stays on this computer only
