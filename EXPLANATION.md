@@ -171,3 +171,13 @@ They're paid only while the bank is running. A real bank never sleeps, your PC d
 | late months are not paid | every missed month is paid |
 | at most 20 standing orders | more or fewer |
 | the newest 30 notifications are shown | all of them, page by page |
+
+## Mistakes I found when I read it all again
+
+| Mistake | What could happen | Now |
+|---|---|---|
+| the ATM page made a new receipt number when you left it and came back | the answer gets lost, you look at your accounts, try again: the same cash counts twice | the number stays until the bank answers. Reloading the whole page still forgets it, so look at your balance first |
+| a note with two spaces was refused | "at most 60 letters" for a short note, which makes no sense | two spaces become one |
+| `npm run backup` needed a newer Node.js than the bank itself | on an older one it did nothing and didn't say so | it works on every version the bank accepts |
+
+The first one is only in the page, so the automatic tests don't see it. I tried it by hand in the browser.

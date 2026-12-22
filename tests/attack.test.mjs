@@ -1882,13 +1882,13 @@ attack('a note goes with the money to both people, and strange ones are refused'
   const ali = await bank.customer('ali', 1000, 'TRY', 'Ali Yılmaz');
   const ayse = await bank.customer('ayse');
   const send = (note, requestId = randomUUID()) => bank.transfer(ali, { receiverId: ayse.accountId, amount: 10, shownBalance: bank.balance(ali), requestId, note });
-  assert.equal((await send('  Aralık kirası 🏠 (2/3)  ')).status, 201);
+  assert.equal((await send('  Aralık   kirası 🏠 (2/3)  ')).status, 201);
   for (const who of [ali, ayse]) {
     assert.equal((await get(bank, `/accounts/${who.accountId}/history`, who.token)).body.rows[0].note, 'Aralık kirası 🏠 (2/3)');
     assert.equal((await get(bank, '/overview', who.token)).body.latest[0].note, 'Aralık kirası 🏠 (2/3)');
   }
   // \u202e turns the text around, \u200b can't be seen
-  for (const note of ['x'.repeat(61), 'a\nb', 'a\u202eb', 'a\u200bb', 'a\u0000b', 'a  b', 5, {}, ['x']]) assert.equal((await send(note)).status, 400, JSON.stringify(note));
+  for (const note of ['x'.repeat(61), 'a\nb', 'a\u202eb', 'a\u200bb', 'a\u0000b', 5, {}, ['x']]) assert.equal((await send(note)).status, 400, JSON.stringify(note));
   assert.equal(bank.balance(ali), 990);
   for (const note of ['', '   ', null, undefined]) assert.equal((await send(note)).status, 201);
   assert.equal((await get(bank, `/accounts/${ali.accountId}/history`, ali.token)).body.rows[0].note, null);

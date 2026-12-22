@@ -110,6 +110,7 @@ ledger-service/
 │   ├── notes.mjs           ← Case #24: checks notes and account names
 │   ├── notifications.mjs   ← Case #24: what the bank tells a customer
 │   ├── standing-orders.mjs ← Case #25: the same transfer every month
+│   ├── backup.mjs          ← Case #23: a copy of the whole bank
 │   ├── approval.mjs        ← Case #13-14: the password above 1000 in 24 hours
 │   ├── check-log.mjs       ← does the balance match the log? Numbers every movement
 │   ├── limits.mjs          ← how many tries and messages per minute

@@ -4,7 +4,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { makeBackup } from './backup.mjs';
+import { makeBackup } from '../src/backup.mjs';
 
 const NEWEST = 9;
 const OLDEST = 8; // older ones can't be upgraded

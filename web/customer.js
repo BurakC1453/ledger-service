@@ -274,6 +274,10 @@ sendForm.addEventListener('submit', async (event) => {
 // the machine and the customer both prove who they are, like at a real ATM
 
 let waitingCash = null; // a withdrawal: did the cash come out?
+// After a lost answer the next try keeps its number, so the same cash is never counted twice.
+// Kept here and not in showAtm: looking at another page and coming back must not make new ones
+let depositId = newRequestId();
+let withdrawId = newRequestId();
 
 async function showAtm() {
   const place = document.getElementById('atm-part');
@@ -305,9 +309,6 @@ async function showAtm() {
   accountChoice(deposit.account);
   accountChoice(withdraw.account);
 
-  // After a lost answer the next try keeps its number, so the same cash is never counted twice
-  let depositId = newRequestId();
-  let withdrawId = newRequestId();
   deposit.addEventListener('submit', async (event) => {
     event.preventDefault();
     if (await cash('deposit', deposit, depositId)) depositId = newRequestId();
