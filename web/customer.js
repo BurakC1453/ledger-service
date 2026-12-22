@@ -1,4 +1,4 @@
-import { amountText, ask, askText, dayText, el, logOut, menu, needLogin, needsSameId, newRequestId, parseMoney, say, stateBadge, sure, table, thisAtm, when, withNote } from './api.js';
+import { amountText, ask, askPassword, askText, dayText, el, logOut, menu, needLogin, needsSameId, newRequestId, parseMoney, say, stateBadge, sure, table, thisAtm, when, withNote } from './api.js';
 import { dayChart } from './chart.js';
 import { showProfile } from './profile.js';
 import { showStatement } from './statement.js';
@@ -41,6 +41,20 @@ function showTotals() {
     total.onHold > 0 ? el('div', { class: 'note' }, `${amountText(total.onHold, currency)} on hold`) : '')));
 }
 
+// How far every savings goal is
+function showGoals() {
+  const goals = accounts.filter((a) => a.goal !== null && a.status === 'active');
+  document.getElementById('goals').replaceChildren(...(goals.length === 0 ? [] : [el('div', { class: 'card' }, el('h2', {}, 'Savings goals'), goals.map(goalBar))]));
+}
+function goalBar(account) {
+  const { balance, goal, currency } = account;
+  const percent = balance >= goal ? 100 : Math.min(99, Math.floor(balance / goal * 100)); // 100 only when it's really all there
+  return el('div', { class: 'goal' },
+    el('div', { class: 'pair' }, el('strong', {}, account.name ?? `No. ${account.id}`), el('span', { class: percent === 100 ? 'badge good' : 'muted' }, percent === 100 ? 'Reached' : `${percent}%`)),
+    el('progress', { max: 100, value: percent, 'aria-label': `${percent}% of the goal` }),
+    el('span', { class: 'sub' }, `${amountText(balance, currency)} of ${amountText(goal, currency)}`));
+}
+
 const signed = (row, currency) => el('span', { class: `amount ${OUT.includes(row.type) ? 'out' : 'in'}` },
   `${OUT.includes(row.type) ? '−' : '+'}${amountText(row.amount, currency)}`);
 
@@ -51,6 +65,7 @@ async function showOverview() {
     const [me, { today, days, latest }] = await Promise.all([ask('GET', '/me'), ask('GET', '/overview'), loadAccounts()]);
     document.getElementById('hello').textContent = `Hello, ${me.name}`;
     showTotals();
+    showGoals();
 
     // One currency at a time: liras and dollars can't share one scale
     const currencies = [...new Set(accounts.map((a) => a.currency))];
@@ -93,14 +108,16 @@ async function showAccounts() {
   document.getElementById('account-list').replaceChildren(table(accounts, [
     ['Account', (a) => el('span', {}, el('strong', {}, a.name ?? `No. ${a.id}`), a.name ? el('span', { class: 'sub' }, `No. ${a.id}`) : '')],
     ['Currency', (a) => a.currency],
-    ['Status', (a) => stateBadge(a.status)],
+    ['Status', (a) => stateBadge(a.frozen ? 'frozen' : a.status)],
     ['On hold', (a) => (a.onHold > 0
       ? el('span', { class: 'amount hold', title: 'an ATM has not said yet if the cash came out' }, amountText(a.onHold, a.currency))
       : el('span', { class: 'muted' }, '–')), 'num'],
     ['Balance', (a) => el('span', { class: 'amount' }, amountText(a.balance, a.currency)), 'num'],
     ['', (a) => el('div', { class: 'buttons right' },
-      a.status === 'active' && a.balance === 0 && a.onHold === 0 && el('button', { type: 'button', class: 'small danger', onclick: () => closeAccount(a) }, 'Close'),
+      a.status === 'active' && a.balance === 0 && a.onHold === 0 && !a.frozen && el('button', { type: 'button', class: 'small danger', onclick: () => closeAccount(a) }, 'Close'),
       el('button', { type: 'button', class: 'small', onclick: () => rename(a) }, 'Name'),
+      a.status === 'active' && el('button', { type: 'button', class: 'small', onclick: () => changeGoal(a) }, 'Goal'),
+      a.status === 'active' && el('button', { type: 'button', class: 'small', onclick: () => changeFreeze(a) }, a.frozen ? 'Unfreeze' : 'Freeze'),
       el('button', { type: 'button', class: 'small', onclick: () => showStatement(a, details, messageOf('accounts')) }, 'Statement'),
       el('button', { type: 'button', class: 'small', onclick: () => showHistory(a) }, 'History')), 'end'],
   ], 'You have no account yet. Open one with the button above.'));
@@ -112,6 +129,36 @@ async function rename(account) {
   try {
     await ask('POST', `/accounts/${account.id}/name`, { name });
     say(messageOf('accounts'), '');
+  } catch (error) {
+    say(messageOf('accounts'), error.message);
+  }
+  await showAccounts();
+}
+
+async function changeGoal(account) {
+  const old = account.goal === null ? '' : amountText(account.goal).replaceAll('.', '');
+  const text = await askText(`Goal for account No. ${account.id}`, 'How much do you want to save? Empty = no goal', old, { inputmode: 'decimal' });
+  if (text === null) return;
+  const amount = text.trim() === '' ? null : parseMoney(text);
+  if (text.trim() !== '' && (amount === null || amount === 0)) return say(messageOf('accounts'), 'please write the amount like 5000 or 5000,50');
+  try {
+    await ask('POST', `/accounts/${account.id}/goal`, { amount });
+    say(messageOf('accounts'), amount === null ? 'The goal is removed.' : 'The goal is saved. You see it on the Overview.', 'good');
+  } catch (error) {
+    say(messageOf('accounts'), error.message);
+  }
+}
+
+// Freezing is one click and a yes. Unfreezing needs the password
+async function changeFreeze(account) {
+  const body = {};
+  if (account.frozen) {
+    body.password = await askPassword(`Unfreeze account No. ${account.id}?`, 'Unfreeze');
+    if (body.password === null) return;
+  } else if (!await sure(`Freeze account No. ${account.id}?`, ['No money can leave it: no transfers, no ATM, no standing orders. Money can still come in.', 'You can unfreeze it with your password.'], 'Freeze')) return;
+  try {
+    await ask('POST', `/accounts/${account.id}/${account.frozen ? 'unfreeze' : 'freeze'}`, body);
+    say(messageOf('accounts'), account.frozen ? `Account No. ${account.id} works again.` : `Account No. ${account.id} is frozen.`, 'good');
   } catch (error) {
     say(messageOf('accounts'), error.message);
   }
@@ -204,8 +251,10 @@ async function showSend() {
   try {
     await loadAccounts();
     accountChoice(sendForm.from);
-    const [people, orders] = await Promise.all([ask('GET', '/recipients'), ask('GET', '/orders')]);
+    accountChoice(requestForm.into);
+    const [people, orders, requests] = await Promise.all([ask('GET', '/recipients'), ask('GET', '/orders'), ask('GET', '/requests')]);
     showOrders(orders);
+    showRequests(requests);
     const mine = accounts.filter((a) => a.status === 'active');
     // A click fills in the number, and picks an account of the same currency to send from
     const chip = (id, text, currency) => el('button', { type: 'button', class: 'chip', onclick: () => {
@@ -266,6 +315,80 @@ sendForm.addEventListener('submit', async (event) => {
     say(messageOf('send'), error.message);
   } finally {
     button.disabled = false;
+  }
+});
+
+// ---------- Money requests ----------
+
+const requestForm = document.getElementById('request-form');
+let askId = newRequestId(); // like sendId: a double click asks only once
+
+function showRequests({ forMe, mine }) {
+  document.getElementById('requests-for-me').replaceChildren(...(forMe.length === 0 ? [] : [el('h2', {}, 'Somebody asks you'), table(forMe, [
+    ['Who', (r) => withNote(el('span', {}, el('strong', {}, r.name), el('span', { class: 'sub' }, `No. ${r.receiverId}`)), r.note)],
+    ['From my account', (r) => `No. ${r.payerId}`],
+    ['Amount', (r) => el('span', { class: 'amount' }, amountText(r.amount, r.currency)), 'num'],
+    ['', (r) => el('div', { class: 'buttons right' },
+      el('button', { type: 'button', class: 'small', onclick: () => answerRequest(r, 'refuse') }, 'Refuse'),
+      el('button', { type: 'button', class: 'small primary', onclick: () => pay(r) }, 'Pay')), 'end'],
+  ])]));
+  document.getElementById('my-requests').replaceChildren(el('h2', {}, 'I asked for'), table(mine, [
+    ['From', (r) => withNote(`No. ${r.payerId}`, r.note)],
+    ['Status', (r) => (r.status === 'waiting' ? el('span', { class: 'badge hold' }, 'Waiting') : stateBadge(r.status))],
+    ['Amount', (r) => el('span', { class: 'amount' }, amountText(r.amount, r.currency)), 'num'],
+    ['', (r) => (r.status === 'waiting' ? el('button', { type: 'button', class: 'small', onclick: () => answerRequest(r, 'cancel') }, 'Cancel') : ''), 'end'],
+  ], 'Nothing yet.'));
+}
+
+async function answerRequest(request, what) {
+  let problem;
+  await ask('POST', `/requests/${request.id}/${what}`).catch((error) => { problem = error.message; });
+  await showSend();
+  say(messageOf('send'), problem ?? (what === 'refuse' ? 'You refused it. No money moved.' : 'The request is cancelled.'), problem ? 'bad' : 'good');
+}
+
+async function pay(request) {
+  const from = accounts.find((a) => a.id === request.payerId);
+  if (!await sure('Pay this request?', [
+    ['To', `${request.name} · No. ${request.receiverId}`], ...(request.note ? [['For', request.note]] : []), ['From', `No. ${request.payerId}`], ['Amount', amountText(request.amount, request.currency)],
+    "Only pay people you know. Anybody can ask, and a transfer can't be taken back.",
+  ], 'Pay')) return;
+  const body = { shownBalance: from.balance };
+  let answer;
+  let problem;
+  const send = async () => { answer = await ask('POST', `/requests/${request.id}/pay`, body); };
+  try {
+    await send().catch(async (error) => {
+      if (error.status !== 403) throw error;
+      body.password = await askPassword('The bank needs your password for this', 'Pay');
+      if (body.password === null) throw new Error('Nothing was paid.');
+      await send();
+    });
+  } catch (error) {
+    problem = error.message;
+  }
+  await showSend();
+  say(messageOf('send'), problem ?? `Paid ${amountText(request.amount, request.currency)}. Your balance is ${amountText(answer.balance, request.currency)}.`, problem ? 'bad' : 'good');
+}
+
+requestForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const amount = parseMoney(requestForm.amount.value);
+  if (amount === null || amount === 0) return say(messageOf('send'), 'please write the amount like 150 or 150,50');
+  const button = requestForm.querySelector('button[type=submit]');
+  button.disabled = true;
+  try {
+    await ask('POST', '/requests', { receiverId: Number(requestForm.into.value), payerId: Number(requestForm.payer.value), amount, note: requestForm.note.value, requestId: askId });
+    askId = newRequestId();
+    requestForm.reset();
+    await showSend();
+    say(messageOf('send'), 'The request is on its way. If the number is wrong or has another currency, nobody sees it and it ends after 14 days.', 'good');
+  } catch (error) {
+    if (!needsSameId(error)) askId = newRequestId();
+    say(messageOf('send'), error.message);
+  } finally {
+    button.disabled = false;
+    window.scrollTo(0, 0); // the message is at the top
   }
 });
 
@@ -390,7 +513,10 @@ const NEWS = {
   'password changed': () => ['Your password was changed. Was it not you? Go to the bank at once', 'hold'],
   locked: () => ['Somebody typed your password wrong 3 times. That address has to wait 15 minutes', 'bad'],
   'order paid': (n) => [`Your standing order paid ${amountText(n.amount, n.currency)}`, 'accent'],
-  'order failed': (n) => [`Your standing order of ${amountText(n.amount, n.currency)} did not work. Is there enough money? It is tried on 3 days`, 'bad'],
+  'order failed': (n) => [`Your standing order of ${amountText(n.amount, n.currency)} did not work. Is there enough money, and is the account not frozen? It is tried on 3 days`, 'bad'],
+  asked: (n) => [`${n.name} asks you for ${amountText(n.amount, n.currency)}. Answer it on the Send money page`, 'accent'],
+  refused: (n) => [`Your request for ${amountText(n.amount, n.currency)} was refused`, 'bad'],
+  unfrozen: () => ['The account was unfrozen with your password. Was it not you? Go to the bank at once', 'hold'],
   'order stopped': (n) => [`Your standing order of ${amountText(n.amount, n.currency)} was stopped: the receiver can't get money any more`, 'bad'],
 };
 

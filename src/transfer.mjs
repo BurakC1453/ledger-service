@@ -2,6 +2,7 @@ import { needsApproval } from './approval.mjs';
 import { BankError } from './bank-error.mjs';
 import { checkLog, nextNumber } from './check-log.mjs';
 import { change, db } from './db.mjs';
+import { checkNotFrozen } from './freeze.mjs';
 import { countTry, tooManyTries } from './limits.mjs';
 import { checkText } from './notes.mjs';
 import { notify } from './notifications.mjs';
@@ -60,6 +61,7 @@ export function moveMoney({ userId, senderId, receiverId, amount, shownBalance, 
   const sender = find.get(senderId);
   if (sender === undefined) throw new BankError('account not found');
   if (sender.status !== 'active') throw new BankError('account is closed');
+  checkNotFrozen(senderId); // also between my own accounts, or a thief would just use another one
   // Before-check: the sender's screen must show the real balance (stops double taps)
   if (!isOrder && sender.balance !== shownBalance) throw new BankError('your balance has changed, please check it and try again');
   if (sender.balance < amount) throw new BankError('not enough balance');

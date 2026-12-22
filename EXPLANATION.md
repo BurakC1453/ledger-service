@@ -181,3 +181,55 @@ They're paid only while the bank is running. A real bank never sleeps, your PC d
 | `npm run backup` needed a newer Node.js than the bank itself | on an older one it did nothing and didn't say so | it works on every version the bank accepts |
 
 The first one is only in the page, so the automatic tests don't see it. I tried it by hand in the browser.
+
+---
+
+# Third round: cases #26-#28
+
+You said: add anything, we can delete or change it later. So each of these has its own table and can be taken out again.
+
+| Case | What is new | Where |
+|---|---|---|
+| #26 | freeze an account | Accounts → Freeze |
+| #27 | ask somebody for money | Send money → Money requests |
+| #28 | savings goals with a bar | Accounts → Goal, shown on the Overview |
+
+151 attacks now. I broke 33 more rules on purpose, and 2 weren't noticed at first: a request to a closed account, and an upgrade that
+changes old data. Both protections worked, but no test looked at them. Now there is one for each.
+
+## Case #26: freeze an account
+
+- **Freezing needs no password, unfreezing does.** If your phone is gone, every second counts. A thief who freezes your account only helps you.
+- **Nothing leaves:** no transfer, no ATM, no standing order, no paid request. Also not to your own other account, or a thief would just use that one.
+- **Money still comes in,** so your salary isn't sent back.
+- You get a notification when it's unfrozen, in case it wasn't you.
+
+## Case #27: ask for money
+
+The dangerous part: asking is free. For a transfer you need money, but anybody could *ask* accounts 1, 2, 3... and learn which exist.
+So a wrong number gets **exactly the same answer** as a right one, and it also stays "Waiting" in your list. The price: if you type a wrong number, the bank can't tell you.
+
+| Rule | Why |
+|---|---|
+| 10 requests in 24 hours, one open request per account | nobody can flood you |
+| it ends after 14 days | an old, forgotten request shouldn't be paid by accident |
+| paying follows every transfer rule | password above 1000, frozen accounts, the balance on the screen |
+| the page says "only pay people you know" | tricking people with requests is a real kind of theft |
+
+## Case #28: savings goals
+
+Only a number next to the balance. The money isn't locked and never moves by itself. The bar says 100% only when all of it is really there: 99,9% shows as 99%.
+
+## The upgrade
+
+The notifications table had a fixed list of types, so I had to make it again and copy everything over. That was my mistake in the second round:
+now it takes any type. The upgrade compares **every** old table before and after, not only the ones with money.
+
+## Decisions you may want to change
+
+| I chose | It could also be |
+|---|---|
+| a wrong number is never told | tell it, but then account numbers can be tried out |
+| 10 requests a day, 14 days | more, fewer, longer |
+| a frozen account blocks standing orders too | let the rent through |
+| the staff only sees "Frozen" | the staff can freeze an account too |

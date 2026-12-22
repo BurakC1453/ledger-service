@@ -15,7 +15,7 @@ export function findAccounts(search) {
   // % and _ mean "anything" in LIKE: a name with them in it is searched as it is
   const like = search === undefined ? null : `%${search.replace(/[\\%_]/g, (sign) => `\\${sign}`)}%`;
   return db.prepare(`
-    SELECT accounts.id, accounts.currency, accounts.balance, accounts.status,
+    SELECT accounts.id, accounts.currency, accounts.balance, CASE WHEN accounts.id IN (SELECT account_id FROM frozen_accounts) THEN 'frozen' ELSE accounts.status END AS status,
       users.id AS userId, users.username, users.name, users.status AS userStatus, (
         SELECT COALESCE(SUM(amount), 0) FROM withdrawals JOIN entries ON entries.id = entry_id
         WHERE state = 'waiting' AND account_id = accounts.id

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { makeBackup } from '../src/backup.mjs';
 
-const NEWEST = 9;
+const NEWEST = 10;
 const OLDEST = 8; // older ones can't be upgraded
 const root = join(import.meta.dirname, '..');
 const file = process.env.BANK_DB ?? join(root, 'db', 'bank.db');
@@ -17,8 +17,9 @@ if (!existsSync(file)) {
 
 const db = new DatabaseSync(file, { timeout: 5000 });
 const version = () => db.prepare('PRAGMA user_version').get().user_version;
-// Everybody's money, to compare before and after
-const everything = () => JSON.stringify(['users', 'accounts', 'transfers', 'entries', 'withdrawals'].map((table) => db.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all()));
+// Everything in the old tables, to compare before and after
+const tables = db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all().map(({ name }) => name);
+const everything = () => JSON.stringify(tables.map((table) => db.prepare(`SELECT * FROM ${table}`).all().map((row) => JSON.stringify(row)).sort()));
 
 try {
   const from = version();

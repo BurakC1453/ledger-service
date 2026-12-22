@@ -9,11 +9,13 @@ import { closeAccount } from './close-account.mjs';
 import { createUser } from './create-user.mjs';
 import { db } from './db.mjs';
 import { closeInvestigation, deposit, openInvestigations } from './deposit.mjs';
+import { freeze, unfreeze } from './freeze.mjs';
 import { checkOwner, checkSession, endAllSessions, endSession, findSession, startSession } from './guard.mjs';
 import { floodLimit, readLimit } from './limits.mjs';
 import { limitTries, login } from './login.mjs';
+import { askForMoney, cancelRequest, listRequests, payRequest, refuseRequest } from './money-requests.mjs';
 import { markSeen, notifications } from './notifications.mjs';
-import { nameAccount, openAccount } from './open-account.mjs';
+import { nameAccount, openAccount, setGoal } from './open-account.mjs';
 import { overview, recipients, staffOverview } from './overview.mjs';
 import { changePassword, endOtherSessions, me } from './security.mjs';
 import { accountOwner, findAccounts, listAtms, numberFrom } from './staff.mjs';
@@ -154,12 +156,13 @@ app.post('/accounts', async (req, res) => {
 app.get('/accounts', (req, res) => {
   const userId = checkSession(tokenFrom(req));
   res.json(db.prepare(`
-    SELECT id, name, currency, balance, status, (
+    SELECT id, name, currency, balance, status, savings_goals.amount AS goal, frozen_accounts.account_id IS NOT NULL AS frozen, (
       SELECT COALESCE(SUM(amount), 0) FROM withdrawals JOIN entries ON entries.id = entry_id
       WHERE state = 'waiting' AND account_id = accounts.id
     ) AS onHold
-    FROM accounts LEFT JOIN account_names ON account_id = accounts.id WHERE user_id = ? ORDER BY id
-  `).all(userId));
+    FROM accounts LEFT JOIN account_names ON account_names.account_id = accounts.id LEFT JOIN savings_goals ON savings_goals.account_id = accounts.id
+      LEFT JOIN frozen_accounts ON frozen_accounts.account_id = accounts.id WHERE user_id = ? ORDER BY id
+  `).all(userId).map((account) => ({ ...account, frozen: account.frozen === 1 })));
 });
 
 // See what happened on my account: /accounts/1/history, and older rows with ?before=<next>
@@ -194,6 +197,58 @@ app.post('/accounts/:id/name', async (req, res) => {
   checkOwner(userId, accountId);
   await nameAccount(accountId, req.body.name);
   res.json({ message: 'saved' });
+});
+
+// A savings goal: amount, or null for none
+app.post('/accounts/:id/goal', async (req, res) => {
+  const userId = checkSession(tokenFrom(req));
+  const accountId = numberFrom(req.params.id);
+  checkOwner(userId, accountId);
+  await setGoal(accountId, req.body.amount ?? null);
+  res.json({ message: 'saved' });
+});
+
+// Freeze: at once, without a password. Unfreeze: always with the password
+app.post('/accounts/:id/freeze', async (req, res) => {
+  const userId = checkSession(tokenFrom(req));
+  const accountId = numberFrom(req.params.id);
+  checkOwner(userId, accountId);
+  await freeze(accountId);
+  res.json({ message: 'frozen' });
+});
+app.post('/accounts/:id/unfreeze', async (req, res) => {
+  const token = tokenFrom(req);
+  const userId = checkSession(token);
+  const accountId = numberFrom(req.params.id);
+  checkOwner(userId, accountId);
+  await approve(userId, token, req.body.password);
+  await unfreeze(userId, accountId);
+  res.json({ message: 'unfrozen' });
+});
+
+// Ask somebody for money: receiverId = my account, payerId = theirs
+app.get('/requests', (req, res) => {
+  res.json(listRequests(checkSession(tokenFrom(req))));
+});
+app.post('/requests', async (req, res) => {
+  const userId = checkSession(tokenFrom(req));
+  checkOwner(userId, req.body.receiverId);
+  res.status(201).json({ id: await askForMoney(userId, req.body) });
+});
+app.post('/requests/:id/pay', async (req, res) => {
+  const { shownBalance, password } = req.body;
+  const token = tokenFrom(req);
+  const userId = checkSession(token);
+  const checkApproval = password === undefined ? undefined : () => approve(userId, token, password);
+  res.status(201).json({ balance: await payRequest(userId, numberFrom(req.params.id), shownBalance, checkApproval) });
+});
+app.post('/requests/:id/refuse', async (req, res) => {
+  await refuseRequest(checkSession(tokenFrom(req)), numberFrom(req.params.id));
+  res.json({ message: 'refused' });
+});
+app.post('/requests/:id/cancel', async (req, res) => {
+  await cancelRequest(checkSession(tokenFrom(req)), numberFrom(req.params.id));
+  res.json({ message: 'cancelled' });
 });
 
 // What the bank tells me, and "I have seen everything up to this one"

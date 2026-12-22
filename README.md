@@ -6,8 +6,8 @@ explain the code and try to break it (the "mystery game", see `HANDOFF.md`).
 
 **Stack:** Node.js v26 · Express 5 · SQLite (built-in `node:sqlite`) → PostgreSQL later (not in the next 1-2 months)
 
-**State (2026-12-22):** steps 1-9 and cases #1-#25 are done. 141 automatic attacks, all of them fail.
-Every new rule is also broken on purpose, one at a time, to see that a test notices (59 places for #20-#25).
+**State (2026-12-22):** steps 1-9 and cases #1-#28 are done. 151 automatic attacks, all of them fail.
+Every new rule is also broken on purpose, one at a time, to see that a test notices (92 places for #20-#28).
 Why the pages, the new modules and the phone version are built this way: `EXPLANATION.md`.
 
 ---
@@ -39,7 +39,7 @@ db\reset-db.bat
 Then open **http://127.0.0.1:3000** in the browser (for a PC screen and for a phone screen):
 
 - **Customer entry:** join, an overview with a chart of the last 30 days, open and close accounts, history, statements
-  (print or save for Excel), send money (people you sent to before are one click away) with a note, now or every month, names for accounts, notifications, change the password, see and log out other devices.
+  (print or save for Excel), send money (people you sent to before are one click away) with a note, now or every month, names and savings goals for accounts, freeze an account, ask somebody for money, notifications, change the password, see and log out other devices.
 - **Staff entry:** an overview of the whole bank, find accounts and see who is who, money on hold, investigations,
   ATMs with the cash that went in and out, the log check.
   The first staff login is made on the server: `npm run staff add <username> <name>`.
@@ -109,6 +109,8 @@ ledger-service/
 │   ├── security.mjs        ← Case #21: my password and my devices
 │   ├── notes.mjs           ← Case #24: checks notes and account names
 │   ├── notifications.mjs   ← Case #24: what the bank tells a customer
+│   ├── freeze.mjs          ← Case #26: no money can leave a frozen account
+│   ├── money-requests.mjs  ← Case #27: "please send me 150"
 │   ├── standing-orders.mjs ← Case #25: the same transfer every month
 │   ├── backup.mjs          ← Case #23: a copy of the whole bank
 │   ├── approval.mjs        ← Case #13-14: the password above 1000 in 24 hours
@@ -181,6 +183,9 @@ ledger-service/
 | 23 | new tables, but people are in the bank | a backup, then upgrade everything or nothing |
 | 24 | notes, account names, notifications | a note is part of the log; the customer hears about money, locks and a new password |
 | 25 | the rent, every month | the password once; tried on 3 days without money; late months aren't paid all at once |
+| 26 | freeze an account | at once without a password, unfreeze only with it; money still comes in |
+| 27 | ask somebody for money | a wrong number gets the same answer as a right one; paid once; ends after 14 days; 10 a day |
+| 28 | savings goals | only a number next to the balance, it never moves money |
 
 ---
 
@@ -205,6 +210,10 @@ ATM key in `Atm-Key`. Every message that moves money has a receipt number `reque
 | `GET /accounts/:id/statement?from=&to=` | days like `2026-12-01`: balance at the start, in, out, at the end, and every row (1 year, 1000 rows at most) |
 | `POST /accounts/:id/close` | close an empty account |
 | `POST /accounts/:id/name` | `name` for my account, only I see it (empty = none) |
+| `POST /accounts/:id/goal` | `amount`, or `null` for no goal |
+| `POST /accounts/:id/freeze` / `unfreeze` | nothing / `password` |
+| `GET /requests` / `POST /requests` | what I'm asked for and what I asked for / `receiverId` (mine), `payerId` (theirs), `amount`, `note`, `requestId` |
+| `POST /requests/:id/pay` / `refuse` / `cancel` | `shownBalance`, `password` above the limit / nothing / nothing |
 | `GET /notifications` / `POST /notifications/seen` | the newest 30, and how many are new / `upTo` = seen up to this one |
 | `GET /orders` / `POST /orders` / `POST /orders/:id/stop` | standing orders / a new one: `senderId`, `receiverId`, `amount`, `day`, `note`, `requestId`, `password` / stop it |
 | `POST /transfers` | `senderId`, `receiverId`, `amount`, `shownBalance`, `requestId`, `note`, `password` above the limit |
@@ -242,6 +251,9 @@ With a staff login only (a customer login gets 403, and a staff login can't use 
 | `transfer_notes` | what a transfer was for, never changed |
 | `account_names` | what the customer calls an account |
 | `notifications` | what happened, for one customer, seen or not |
+| `frozen_accounts` | accounts no money can leave |
+| `savings_goals` | how much the customer wants to have on an account |
+| `money_requests` | who asks, which account should pay, waiting / paid / refused / cancelled |
 | `standing_orders` | from, to, amount, day of the month, next date, how often it failed this month |
 | `investigations` | a customer with 20 deposits in 30 minutes: how many, when, open or closed (never deleted) |
 

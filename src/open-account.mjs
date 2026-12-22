@@ -28,3 +28,13 @@ export async function nameAccount(accountId, name) {
     ? db.prepare('DELETE FROM account_names WHERE account_id = ?').run(accountId)
     : db.prepare('INSERT INTO account_names (account_id, name) VALUES (?, ?) ON CONFLICT (account_id) DO UPDATE SET name = excluded.name').run(accountId, text)));
 }
+
+// How much the customer wants to have on this account one day. null = no goal any more
+export async function setGoal(accountId, amount) {
+  if (amount !== null && (!Number.isSafeInteger(amount) || amount <= 0)) throw new BankError('amount must be a whole number above 0');
+  await change(() => {
+    if (db.prepare('SELECT status FROM accounts WHERE id = ?').get(accountId).status !== 'active') throw new BankError('account is closed');
+    if (amount === null) db.prepare('DELETE FROM savings_goals WHERE account_id = ?').run(accountId);
+    else db.prepare('INSERT INTO savings_goals (account_id, amount) VALUES (?, ?) ON CONFLICT (account_id) DO UPDATE SET amount = excluded.amount').run(accountId, amount);
+  });
+}

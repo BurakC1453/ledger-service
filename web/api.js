@@ -99,7 +99,8 @@ export function badge(text, kind = '') {
 
 // How a state looks everywhere
 export function stateBadge(state) {
-  const looks = { active: ['Active', 'good'], closed: ['Closed', ''], waiting: ['On hold', 'hold'], paid: ['Paid', 'good'], jammed: ['Jammed', 'bad'], open: ['Open', 'hold'] };
+  const looks = { active: ['Active', 'good'], closed: ['Closed', ''], waiting: ['On hold', 'hold'], paid: ['Paid', 'good'], jammed: ['Jammed', 'bad'], open: ['Open', 'hold'],
+    frozen: ['Frozen', 'accent'], refused: ['Refused', 'bad'], cancelled: ['Cancelled', ''], 'no answer': ['No answer', ''] };
   const [text, kind] = looks[state] ?? [state, ''];
   return badge(text, kind);
 }
@@ -155,22 +156,25 @@ export function sure(title, lines = [], yes = 'Yes', danger = false) {
   });
 }
 
-// Asks for one line of text. null = Cancel
-export function askText(title, label, value = '', maxlength = 30) {
+// Asks for one line of text. null = Cancel. more: { type: 'password', yes: 'Unfreeze' } for other questions
+export function askText(title, label, value = '', { maxlength = 30, type = 'text', inputmode, yes = 'Save' } = {}) {
   return new Promise((resolve) => {
     const answer = (text) => { box.remove(); resolve(text); };
-    const input = el('input', { name: 'text', value, maxlength, autocomplete: 'off' });
+    const input = el('input', { name: 'text', type, inputmode, value, maxlength, autocomplete: type === 'password' ? 'current-password' : 'off' });
     const box = el('dialog', { class: 'card' }, el('form', { onsubmit: (event) => { event.preventDefault(); answer(input.value); } },
       el('h2', {}, title), el('label', {}, label, input),
       el('div', { class: 'buttons' },
         el('button', { type: 'button', onclick: () => answer(null) }, 'Cancel'),
-        el('button', { type: 'submit', class: 'primary' }, 'Save'))));
+        el('button', { type: 'submit', class: 'primary' }, yes))));
     box.addEventListener('close', () => answer(null));
     document.body.append(box);
     box.showModal();
     input.select();
   });
 }
+
+// The bank wants the password: asks for it in the middle of the screen
+export const askPassword = (title, yes) => askText(title, 'Password', '', { type: 'password', maxlength: 200, yes });
 
 // Who the money came from or went to, and what it was for
 export const withNote = (who, note) => (note ? el('span', {}, who, el('span', { class: 'sub note-text' }, `“${note}”`)) : who);

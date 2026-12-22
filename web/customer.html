@@ -43,6 +43,7 @@
         <div class="card-head"><h2>In and out, last 30 days</h2><div id="chart-currency" class="chips"></div></div>
         <div id="chart"></div>
       </div>
+      <div id="goals"></div>
       <h2>Latest movements</h2>
       <div id="latest"></div>
     </section>
@@ -93,6 +94,23 @@
       </div>
       <h2>My standing orders</h2>
       <div id="orders"></div>
+      <h2>Money requests</h2>
+      <div class="two">
+        <form id="request-form" class="card">
+          <h2>Ask for money</h2>
+          <label>Into my account <select name="into" required></select></label>
+          <label>From account number <small>they decide if they pay</small>
+            <input name="payer" inputmode="numeric" pattern="[0-9]{1,15}" placeholder="for example 2" required></label>
+          <label>Amount <input name="amount" inputmode="decimal" placeholder="150,00" required></label>
+          <label>What for? <small>they see it</small>
+            <input name="note" maxlength="60" placeholder="dinner, tickets..." autocomplete="off"></label>
+          <button type="submit" class="primary">Ask</button>
+        </form>
+        <div>
+          <div id="requests-for-me"></div>
+          <div id="my-requests"></div>
+        </div>
+      </div>
     </section>
 
     <section id="news" hidden>
