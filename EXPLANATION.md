@@ -625,6 +625,8 @@ locks each, so breaking one alone changes nothing. For "not before the last day"
 
 # Thirteenth round: case #46, the bank on a real phone
 
+**Switched off for now.** `phone-test-bank.bat` only says so and opens nothing. To use it again, change `PHONES=off` to `PHONES=on` in that file.
+
 Double-click `phone-test-bank.bat`. The PC shows two QR codes. The first one sets up the phone (once), the second one opens the bank.
 
 | Rule | Why |

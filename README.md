@@ -52,7 +52,7 @@ Then open **http://127.0.0.1:3000** in the browser (for a PC screen and for a ph
 **As an app:** in Chrome or Edge choose "Install as an app" on the login page (or in the browser's menu). It gets its own
 icon and window. The bank must be running (`start.bat`). To see the phone version on the PC, make the window narrow (or press F12, then Ctrl+Shift+M).
 
-**On a real phone (test bank only):** double-click `phone-test-bank.bat`, only on your own Wi-Fi at home. It asks first, then shows two QR codes:
+**On a real phone (test bank only):** switched off for now, change `PHONES=off` to `on` in `phone-test-bank.bat` to use it. Then double-click `phone-test-bank.bat`, only on your own Wi-Fi at home. It asks first, then shows two QR codes:
 one sets up the phone (once), one opens the bank. Encrypted, customers only: the staff and the ATM stay on the PC. Closing the window closes it.
 `start.bat` never opens your own bank to the Wi-Fi.
 
