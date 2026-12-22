@@ -3,6 +3,7 @@ import { BankError } from './bank-error.mjs';
 import { checkLog, nextNumber } from './check-log.mjs';
 import { change, db } from './db.mjs';
 import { logStaff } from './staff-log.mjs';
+import { checkNotTerm } from './term-deposits.mjs';
 
 // One deposit is at most 5000.00, in kuruş (or cents, each currency on its own).
 // A stolen ATM key can't create a fortune with one message
@@ -25,6 +26,7 @@ export async function deposit(userId, accountId, amount, atmId, requestId) {
     const account = db.prepare('SELECT balance, status FROM accounts WHERE id = ?').get(accountId);
     if (account === undefined) throw new BankError('account not found');
     if (account.status !== 'active') throw new BankError('account is closed');
+    checkNotTerm(accountId);
     checkLog(accountId, account.balance);
 
     const newBalance = account.balance + amount;

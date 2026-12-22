@@ -3,6 +3,7 @@ import { change, db } from './db.mjs';
 import { checkText } from './notes.mjs';
 import { notify } from './notifications.mjs';
 import { checkRequestId } from './receipt.mjs';
+import { checkNotTerm, isTerm } from './term-deposits.mjs';
 import { moveMoney } from './transfer.mjs';
 
 const PER_DAY = 10; // so nobody can flood people with requests
@@ -26,6 +27,7 @@ export async function askForMoney(userId, { receiverId, payerId, amount, note, r
     }
     const mine = db.prepare('SELECT currency, accounts.status, name FROM accounts JOIN users ON users.id = user_id WHERE accounts.id = ?').get(receiverId);
     if (mine.status !== 'active') throw new BankError('account is closed');
+    checkNotTerm(receiverId);
     const payer = db.prepare(`
       SELECT user_id, accounts.status, currency, users.status AS user_status FROM accounts JOIN users ON users.id = user_id WHERE accounts.id = ?
     `).get(payerId);
@@ -39,7 +41,7 @@ export async function askForMoney(userId, { receiverId, payerId, amount, note, r
     if (open > 0) throw new BankError('you already asked this account, please wait for the answer');
     if (today >= PER_DAY) throw new BankError(`you can ask at most ${PER_DAY} times in 24 hours`);
 
-    const reaches = payer !== undefined && payer.status === 'active' && payer.user_status === 'active' && payer.currency === mine.currency;
+    const reaches = payer !== undefined && payer.status === 'active' && payer.user_status === 'active' && payer.currency === mine.currency && !isTerm(payerId);
     const { lastInsertRowid } = db.prepare(`
       INSERT INTO money_requests (user_id, request_id, receiver_account_id, payer_account_id, reaches, amount, note) VALUES (?, ?, ?, ?, ?, ?, ?)
     `).run(userId, requestId, receiverId, payerId, reaches ? 1 : 0, amount, text);

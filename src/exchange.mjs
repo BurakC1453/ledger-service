@@ -4,6 +4,7 @@ import { change, db } from './db.mjs';
 import { checkNotFrozen } from './freeze.mjs';
 import { checkRequestId } from './receipt.mjs';
 import { logStaff } from './staff-log.mjs';
+import { checkNotTerm } from './term-deposits.mjs';
 
 const ONE = 10_000; // a rate of 10 000 = 1 lira
 const MAX_CHANGE = 20; // percent: a new rate may be at most so far from every rate of the last 24 hours
@@ -67,6 +68,8 @@ export async function exchange({ fromId, toId, amount, shownBalance, rateId, req
     const to = find.get(toId);
     if (from.status !== 'active' || to.status !== 'active') throw new BankError('account is closed');
     if ((from.currency === 'TRY') === (to.currency === 'TRY')) throw new BankError('one of the two accounts must be in lira, the other one in dollars or euros');
+    checkNotTerm(fromId);
+    checkNotTerm(toId);
     checkNotFrozen(fromId);
     if (from.balance !== shownBalance) throw new BankError('your balance has changed, please check it and try again');
     if (from.balance < amount) throw new BankError('not enough balance');

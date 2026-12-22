@@ -23,9 +23,10 @@ export function customerPage(userId) {
     `).get({ userId }).date,
     accounts: db.prepare(`
       SELECT id, currency, balance, created_date AS since, CASE WHEN id IN (SELECT account_id FROM frozen_accounts) AND status = 'active' THEN 'frozen' ELSE status END AS status,
-        id IN (SELECT account_id FROM savings_accounts) AS savings
+        id IN (SELECT account_id FROM savings_accounts) AS savings, id IN (SELECT account_id FROM term_deposits) AS term,
+        id IN (SELECT account_id FROM companies WHERE status = 'active') AS company
       FROM accounts WHERE user_id = ? ORDER BY id
-    `).all(userId).map((account) => ({ ...account, savings: account.savings === 1 })),
+    `).all(userId).map((account) => ({ ...account, savings: account.savings === 1, term: account.term === 1, company: account.company === 1 })),
     loans: db.prepare(`
       SELECT id, account_id AS accountId, amount, months, instalment, state, remaining, paid, late, created_date AS date FROM loans WHERE user_id = ? ORDER BY id DESC LIMIT 20
     `).all(userId).map((loan) => ({ ...loan, late: loan.late === 1 })),

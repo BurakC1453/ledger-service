@@ -7,6 +7,7 @@ import { notify } from './notifications.mjs';
 import { checkNoReset } from './password-reset.mjs';
 import { logMoney, logStaff } from './staff-log.mjs';
 import { nextDate } from './standing-orders.mjs';
+import { checkNotTerm } from './term-deposits.mjs';
 
 // Per month, in hundredths of a percent: 300 = 3%. It must cost more than savings earn (savings.mjs),
 // or people borrow money only to put it into their savings account
@@ -55,6 +56,7 @@ export async function askLoan(userId, { accountId, amount, months }) {
     if (account.currency !== LOAN.currency) throw new BankError('a loan needs an account in lira');
     // The instalments leave this account, and money can't leave savings
     if (db.prepare('SELECT 1 FROM savings_accounts WHERE account_id = ?').get(accountId) !== undefined) throw new BankError('a loan needs a normal account, not savings');
+    checkNotTerm(accountId);
     checkNoReset(userId);
     if (db.prepare("SELECT 1 FROM loans WHERE user_id = ? AND state IN ('waiting', 'active')").get(userId) !== undefined) {
       throw new BankError('you already have a loan, or you are waiting for one');

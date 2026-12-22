@@ -81,6 +81,17 @@
       <div id="account-list"></div>
       <div id="details"></div>
       <div class="no-print">
+        <h2>Time deposits</h2>
+        <p class="muted">Lock lira for some months and earn more than on a savings account.</p>
+        <div id="term-list"></div>
+        <form id="term-form" class="card gap">
+          <div class="two">
+            <label>From <small>it comes back to this account</small> <select name="from" required></select></label>
+            <label>For <select name="months"></select></label>
+          </div>
+          <label>Amount <small id="term-limits"></small> <input name="amount" inputmode="decimal" placeholder="5000,00" autocomplete="off" required></label>
+          <button type="submit" class="primary">Look at it</button>
+        </form>
         <h2>Exchange money</h2>
         <form id="exchange-form" class="card">
           <div id="exchange-rates"></div>
@@ -131,6 +142,21 @@
           </ul>
         </div>
       </div>
+      <h2>Pay a bill</h2>
+      <form id="bill-form" class="card">
+        <p class="muted" id="no-companies">The bank has no companies on its list yet.</p>
+        <div id="bill-part">
+          <div class="two">
+            <label>Company <small>the bank checked every one of them</small> <select name="company" required></select></label>
+            <label>Your customer number <small id="bill-digits"></small> <input name="number" inputmode="numeric" maxlength="12" autocomplete="off" required></label>
+          </div>
+          <div class="two">
+            <label>From <select name="from" required></select></label>
+            <label>Amount <input name="amount" inputmode="decimal" placeholder="350,00" autocomplete="off" required></label>
+          </div>
+          <button type="submit" class="primary">Continue</button>
+        </div>
+      </form>
       <h2>Payments that leave later</h2>
       <div id="orders"></div>
       <h2>Money requests</h2>

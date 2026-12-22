@@ -1,6 +1,6 @@
 -- =====================================================================
 -- Ledger Service: database schema
--- Written by: me in Step 1, then grown with the cases (#1-#43)
+-- Written by: me in Step 1, then grown with the cases (#1-#45)
 --
 -- Rebuild the database from this file at any time with:
 --     double-click db\reset-db.bat
@@ -11,7 +11,7 @@ PRAGMA foreign_keys = ON;
 
 -- Make this number 1 higher when the tables change (also in src/db.mjs, tools/check-setup.mjs and
 -- tools/upgrade-db.mjs), and put the change into db/upgrades/<number>.sql too, so an old bank can be upgraded
-PRAGMA user_version = 17;
+PRAGMA user_version = 18;
 
 -- Tables needed (full list of rules: README, "Golden rules"):
 --   users       username (unique, ignoring case), password hash, name (what others see),
@@ -43,6 +43,7 @@ PRAGMA user_version = 17;
 --   staff_log: the same (version 15)
 --   bosses: the same (version 16)
 --   budgets: the same (version 17)
+--   term_deposits, companies: the same (version 18)
 --   number (transfers, entries, interest, exchanges and loan_moves): which movement of the whole bank it was, one line for all five.
 --               Two movements can have the same time, but never the same number
 --
@@ -521,4 +522,33 @@ CREATE TABLE budgets
     category TEXT NOT NULL,
     amount BIGINT NOT NULL CHECK (typeof(amount) = 'integer' AND amount > 0),
     PRIMARY KEY (user_id, category)
+);
+
+-- term_deposits: money that is locked for some months and earns more interest. Each one is its own account:
+-- the money goes in once (a transfer) and back once (interest + a transfer), then the account is closed.
+-- rate: in hundredths of a percent a year. broken = ended early, without interest
+CREATE TABLE term_deposits
+(
+    account_id INTEGER PRIMARY KEY REFERENCES accounts(id),
+    from_account_id INTEGER NOT NULL REFERENCES accounts(id),
+    amount BIGINT NOT NULL CHECK (typeof(amount) = 'integer' AND amount > 0),
+    months INTEGER NOT NULL CHECK (typeof(months) = 'integer' AND months > 0),
+    rate INTEGER NOT NULL CHECK (typeof(rate) = 'integer' AND rate > 0),
+    start_day TEXT NOT NULL CHECK (start_day IS date(start_day)),
+    end_day TEXT NOT NULL CHECK (end_day IS date(end_day) AND end_day > start_day),
+    state TEXT NOT NULL DEFAULT 'active' CHECK (state IN ('active', 'paid', 'broken')),
+    created_date TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CHECK (account_id <> from_account_id)
+);
+CREATE INDEX term_deposits_from ON term_deposits (from_account_id);
+CREATE TRIGGER term_deposits_no_delete BEFORE DELETE ON term_deposits BEGIN SELECT RAISE(ABORT, 'time deposits are never deleted'); END;
+
+-- companies: accounts that bills can be paid to, checked by the bank. digits = how long their customer numbers are
+CREATE TABLE companies
+(
+    account_id INTEGER PRIMARY KEY REFERENCES accounts(id),
+    digits INTEGER NOT NULL CHECK (typeof(digits) = 'integer' AND digits BETWEEN 4 AND 12),
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'closed')),
+    staff_id INTEGER NOT NULL REFERENCES users(id),
+    created_date TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );

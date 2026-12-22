@@ -17,7 +17,8 @@ export async function openAccount(userId, currency, savings = false) {
     if (user === undefined) throw new BankError('user not found');
     if (user.status !== 'active') throw new BankError('this user is closed');
 
-    const { count } = db.prepare('SELECT COUNT(*) AS count FROM accounts WHERE user_id = ?').get(userId);
+    // Time deposits have their own limit (term-deposits.mjs)
+    const { count } = db.prepare('SELECT COUNT(*) AS count FROM accounts WHERE user_id = ? AND id NOT IN (SELECT account_id FROM term_deposits)').get(userId);
     if (count >= MAX_ACCOUNTS) throw new BankError(`you can have at most ${MAX_ACCOUNTS} accounts`);
 
     const accountId = db.prepare('INSERT INTO accounts (user_id, currency) VALUES (?, ?)').run(userId, currency).lastInsertRowid;

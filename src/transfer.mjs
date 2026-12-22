@@ -12,6 +12,7 @@ import { checkNoReset } from './password-reset.mjs';
 import { checkRequestId } from './receipt.mjs';
 import { checkNotSavings } from './savings.mjs';
 import { checkCategory, saveCategory } from './spending.mjs';
+import { checkNotTerm, isTerm } from './term-deposits.mjs';
 
 const WRONG_RECEIVERS_PER_MINUTE = 10;
 
@@ -57,7 +58,8 @@ export async function transfer(userId, senderId, receiverId, amount, shownBalanc
 // The money itself. Use it inside change(). Every BankError comes before anything is written.
 // It can also GIVE BACK a BankError: the receiver is wrong.
 // isOrder: a standing order. Nobody looks at a screen, so there is no shown balance to compare
-export function moveMoney({ userId, senderId, receiverId, amount, shownBalance, requestId, note, category = null, approved, isOrder = false }) {
+// fromTerm: a time deposit goes back (only term-deposits.mjs says this)
+export function moveMoney({ userId, senderId, receiverId, amount, shownBalance, requestId, note, category = null, approved, isOrder = false, fromTerm = false }) {
   const find = db.prepare(`
     SELECT accounts.user_id, accounts.balance, accounts.status, accounts.currency, users.name, users.status AS user_status
     FROM accounts JOIN users ON users.id = accounts.user_id WHERE accounts.id = ?
@@ -67,6 +69,7 @@ export function moveMoney({ userId, senderId, receiverId, amount, shownBalance, 
   const sender = find.get(senderId);
   if (sender === undefined) throw new BankError('account not found');
   if (sender.status !== 'active') throw new BankError('account is closed');
+  if (!fromTerm) checkNotTerm(senderId);
   checkNotFrozen(senderId); // also between my own accounts, or a thief would just use another one
   // Before-check: the sender's screen must show the real balance (stops double taps)
   if (!isOrder && sender.balance !== shownBalance) throw new BankError('your balance has changed, please check it and try again');
@@ -124,7 +127,7 @@ export function receiverProblem(userId, receiverId, currency, isOrder = false) {
   const receiver = db.prepare(`
     SELECT accounts.status, accounts.currency, users.status AS user_status FROM accounts JOIN users ON users.id = accounts.user_id WHERE accounts.id = ?
   `).get(receiverId);
-  if (receiver !== undefined && receiver.status === 'active' && receiver.user_status === 'active' && receiver.currency === currency) return undefined;
+  if (receiver !== undefined && receiver.status === 'active' && receiver.user_status === 'active' && receiver.currency === currency && !isTerm(receiverId)) return undefined;
   if (!isOrder) countTry(wrongReceivers);
   return new BankError("this receiver can't get this money, please check the account number and the currency");
 }

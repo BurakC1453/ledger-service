@@ -8,6 +8,7 @@ import { change, db } from './db.mjs';
 import { checkNotFrozen } from './freeze.mjs';
 import { checkNoReset } from './password-reset.mjs';
 import { checkNotSavings } from './savings.mjs';
+import { checkNotTerm } from './term-deposits.mjs';
 
 // approved: the customer typed the password at the ATM (server.mjs checked it)
 export async function withdraw(userId, accountId, amount, atmId, requestId, approved) {
@@ -23,6 +24,7 @@ export async function withdraw(userId, accountId, amount, atmId, requestId, appr
     const account = db.prepare('SELECT balance, status, currency FROM accounts WHERE id = ?').get(accountId);
     if (account === undefined) throw new BankError('account not found');
     if (account.status !== 'active') throw new BankError('account is closed');
+    checkNotTerm(accountId);
     checkNotFrozen(accountId);
     checkNotSavings(accountId);
     checkNoReset(userId);

@@ -8,9 +8,9 @@ const PAGE_SIZE = 20;
 // state is for withdrawals: waiting (on hold), paid or jammed.
 // The other person's balance is never in here, only their name.
 // Two customers can have the same name. The customer only sees the name, the bank's staff (forStaff)
+// also sees the other person's user and account number, and the ATM.
 // ref and category: only for money I sent to others, so I can say what it was for (spending.mjs). ref is the
-// receipt number my own phone made; our own numbers would tell how busy the bank is. The staff
-// also sees the other person's user and account number, and the ATM
+// receipt number my own phone made; our own numbers would tell how busy the bank is
 export function accountHistory(accountId, bookmark, forStaff = false) {
   if (bookmark !== undefined && (typeof bookmark !== 'string' || !/^[0-9]{1,15}$/.test(bookmark))) {
     throw new BankError('this bookmark is not valid');

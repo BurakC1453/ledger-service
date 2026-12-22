@@ -5,6 +5,7 @@ import { approve } from './approval.mjs';
 import { addAtm, checkAtm, closeAtm, findRepeat, newAtmKey } from './atm.mjs';
 import { BankError } from './bank-error.mjs';
 import { checkBoss } from './boss.mjs';
+import { addCompany, endCompany, listCompanies, payBill, staffCompanies } from './bills.mjs';
 import { listBudgets, setBudget } from './budgets.mjs';
 import { customerPage } from './customer-page.mjs';
 import { transferReceipt } from './transfer-receipt.mjs';
@@ -34,6 +35,7 @@ import { accountOwner, findAccounts, listAtms, numberFrom } from './staff.mjs';
 import { changeCategory, spending } from './spending.mjs';
 import { addOrder, listOrders, payOrders, stopOrder } from './standing-orders.mjs';
 import { statement } from './statement.mjs';
+import { TERMS, breakTerm, isTerm, listTerms, openTerm, payTerms, planTerm } from './term-deposits.mjs';
 import { transfer } from './transfer.mjs';
 import { withdraw } from './withdraw.mjs';
 import { atmResult, finishWithdrawal, waitingWithdrawals } from './withdrawal-result.mjs';
@@ -224,6 +226,41 @@ app.post('/loans/:id/pay-off', async (req, res) => {
   res.json(await payOff(checkSession(tokenFrom(req)), numberFrom(req.params.id), req.body.amount));
 });
 
+// Time deposits: money locked for some months, with more interest. Ending one early needs the password
+app.get('/terms', (req, res) => {
+  res.json({ offer: TERMS, terms: listTerms(checkSession(tokenFrom(req))) });
+});
+// What would it earn? /terms/plan?amount=1000000&months=6
+app.get('/terms/plan', (req, res) => {
+  checkSession(tokenFrom(req));
+  res.json(planTerm(Number(req.query.amount), Number(req.query.months)));
+});
+app.post('/terms', async (req, res) => {
+  const userId = checkSession(tokenFrom(req));
+  checkOwner(userId, req.body.fromId);
+  res.status(201).json(await openTerm(userId, req.body));
+});
+app.post('/terms/:id/end', async (req, res) => {
+  const token = tokenFrom(req);
+  const userId = checkSession(token);
+  const accountId = numberFrom(req.params.id);
+  checkOwner(userId, accountId);
+  await approve(userId, token, req.body.password);
+  res.json(await breakTerm(userId, accountId));
+});
+
+// Bills: the companies the bank checked, and paying one (a normal transfer, the password above 1000)
+app.get('/companies', (req, res) => {
+  res.json(listCompanies(checkSession(tokenFrom(req))));
+});
+app.post('/bills', async (req, res) => {
+  const token = tokenFrom(req);
+  const userId = checkSession(token);
+  checkOwner(userId, req.body.senderId);
+  const checkApproval = req.body.password === undefined ? undefined : () => approve(userId, token, req.body.password);
+  res.status(201).json({ balance: await payBill(userId, req.body, checkApproval) });
+});
+
 // Write to the bank, and read what it answered
 app.get('/messages', (req, res) => {
   res.json(conversation(checkSession(tokenFrom(req))));
@@ -243,7 +280,7 @@ app.get('/accounts', (req, res) => {
     ) AS onHold
     FROM accounts LEFT JOIN account_names ON account_names.account_id = accounts.id LEFT JOIN savings_goals ON savings_goals.account_id = accounts.id
       LEFT JOIN frozen_accounts ON frozen_accounts.account_id = accounts.id WHERE user_id = ? ORDER BY id
-  `).all(userId).map((account) => ({ ...account, frozen: account.frozen === 1, savings: savingsOf(account.id, account.currency) })));
+  `).all(userId).map((account) => ({ ...account, frozen: account.frozen === 1, term: isTerm(account.id), savings: savingsOf(account.id, account.currency) })));
 });
 
 // See what happened on my account: /accounts/1/history, and older rows with ?before=<next>
@@ -449,13 +486,14 @@ app.get('/staff/overview', (req, res) => {
   res.json(staffOverview());
 });
 
-// Accounts by number, owner's name or username: /staff/accounts?search=yilmaz
+// Everything about one customer
 app.get('/staff/customers/:id', async (req, res) => {
   const staffId = staffOnly(req);
   const customer = customerPage(numberFrom(req.params.id));
   await logLook(staffId, 'the customer page', customer.id);
   res.json(customer);
 });
+// Accounts by number, owner's name or username: /staff/accounts?search=yilmaz
 app.get('/staff/accounts', (req, res) => {
   staffOnly(req);
   res.json(findAccounts(req.query.search));
@@ -499,6 +537,22 @@ app.post('/staff/loans/:id', async (req, res) => {
   await approve(staffId, tokenFrom(req), req.body.password);
   await decideLoan(staffId, numberFrom(req.params.id), req.body.yes);
   res.json({ message: 'decided' });
+});
+
+// Companies for bills. A new one: for a boss, with the own password
+app.get('/staff/companies', (req, res) => {
+  staffOnly(req);
+  res.json(staffCompanies());
+});
+app.post('/staff/companies', async (req, res) => {
+  const staffId = staffOnly(req);
+  await approve(staffId, tokenFrom(req), req.body.password);
+  await addCompany(staffId, req.body.accountId, req.body.digits);
+  res.status(201).json({ message: 'added' });
+});
+app.post('/staff/companies/:id/end', async (req, res) => {
+  await endCompany(staffOnly(req), numberFrom(req.params.id));
+  res.json({ message: 'ended' });
 });
 
 app.get('/staff/messages', (req, res) => {
@@ -589,7 +643,7 @@ app.use((error, req, res, next) => {
 app.listen(PORT, '127.0.0.1', (error) => {
   if (error) throw error;
   // One round after the other, never two at once
-  const pay = () => payInterest().then(payLoans).then(payOrders).catch((problem) => console.error(problem)).finally(() => setTimeout(pay, ORDER_SECONDS * 1000).unref());
+  const pay = () => payInterest().then(payTerms).then(payLoans).then(payOrders).catch((problem) => console.error(problem)).finally(() => setTimeout(pay, ORDER_SECONDS * 1000).unref());
   pay();
   console.log(`The bank is open: http://127.0.0.1:${PORT}  (open it in the browser to log in)`);
 });

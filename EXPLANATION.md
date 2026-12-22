@@ -567,3 +567,56 @@ my tests were too weak. I made them stronger, and now all 27 are noticed.
 | a message only when the budget is passed | also at 80% |
 | budgets are the same every month | another one for each month |
 | every staff member sees the customer page | only a boss |
+
+---
+
+# Twelfth round: cases #44 and #45
+
+First I read the files that move money again and looked for mistakes, like the last times. This time I found none.
+
+## #44 Time deposits
+
+You lock lira for 3, 6 or 12 months and earn more than on a savings account (24, 27 or 30% a year, savings give 20%).
+
+| Rule | Why |
+|---|---|
+| nothing goes in or out before the last day | that's the deal: the bank pays more because it knows the money stays |
+| ended early: all the money back, but no interest | you can always reach your money in an emergency, but it has a price |
+| ending it early needs the password | somebody with your open phone could destroy months of interest |
+| opening it needs no password | the money stays yours, so a thief wins nothing |
+| the bank pays by itself on the last day, once | also when it was closed that day, and with 3 servers at the same time |
+| the interest is less than a loan costs (36%) | or people would borrow money just to put it here |
+| at most 5 open, at least 1000 lira | every deposit is a new account inside the bank |
+
+**How it works inside:** a time deposit is its own locked account. The money goes in with a normal transfer and comes back with a normal transfer.
+So it is in the same logs as everything else, and "does every balance match its log?" checks it too, without anything new.
+
+## #45 Paying bills
+
+On "Send money": choose the company, type your customer number, pay.
+
+| Rule | Why |
+|---|---|
+| only a boss puts a company on the list, with the password | every customer trusts that list. A fake "Ankara Elektrik" would be the best trick for a thief |
+| anybody of the staff can take one off | that only makes things safer, and it should be fast |
+| the customer number must have the right length | one missing digit, and you pay somebody else's bill |
+| the 1000 without a password and your daily limit count here too | or bills would be a way around them |
+
+A company is a normal customer. It sees the payments in its history, with the customer number as the note.
+
+**Tests:** 201 attacks now. I broke 49 of the new rules on purpose. 6 weren't noticed the first time. One was a weak test: it tried to pay a bill
+from a friend's account, but that account was empty, so it failed for the wrong reason. It's stronger now. One more got a clearer test. The other four have two
+locks each, so breaking one alone changes nothing. For "not before the last day" I broke both locks together, and then the test notices.
+
+## What it can't do
+
+- The bank checks how **long** a customer number is, not if it really exists. Only the company knows that.
+- A bill can't be paid by itself every month yet.
+
+## Decisions you may want to change
+
+| I chose | It could also be |
+|---|---|
+| 24, 27 and 30% | any other rates: they are at the top of `src/term-deposits.mjs` |
+| lira only | dollars and euros too, with less interest |
+| on the last day the money comes back | it is locked again by itself until you say stop |

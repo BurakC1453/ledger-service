@@ -1,6 +1,7 @@
 import { BankError } from './bank-error.mjs';
 import { change, db } from './db.mjs';
 import { notify } from './notifications.mjs';
+import { checkNotTerm } from './term-deposits.mjs';
 
 // Use it inside change(), before money leaves an account. Money can always come in
 export function checkNotFrozen(accountId) {
@@ -12,6 +13,7 @@ export function checkNotFrozen(accountId) {
 export async function freeze(accountId) {
   await change(() => {
     if (db.prepare('SELECT status FROM accounts WHERE id = ?').get(accountId).status !== 'active') throw new BankError('account is closed');
+    checkNotTerm(accountId); // it is locked already, and its money has to come back on the last day
     db.prepare('INSERT OR IGNORE INTO frozen_accounts (account_id) VALUES (?)').run(accountId);
   });
 }

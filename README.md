@@ -6,8 +6,8 @@ explain the code and try to break it (the "mystery game", see `HANDOFF.md`).
 
 **Stack:** Node.js v26 · Express 5 · SQLite (built-in `node:sqlite`) → PostgreSQL later (not in the next 1-2 months)
 
-**State (2026-12-22):** steps 1-9 and cases #1-#43 are done. 194 automatic attacks, all of them fail.
-Every new rule is also broken on purpose, one at a time, to see that a test notices (323 places for #20-#43 and the one login).
+**State (2026-12-22):** steps 1-9 and cases #1-#45 are done. 201 automatic attacks, all of them fail.
+Every new rule is also broken on purpose, one at a time, to see that a test notices (372 places for #20-#45 and the one login).
 Why the pages, the new modules and the phone version are built this way: `EXPLANATION.md`.
 
 ---
@@ -120,6 +120,8 @@ ledger-service/
 │   ├── exchange.mjs        ← Case #33: exchange rates, and exchanging money between own accounts
 │   ├── loans.mjs           ← Case #35: loans, the monthly rate, and taking the instalments
 │   ├── staff-log.mjs       ← Case #37: who of the staff did what, and who looked at which account
+│   ├── term-deposits.mjs   ← Case #44: money locked for some months, with more interest
+│   ├── bills.mjs           ← Case #45: companies the bank checked, and paying their bills
 │   ├── budgets.mjs         ← Case #41: a plan per category, it warns but never stops a payment
 │   ├── transfer-receipt.mjs ← Case #42: a receipt for money I sent
 │   ├── customer-page.mjs   ← Case #43: everything about one customer, for the staff
@@ -218,6 +220,8 @@ ledger-service/
 | 41 | budgets | per category and month, in lira. One message when it is passed, a payment is never stopped |
 | 42 | receipts | only for the sender, only for money to somebody else, to print or save as PDF |
 | 43 | one customer | accounts, loans, open questions and warnings on one page for the staff. Opening it is saved in the staff log |
+| 44 | time deposits | lira locked for 3, 6 or 12 months at 24, 27 or 30% a year. Paid once, on the last day. Ended early (with the password): all the money, no interest |
+| 45 | bills | only to companies a boss put on the list. A normal transfer with all its rules, and the customer number must have the right length |
 
 ---
 
@@ -246,6 +250,7 @@ ATM key in `Atm-Key`. Every message that moves money has a receipt number `reque
 | `POST /accounts/:id/goal` | `amount`, or `null` for no goal |
 | `POST /accounts/:id/freeze` / `unfreeze` | nothing / `password` |
 | `GET /search?text=&from=&to=&min=&max=&way=` | find movements in all my accounts, the newest 50 that fit |
+| `GET /staff/companies` / `POST /staff/companies` / `.../:id/end` | companies for bills / a boss adds one: `accountId`, `digits`, `password` / take it off |
 | `GET /staff/customers/:id` | everything about one customer |
 | `GET /staff/log?before=` | a boss: who did what, 20 at a time |
 | `GET /loans` / `POST /loans` | my loans and what the bank offers / ask for one, with the password |
@@ -259,6 +264,9 @@ ATM key in `Atm-Key`. Every message that moves money has a receipt number `reque
 | `GET /rates` | interest per year in hundredths of a percent. `POST /accounts` with `savings: true` opens a savings account |
 | `GET /limits` / `POST /limits` | my daily limits / `currency`, `amount` or `null`, `password` to raise it |
 | `GET /spending?month=2026-12` / `POST /accounts/:id/category` | where the money went / `ref` (from the history), `category` |
+| `GET /terms` / `GET /terms/plan?amount=&months=` | my time deposits / what would it earn? |
+| `POST /terms` / `POST /terms/:id/end` | lock money: `fromId`, `amount`, `months`, `shownBalance`, `requestId` / end it early: `password` |
+| `GET /companies` / `POST /bills` | who can I pay? / `senderId`, `companyId`, `number`, `amount`, `shownBalance`, `requestId`, `password` above 1000 |
 | `POST /budgets` | a budget in lira: `category`, `amount` (`null` = none) |
 | `GET /accounts/:id/receipt?ref=` | a receipt for money I sent |
 | `GET /bank` | is this the test bank? |
@@ -302,6 +310,8 @@ With a staff login only (a customer login gets 403, and a staff login can't use 
 | `transfer_notes` | what a transfer was for, never changed |
 | `account_names` | what the customer calls an account |
 | `notifications` | what happened, for one customer, seen or not |
+| `term_deposits` | locked money: from which account, months, rate, first and last day |
+| `companies` | accounts that bills can be paid to |
 | `budgets` | how much a customer wants to spend per category |
 | `bosses` | which staff members are a boss, and until when |
 | `staff_log` | everything the staff did, and whose account they looked at, never changed |

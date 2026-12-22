@@ -17,9 +17,10 @@ async function loadAccounts() {
 }
 
 const accountName = (account) => `${account.name ? `${account.name} · ` : ''}No. ${account.id} · ${amountText(account.balance, account.currency)}`;
+// A time deposit is never in a list: nothing can go in or out of it
 function accountChoice(select, noSavings = false) {
   const chosen = select.value;
-  select.replaceChildren(...accounts.filter((a) => a.status === 'active' && !(noSavings && a.savings))
+  select.replaceChildren(...accounts.filter((a) => a.status === 'active' && !a.term && !(noSavings && a.savings))
     .map((a) => el('option', { value: a.id, selected: String(a.id) === chosen }, accountName(a))));
 }
 
@@ -29,16 +30,18 @@ function accountChoice(select, noSavings = false) {
 function showTotals() {
   const totals = new Map();
   for (const account of accounts.filter((a) => a.status === 'active')) { // a closed one is always empty
-    const total = totals.get(account.currency) ?? { balance: 0, onHold: 0, count: 0 };
+    const total = totals.get(account.currency) ?? { balance: 0, onHold: 0, locked: 0, count: 0 };
     total.balance += account.balance;
     total.onHold += account.onHold;
+    if (account.term) total.locked += account.balance;
     total.count += 1;
     totals.set(account.currency, total);
   }
   document.getElementById('totals').replaceChildren(...[...totals].map(([currency, total]) => el('div', { class: 'tile' },
     el('div', { class: 'label' }, `${currency} · ${total.count} ${total.count === 1 ? 'account' : 'accounts'}`),
     el('div', { class: 'value' }, amountText(total.balance, currency)),
-    total.onHold > 0 ? el('div', { class: 'note' }, `${amountText(total.onHold, currency)} on hold`) : '')));
+    total.onHold > 0 ? el('div', { class: 'note' }, `${amountText(total.onHold, currency)} on hold`) : '',
+    total.locked > 0 ? el('div', { class: 'note' }, `${amountText(total.locked, currency)} of it in time deposits`) : '')));
 }
 
 // How far every savings goal is
@@ -204,7 +207,7 @@ async function showAccounts() {
   } catch (error) {
     return say(messageOf('accounts'), error.message);
   }
-  document.getElementById('account-list').replaceChildren(table(accounts, [
+  document.getElementById('account-list').replaceChildren(table(accounts.filter((a) => !a.term), [
     ['Account', (a) => el('span', {}, el('strong', {}, a.name ?? `No. ${a.id}`), a.name ? el('span', { class: 'sub' }, `No. ${a.id}`) : '',
       a.savings && a.status === 'active' ? el('span', { class: 'sub savings' }, `Savings ${rateText(a.savings.rate)} · ${amountText(a.savings.soFar, a.currency)} so far this month`) : '')],
     ['Currency', (a) => a.currency],
@@ -221,12 +224,80 @@ async function showAccounts() {
       el('button', { type: 'button', class: 'small', onclick: () => showStatement(a, details, messageOf('accounts')) }, 'Statement'),
       el('button', { type: 'button', class: 'small', onclick: () => showHistory(a) }, 'History')), 'end'],
   ], 'You have no account yet. Open one with the button above.'));
+  showTerms();
   try {
     showExchange(await ask('GET', '/exchange-rates'));
     showLimits(await ask('GET', '/limits'));
   } catch (error) {
     say(messageOf('accounts'), error.message);
   }
+}
+
+// ---------- Time deposits ----------
+
+const termForm = document.getElementById('term-form');
+let termId = newRequestId();
+const TERM_STATE = { active: ['Locked', 'accent'], paid: ['Paid', 'good'], broken: ['Ended early', ''] };
+
+async function showTerms() {
+  try {
+    const { offer, terms } = await ask('GET', '/terms');
+    const lira = accounts.filter((a) => a.status === 'active' && a.currency === offer.currency && !a.term);
+    termForm.hidden = lira.length === 0;
+    const chosen = termForm.from.value;
+    termForm.from.replaceChildren(...lira.map((a) => el('option', { value: a.id, selected: String(a.id) === chosen }, accountName(a))));
+    if (termForm.months.options.length === 0) termForm.months.replaceChildren(...Object.entries(offer.rates).map(([n, rate]) => el('option', { value: n }, `${n} months · ${rateText(rate)} a year`)));
+    document.getElementById('term-limits').textContent = `at least ${amountText(offer.min, offer.currency)}`;
+    document.getElementById('term-list').replaceChildren(table(terms, [
+      ['Deposit', (t) => el('span', {}, el('strong', {}, `${t.months} months, ${rateText(t.rate)}`), el('span', { class: 'sub' }, `No. ${t.accountId} · back to No. ${t.fromId}`))],
+      ['Status', (t) => badge(...TERM_STATE[t.state])],
+      ['Last day', (t) => dayText(t.endDay)],
+      ['Amount', (t) => el('span', { class: 'amount' }, amountText(t.amount, offer.currency)), 'num'],
+      ['Interest', (t) => el('span', { class: 'amount' }, amountText(t.state === 'broken' ? 0 : t.interest, offer.currency)), 'num'],
+      ['', (t) => (t.state === 'active' ? el('button', { type: 'button', class: 'small danger', onclick: () => endTerm(t) }, 'End it early') : ''), 'end'],
+    ], lira.length === 0 ? 'Open an account in lira first.' : 'None yet.'));
+  } catch (error) {
+    say(messageOf('accounts'), error.message);
+  }
+}
+
+termForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const place = messageOf('accounts');
+  const amount = parseMoney(termForm.amount.value);
+  const months = Number(termForm.months.value);
+  const from = accounts.find((a) => String(a.id) === termForm.from.value);
+  let text = 'please write the amount like 5000 or 5000,50';
+  let good = false;
+  if (amount && from) {
+    try {
+      // The bank does the sum, so the page can never promise something else
+      const plan = await ask('GET', `/terms/plan?amount=${amount}&months=${months}`);
+      if (!await sure('Lock this money?', [['Amount', amountText(amount, 'TRY')], ['Interest', `${amountText(plan.interest, 'TRY')} (${rateText(plan.rate)} a year)`], ['Back on', dayText(plan.endDay)],
+        ['You get', amountText(amount + plan.interest, 'TRY')], 'If you end it early you get your money back, but no interest.'], 'Lock it')) return;
+      const { endDay } = await ask('POST', '/terms', { fromId: from.id, amount, months, shownBalance: from.balance, requestId: termId });
+      [text, good] = [`${amountText(amount, 'TRY')} are locked until ${dayText(endDay)}.`, true];
+      termId = newRequestId();
+      termForm.amount.value = '';
+    } catch (error) {
+      if (!needsSameId(error)) termId = newRequestId();
+      text = error.message;
+    }
+    await showAccounts();
+  }
+  say(place, text, good ? 'good' : 'bad');
+  window.scrollTo(0, 0);
+});
+
+async function endTerm(term) {
+  if (!await sure('End this time deposit early?', [['You get back', amountText(term.amount, 'TRY')], ['You lose', `${amountText(term.interest, 'TRY')} interest`], ['It would end on', dayText(term.endDay)]], 'Continue', true)) return;
+  const password = await askPassword('Ending it early needs your password', 'End it');
+  if (password === null) return;
+  let problem;
+  await ask('POST', `/terms/${term.accountId}/end`, { password }).catch((error) => { problem = error.message; });
+  await showAccounts();
+  say(messageOf('accounts'), problem ?? `${amountText(term.amount, 'TRY')} are back on account No. ${term.fromId}.`, problem ? 'bad' : 'good');
+  window.scrollTo(0, 0);
 }
 
 // ---------- Exchange ----------
@@ -250,7 +321,7 @@ function showExchange(rates) {
   // Start with two accounts that fit together
   if (exchangeForm.from.value === exchangeForm.to.value) {
     const from = accounts.find((a) => String(a.id) === exchangeForm.from.value);
-    const fits = accounts.find((a) => a.status === 'active' && (a.currency === 'TRY') !== (from?.currency === 'TRY'));
+    const fits = accounts.find((a) => a.status === 'active' && !a.term && (a.currency === 'TRY') !== (from?.currency === 'TRY'));
     if (fits) exchangeForm.to.value = fits.id;
   }
 }
@@ -489,10 +560,11 @@ async function showSend() {
     await loadAccounts();
     accountChoice(sendForm.from);
     accountChoice(requestForm.into);
+    showCompanies(await ask('GET', '/companies'));
     const [people, orders, requests] = await Promise.all([ask('GET', '/recipients'), ask('GET', '/orders'), ask('GET', '/requests')]);
     showOrders(orders);
     showRequests(requests);
-    const mine = accounts.filter((a) => a.status === 'active');
+    const mine = accounts.filter((a) => a.status === 'active' && !a.term);
     // A click fills in the number, and picks an account of the same currency to send from
     const chip = (id, text, currency) => el('button', { type: 'button', class: 'chip', onclick: () => {
       sendForm.to.value = id;
@@ -555,6 +627,65 @@ sendForm.addEventListener('submit', async (event) => {
   } finally {
     button.disabled = false;
   }
+});
+
+// ---------- Bills ----------
+
+const billForm = document.getElementById('bill-form');
+let billId = newRequestId();
+let companies = [];
+
+function showCompanies(list) {
+  companies = list;
+  const lira = accounts.filter((a) => a.status === 'active' && a.currency === 'TRY' && !a.savings && !a.term);
+  const chosen = [billForm.company.value, billForm.from.value];
+  billForm.company.replaceChildren(...companies.map((c) => el('option', { value: c.id, selected: String(c.id) === chosen[0] }, c.name)));
+  billForm.from.replaceChildren(...lira.map((a) => el('option', { value: a.id, selected: String(a.id) === chosen[1] }, accountName(a))));
+  document.getElementById('no-companies').hidden = companies.length > 0;
+  document.getElementById('bill-part').hidden = companies.length === 0;
+  if (billForm.company.value !== chosen[0]) showCompany();
+}
+// The number from the last bill is filled in, so nobody types it twice
+function showCompany() {
+  const company = companies.find((c) => String(c.id) === billForm.company.value);
+  document.getElementById('bill-digits').textContent = company ? `${company.digits} digits, it's on your bill` : '';
+  billForm.number.value = company?.lastNumber ?? '';
+}
+billForm.company.addEventListener('change', showCompany);
+
+billForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const place = messageOf('send');
+  const company = companies.find((c) => String(c.id) === billForm.company.value);
+  const from = accounts.find((a) => String(a.id) === billForm.from.value);
+  const amount = parseMoney(billForm.amount.value);
+  const number = billForm.number.value.trim();
+  let text;
+  let good = false;
+  if (!company || !from) text = 'please choose a company and an account';
+  else if (!amount) text = 'please write the amount like 350 or 350,50';
+  else {
+    if (!await sure('Pay this bill?', [['Company', company.name], ['Customer number', number], ['From', `No. ${from.id}`], ['Amount', amountText(amount, 'TRY')], "Check the number twice, a payment can't be taken back."], 'Pay')) return;
+    const body = { senderId: from.id, companyId: company.id, number, amount, shownBalance: from.balance, requestId: billId };
+    const pay = () => ask('POST', '/bills', body);
+    try {
+      const { balance } = await pay().catch(async (error) => {
+        if (error.status !== 403 || !/type your password/.test(error.message)) throw error;
+        body.password = await askPassword('The bank needs your password for this', 'Pay');
+        if (body.password === null) throw new Error('Nothing was paid.');
+        return pay();
+      });
+      [text, good] = [`Paid ${amountText(amount, 'TRY')} to ${company.name}. Your balance is ${amountText(balance, 'TRY')}. The receipt is in the history of the account.`, true];
+      billId = newRequestId();
+      billForm.amount.value = '';
+    } catch (error) {
+      if (!needsSameId(error)) billId = newRequestId();
+      text = error.message;
+    }
+    await showSend();
+  }
+  say(place, text, good ? 'good' : 'bad');
+  window.scrollTo(0, 0);
 });
 
 // ---------- Money requests ----------
@@ -758,6 +889,7 @@ const NEWS = {
   'order failed': (n) => [`Your standing order of ${amountText(n.amount, n.currency)} did not work. Is there enough money, is the account not frozen, and is your daily limit high enough? It is tried on 3 days`, 'bad'],
   answer: () => ['The bank answered your message, see below', 'accent'],
   interest: (n) => [`Your savings earned ${amountText(n.amount, n.currency)} interest`, 'good'],
+  'term paid': (n) => [`Your time deposit is finished: ${amountText(n.amount, n.currency)} with the interest are in your account`, 'good'],
   loan: (n) => [`The bank said yes: your loan of ${amountText(n.amount, n.currency)} is in your account`, 'good'],
   'loan refused': (n) => [`The bank said no to your loan of ${amountText(n.amount, n.currency)}`, 'bad'],
   instalment: (n) => [`You paid ${amountText(n.amount, n.currency)} of your loan`, 'accent'],
@@ -839,7 +971,7 @@ async function showLoans() {
   try {
     await loadAccounts();
     const { offer, loans } = await ask('GET', '/loans');
-    loanForm.account.replaceChildren(...accounts.filter((a) => a.status === 'active' && a.currency === offer.currency && !a.savings).map((a) => el('option', { value: a.id }, accountName(a))));
+    loanForm.account.replaceChildren(...accounts.filter((a) => a.status === 'active' && a.currency === offer.currency && !a.savings && !a.term).map((a) => el('option', { value: a.id }, accountName(a))));
     if (loanForm.months.options.length === 0) loanForm.months.replaceChildren(...offer.months.map((n) => el('option', { value: n, selected: n === 12 }, `${n} months`)));
     document.getElementById('loan-limits').textContent = `${amountText(offer.min, offer.currency)} to ${amountText(offer.max, offer.currency)}, ${rateText(offer.rate)} interest a month`;
     loanForm.hidden = loans.some((l) => l.state === 'waiting' || l.state === 'active'); // one at a time

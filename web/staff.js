@@ -1,4 +1,4 @@
-import { checkThisAtm, amountText, ask, askPassword, badge, chat, dayText, exchangeRateText, parseRate, el, logOut, menu, needLogin, say, stateBadge, sure, table, thisAtm, when, withNote } from './api.js';
+import { checkThisAtm, amountText, ask, askPassword, askText, badge, chat, dayText, exchangeRateText, parseRate, el, logOut, menu, needLogin, say, stateBadge, sure, table, thisAtm, when, withNote } from './api.js';
 import { dayChart } from './chart.js';
 import { showProfile } from './profile.js';
 
@@ -42,6 +42,7 @@ async function showOverview() {
 const searchForm = document.getElementById('search-form');
 
 async function showAccounts() {
+  showCompanies();
   const search = searchForm.search.value.trim();
   try {
     const found = await ask('GET', `/staff/accounts${search ? `?search=${encodeURIComponent(search)}` : ''}`);
@@ -63,6 +64,44 @@ async function showAccounts() {
 }
 
 // The customer forgot the password and stands here with an ID card
+// ---------- Companies for bills ----------
+
+async function showCompanies() {
+  try {
+    document.getElementById('company-list').replaceChildren(table(await ask('GET', '/staff/companies'), [
+      ['Company', (c) => el('strong', {}, c.name)],
+      ['Account', (c) => `No. ${c.id}`],
+      ['Customer numbers', (c) => `${c.digits} digits`],
+      ['', (c) => el('button', { type: 'button', class: 'small danger', onclick: () => endCompany(c) }, 'Take off the list'), 'end'],
+    ], 'No companies yet.'));
+  } catch (error) {
+    say(messageOf('accounts'), error.message);
+  }
+}
+
+async function makeCompany(customer, account) {
+  const text = await askText(`Bills for ${customer.name}`, 'How many digits do its customer numbers have? 4 to 12', '10', { inputmode: 'numeric', maxlength: 2, yes: 'Continue' });
+  if (text === null) return;
+  if (!await sure('Put this company on the list?', [['Company', customer.name], ['Account', `No. ${account.id}`], ['Customer numbers', `${text} digits`], 'Every customer will trust it. Check its papers first. Your name stays in the log.'], 'Continue')) return;
+  const password = await askPassword('Your own staff password', 'Put it on the list');
+  if (password === null) return;
+  let problem;
+  await ask('POST', '/staff/companies', { accountId: account.id, digits: Number(text), password }).catch((error) => { problem = error.message; });
+  await showCompanies();
+  await showCustomer(customer.id);
+  say(messageOf('accounts'), problem ?? `Customers can pay bills to ${customer.name} now.`, problem ? 'bad' : 'good');
+  window.scrollTo(0, 0);
+}
+
+async function endCompany(company) {
+  if (!await sure('Take this company off the list?', [['Company', company.name], 'Nobody can pay bills to it any more. Payments that were already made stay.'], 'Take it off', true)) return;
+  let problem;
+  await ask('POST', `/staff/companies/${company.id}/end`).catch((error) => { problem = error.message; });
+  await showCompanies();
+  say(messageOf('accounts'), problem ?? `${company.name} is not on the list any more.`, problem ? 'bad' : 'good');
+  window.scrollTo(0, 0);
+}
+
 async function newPassword(account) {
   if (!await sure(`New password for ${account.name}?`, [['Customer', `user ${account.userId} · ${account.username}`],
     'Only if they stand in front of you with their ID card.', 'They are logged out everywhere, and no money can leave for 24 hours. Your name stays in the log and the customer is told.'], 'Continue')) return;
@@ -251,11 +290,13 @@ async function showCustomer(userId) {
       el('h3', {}, 'Accounts'),
       table(c.accounts, [
         ['Account', (a) => el('strong', {}, `No. ${a.id}`)],
-        ['Kind', (a) => (a.savings ? 'Savings' : 'Normal')],
+        ['Kind', (a) => (a.company ? 'Company' : a.term ? 'Time deposit' : a.savings ? 'Savings' : 'Normal')],
         ['Since', (a) => when(a.since)],
         ['Status', (a) => stateBadge(a.status)],
         ['Balance', (a) => el('span', { class: 'amount' }, amountText(a.balance, a.currency)), 'num'],
-        ['', (a) => el('button', { type: 'button', class: 'small', onclick: () => showHistory(a.id) }, 'History'), 'end'],
+        ['', (a) => el('div', { class: 'buttons right' },
+          a.status === 'active' && a.currency === 'TRY' && !a.savings && !a.term && !a.company && el('button', { type: 'button', class: 'small', onclick: () => makeCompany(c, a) }, 'Make it a company'),
+          el('button', { type: 'button', class: 'small', onclick: () => showHistory(a.id) }, 'History')), 'end'],
       ], 'No accounts yet.'),
       el('h3', {}, 'Loans'),
       table(c.loans, [

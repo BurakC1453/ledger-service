@@ -15,6 +15,7 @@ if (db.prepare('SELECT 1 FROM users UNION ALL SELECT 1 FROM atms LIMIT 1').get()
   process.exit(0);
 }
 const { addAtm } = await import('../src/atm.mjs');
+const { addCompany } = await import('../src/bills.mjs');
 const { setBoss } = await import('../src/boss.mjs');
 const { checkAllAccounts, nextNumber } = await import('../src/check-log.mjs');
 const { createUser } = await import('../src/create-user.mjs');
@@ -24,11 +25,13 @@ const { writeToBank } = await import('../src/messages.mjs');
 const { openAccount } = await import('../src/open-account.mjs');
 const { hashPassword } = await import('../src/password.mjs');
 const { addStaff } = await import('../src/staff.mjs');
+const { openTerm } = await import('../src/term-deposits.mjs');
 const { transfer } = await import('../src/transfer.mjs');
 
 // The people. They get a good password first, like everybody, and then the easy one
 const good = randomUUID();
 const [ali, ayse, mehmet] = [await createUser('ali', good, 'Ali Yılmaz'), await createUser('ayse', good, 'Ayşe Demir'), await createUser('mehmet', good, 'Mehmet Öztürk')];
+const power = await createUser('elektrik', good, 'Ankara Elektrik');
 const zeynep = (await addStaff('zeynep', 'Zeynep Kaya')).userId;
 await addStaff('can', 'Can Demir');
 await setBoss('zeynep', true);
@@ -41,6 +44,8 @@ await setRate(zeynep, 'EUR', 495_000, 504_500);
 const [aliLira, ayseLira, mehmetLira] = [await openAccount(ali, 'TRY'), await openAccount(ayse, 'TRY'), await openAccount(mehmet, 'TRY')];
 await openAccount(ali, 'TRY', true);
 await openAccount(ali, 'USD');
+const powerLira = await openAccount(power, 'TRY');
+await addCompany(zeynep, powerLira, 8);
 
 // The last weeks, oldest first: [days ago, from, to, kuruş, note, category]. null = cash at the ATM
 const PAST = [
@@ -80,9 +85,10 @@ await change(() => {
 
 // And something for today: a transfer, a question and a loan for the staff to answer
 await transfer(ayse, ayseLira, aliLira, 15_000, db.prepare('SELECT balance FROM accounts WHERE id = ?').get(ayseLira).balance, randomUUID(), () => {}, 'Teşekkürler');
+await openTerm(mehmet, { fromId: mehmetLira, amount: 100_000, months: 6, shownBalance: db.prepare('SELECT balance FROM accounts WHERE id = ?').get(mehmetLira).balance, requestId: randomUUID() });
 await writeToBank(ayse, 'Merhaba, when is the bank open on Saturday?');
 await askLoan(mehmet, { accountId: mehmetLira, amount: 4_000_000, months: 12 });
 
 const { checked, wrong } = checkAllAccounts();
 if (wrong.length > 0) throw new Error(`the test bank is wrong: ${wrong.join(', ')}`);
-console.log(`The test bank is ready: ${checked} accounts. Customers ali, ayse, mehmet. Staff zeynep (a boss) and can. Every password is ${PASSWORD}`);
+console.log(`The test bank is ready: ${checked} accounts. Customers ali, ayse, mehmet, and the company elektrik. Staff zeynep (a boss) and can. Every password is ${PASSWORD}`);
