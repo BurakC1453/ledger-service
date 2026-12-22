@@ -279,6 +279,11 @@ form .chips:not(:empty) { margin-bottom: 1rem; }
 .card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; }
 .card-head h2, .card-head p { margin: 0; }
 .gap { margin-top: 1.25rem; }
+#my-loans .card { margin-bottom: 1.25rem; }
+#my-loans .pair { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 0.75rem; }
+#my-loans .pair h2 { margin: 0; }
+#my-loans dl { margin-top: 0.75rem; }
+#loan-plan:not(:empty) { margin-bottom: 1.25rem; padding: 1rem; border: 1px solid var(--line); border-radius: 10px; }
 .stack { display: grid; gap: 1.25rem; min-width: 0; }
 .above { margin-top: 1rem; }
 .small-text { font-size: 0.85rem; }
@@ -361,6 +366,7 @@ form.inline { align-items: flex-end; }
   }
   .topbar nav button { flex: 1 1 0; min-width: 0; flex-direction: column; justify-content: center; gap: 0.2rem; padding: 0; font-size: 0.72rem; }
   .topbar nav button.active { color: var(--accent); }
+  .staff .topbar nav [data-section=loans] { display: none; } /* no room for six: on a phone it's on the Overview */
   .topbar nav button.active::after { top: -1px; bottom: auto; }
 
   main { padding: 1.25rem 1rem calc(90px + env(safe-area-inset-bottom)); }

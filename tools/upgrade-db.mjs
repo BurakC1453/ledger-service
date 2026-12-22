@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { makeBackup } from '../src/backup.mjs';
 
-const NEWEST = 13;
+const NEWEST = 14;
 const OLDEST = 8; // older ones can't be upgraded
 const root = join(import.meta.dirname, '..');
 const file = process.env.BANK_DB ?? join(root, 'db', 'bank.db');

@@ -14,6 +14,7 @@ import { exchange, listExchangeRates, setRate } from './exchange.mjs';
 import { freeze, unfreeze } from './freeze.mjs';
 import { checkOwner, checkSession, endAllSessions, endSession, findSession, startSession } from './guard.mjs';
 import { floodLimit, readLimit } from './limits.mjs';
+import { askLoan, cancelLoan, decideLoan, listLoans, payLoans, payOff, plan, staffLoans } from './loans.mjs';
 import { limitTries, login } from './login.mjs';
 import { answer, conversation, conversations, writeToBank } from './messages.mjs';
 import { askForMoney, cancelRequest, listRequests, payRequest, refuseRequest } from './money-requests.mjs';
@@ -182,6 +183,31 @@ app.post('/exchanges', async (req, res) => {
   }));
 });
 
+// Loans: ask (with the password), take it back, pay everything back early. The staff decides
+app.get('/loans', (req, res) => {
+  res.json(listLoans(checkSession(tokenFrom(req))));
+});
+// What would it cost? /loans/plan?amount=1000000&months=12
+app.get('/loans/plan', (req, res) => {
+  checkSession(tokenFrom(req));
+  res.json(plan(Number(req.query.amount), Number(req.query.months)));
+});
+app.post('/loans', async (req, res) => {
+  const token = tokenFrom(req);
+  const userId = checkSession(token);
+  checkOwner(userId, req.body.accountId);
+  if (req.body.password === undefined) throw new BankError('please type your password to ask for a loan', 403);
+  await approve(userId, token, req.body.password);
+  res.status(201).json({ loanId: await askLoan(userId, req.body) });
+});
+app.post('/loans/:id/cancel', async (req, res) => {
+  await cancelLoan(checkSession(tokenFrom(req)), numberFrom(req.params.id));
+  res.json({ message: 'cancelled' });
+});
+app.post('/loans/:id/pay-off', async (req, res) => {
+  res.json(await payOff(checkSession(tokenFrom(req)), numberFrom(req.params.id), req.body.amount));
+});
+
 // Write to the bank, and read what it answered
 app.get('/messages', (req, res) => {
   res.json(conversation(checkSession(tokenFrom(req))));
@@ -323,7 +349,7 @@ app.post('/notifications/seen', async (req, res) => {
   res.json({ message: 'seen' });
 });
 
-// Standing orders: the same transfer every month. A new one always needs the password
+// Standing orders: the same transfer every month (day), or once on a later day (date). A new one always needs the password
 app.get('/orders', (req, res) => {
   res.json(listOrders(checkSession(tokenFrom(req))));
 });
@@ -424,6 +450,18 @@ app.post('/staff/exchange-rates', async (req, res) => {
   res.status(201).json({ message: 'saved' });
 });
 
+// Loans: who waits, who owes, and yes or no with the staff member's own password
+app.get('/staff/loans', (req, res) => {
+  staffOnly(req);
+  res.json(staffLoans());
+});
+app.post('/staff/loans/:id', async (req, res) => {
+  const staffId = staffOnly(req);
+  await approve(staffId, tokenFrom(req), req.body.password);
+  await decideLoan(staffId, numberFrom(req.params.id), req.body.yes);
+  res.json({ message: 'decided' });
+});
+
 app.get('/staff/messages', (req, res) => {
   staffOnly(req);
   res.json(conversations());
@@ -501,7 +539,7 @@ app.use((error, req, res, next) => {
 app.listen(PORT, '127.0.0.1', (error) => {
   if (error) throw error;
   // One round after the other, never two at once
-  const pay = () => payInterest().then(payOrders).catch((problem) => console.error(problem)).finally(() => setTimeout(pay, ORDER_SECONDS * 1000).unref());
+  const pay = () => payInterest().then(payLoans).then(payOrders).catch((problem) => console.error(problem)).finally(() => setTimeout(pay, ORDER_SECONDS * 1000).unref());
   pay();
   console.log(`The bank is open: http://127.0.0.1:${PORT}  (open it in the browser to log in)`);
 });

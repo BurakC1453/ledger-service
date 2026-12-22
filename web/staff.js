@@ -1,12 +1,12 @@
-import { amountText, ask, askPassword, badge, chat, exchangeRateText, parseRate, el, logOut, menu, needLogin, say, stateBadge, sure, table, thisAtm, when, withNote } from './api.js';
+import { amountText, ask, askPassword, badge, chat, dayText, exchangeRateText, parseRate, el, logOut, menu, needLogin, say, stateBadge, sure, table, thisAtm, when, withNote } from './api.js';
 import { dayChart } from './chart.js';
 import { showProfile } from './profile.js';
 
 needLogin('staff');
 
 const messageOf = (section) => document.querySelector(`#${section} .message-place`);
-const OUT = ['sent', 'withdrawal', 'exchanged out'];
-const WHAT = { sent: 'Sent', received: 'Received', deposit: 'Deposit', withdrawal: 'Withdrawal', 'money back': 'Money back', interest: 'Interest', 'exchanged out': 'Exchanged', 'exchanged in': 'Exchanged' };
+const OUT = ['sent', 'withdrawal', 'exchanged out', 'loan payment'];
+const WHAT = { sent: 'Sent', received: 'Received', deposit: 'Deposit', withdrawal: 'Withdrawal', 'money back': 'Money back', interest: 'Interest', 'exchanged out': 'Exchanged', 'exchanged in': 'Exchanged', loan: 'Loan', 'loan payment': 'Loan payment' };
 // A person with the numbers behind the name: the name, then "user 2 · ali" under it
 const person = (name, ...ids) => el('span', {}, name, el('span', { class: 'sub' }, ids.filter(Boolean).join(' · ')));
 
@@ -23,10 +23,12 @@ async function showOverview() {
     document.getElementById('work').replaceChildren(
       work('Money on hold', bank.waiting, 'hold'),
       work('Messages', bank.messages, 'messages'),
+      work('Loans', bank.loans, 'loans'),
       work('Open investigations', bank.investigations, 'investigations'));
     const tile = (label, value, note) => el('div', { class: 'tile' }, el('div', { class: 'label' }, label), el('div', { class: 'value' }, value), el('div', { class: 'note plain' }, note));
     document.getElementById('totals').replaceChildren(
       tile('Customers', bank.customers, `${bank.accounts} open accounts · ${bank.atms} ATMs`),
+      tile('Lent to customers', amountText(bank.lent.amount, 'TRY'), `${bank.lent.n} open ${bank.lent.n === 1 ? 'loan' : 'loans'} · ${bank.lent.late} late`),
       ...bank.totals.map((t) => tile(`All ${t.currency} together`, amountText(t.balance, t.currency), `${t.accounts} ${t.accounts === 1 ? 'account' : 'accounts'} · ${amountText(t.interest, t.currency)} interest paid`)));
     dayChart(document.getElementById('chart'), { today: bank.today, rows: bank.days, series: [{ key: 'movements', name: 'Movements' }], text: String });
   } catch (error) {
@@ -116,6 +118,47 @@ document.getElementById('rate-form').addEventListener('submit', async (event) =>
   window.scrollTo(0, 0);
 });
 
+// ---------- Loans ----------
+
+async function showLoans() {
+  try {
+    const loans = await ask('GET', '/staff/loans');
+    const who = ['Customer', (l) => person(l.name, `user ${l.userId}`, l.username)];
+    document.getElementById('loans-waiting').replaceChildren(table(loans.filter((l) => l.state === 'waiting'), [
+      who,
+      ['Asked', (l) => when(l.date)],
+      ['Customer since', (l) => when(l.since)],
+      ['Loans paid back', (l) => l.paidBefore, 'num'],
+      ['Has now', (l) => amountText(l.lira, 'TRY'), 'num'],
+      ['Wants', (l) => el('strong', {}, amountText(l.amount, 'TRY')), 'num'],
+      ['Every month', (l) => `${l.months} x ${amountText(l.instalment, 'TRY')}`, 'num'],
+      ['', (l) => el('div', { class: 'buttons' }, el('button', { type: 'button', class: 'small', onclick: () => decideLoan(l, false) }, 'No'),
+        el('button', { type: 'button', class: 'small primary', onclick: () => decideLoan(l, true) }, 'Yes')), 'end'],
+    ], 'Nobody is waiting.'));
+    document.getElementById('loans-open').replaceChildren(table(loans.filter((l) => l.state === 'active'), [
+      who,
+      ['Account', (l) => `No. ${l.accountId}`],
+      ['State', (l) => (l.late ? badge('Late', 'bad') : badge('On time', 'good'))],
+      ['Paid', (l) => `${l.paid} of ${l.months}`, 'num'],
+      ['Next payment', (l) => dayText(l.nextDate), 'num'],
+      ['Still owed', (l) => amountText(l.remaining, 'TRY'), 'num'],
+    ], 'Nobody owes anything.'));
+  } catch (error) {
+    say(messageOf('loans'), error.message);
+  }
+}
+
+async function decideLoan(loan, yes) {
+  if (!await sure(yes ? 'Lend this money?' : 'Say no to this loan?', [['Customer', loan.name], ['Amount', amountText(loan.amount, 'TRY')], ['Pays back', `${loan.months} x ${amountText(loan.instalment, 'TRY')}`],
+    yes ? 'The money is in their account at once. Your name stays with the loan.' : 'They can ask again after 24 hours.'], 'Continue', !yes)) return;
+  const password = await askPassword('Your own staff password', yes ? 'Lend it' : 'Say no');
+  if (password === null) return;
+  let problem;
+  await ask('POST', `/staff/loans/${loan.id}`, { yes, password }).catch((error) => { problem = error.message; });
+  await showLoans();
+  say(messageOf('loans'), problem ?? (yes ? `${loan.name} has the money now.` : `${loan.name} was told no.`), problem ? 'bad' : 'good');
+}
+
 // ---------- Messages ----------
 
 async function showMessages() {
@@ -179,7 +222,7 @@ async function showHistory(accountId, before) {
         ['#', (r) => el('span', { class: 'muted' }, r.number)],
         ['Date', (r) => when(r.date)],
         ['What', (r) => WHAT[r.type] ?? r.type],
-        ['From / to', (r) => (r.type === 'interest' ? 'The bank' : r.type.startsWith('exchanged') ? `with account ${r.otherAccount}` : r.otherUser === null ? `ATM ${r.atm}` : withNote(person(r.name, `user ${r.otherUser}`, `account ${r.otherAccount}`), r.note))],
+        ['From / to', (r) => (['interest', 'loan', 'loan payment'].includes(r.type) ? 'The bank' : r.type.startsWith('exchanged') ? `with account ${r.otherAccount}` : r.otherUser === null ? `ATM ${r.atm}` : withNote(person(r.name, `user ${r.otherUser}`, `account ${r.otherAccount}`), r.note))],
         ['State', (r) => (r.state ? stateBadge(r.state) : '')],
         ['Amount', (r) => el('span', { class: `amount ${OUT.includes(r.type) ? 'out' : 'in'}` },
           `${OUT.includes(r.type) ? '−' : '+'}${amountText(r.amount, owner.currency)}`), 'num'],
@@ -353,5 +396,5 @@ document.getElementById('check-button').addEventListener('click', async () => {
   }
 });
 
-const open = menu({ overview: showOverview, accounts: showAccounts, messages: showMessages, hold: showHold, investigations: showInvestigations, atms: showAtms, profile: showProfile }, 'overview');
+const open = menu({ overview: showOverview, accounts: showAccounts, messages: showMessages, loans: showLoans, hold: showHold, investigations: showInvestigations, atms: showAtms, profile: showProfile }, 'overview');
 document.getElementById('log-out').addEventListener('click', () => logOut());

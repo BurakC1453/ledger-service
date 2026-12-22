@@ -368,3 +368,48 @@ with normal numbers, and dollars to euros directly. The bank did all three right
 | exchanging doesn't count for the daily limit | count it: but the money stays yours |
 | 20% in 24 hours | any other number |
 | messages can't have pictures or files | allow them, but files are a common way to attack a bank |
+
+---
+
+# Seventh round: cases #35 and #36
+
+## #35 Loans
+
+A customer asks on the new Loans page, the staff says yes or no, and the bank takes the money back every month by itself.
+**3% interest a month, 1.000 to 100.000 ₺, for 3, 6, 12 or 24 months.** My numbers for this game, all in one line in `src/loans.mjs`.
+
+Example: 10.000 ₺ for 12 months = 1.004,62 ₺ every month, 12.055,38 ₺ together.
+
+| Rule | Why |
+|---|---|
+| a loan costs more than savings earn (3% a month against 20% a year) | otherwise you borrow 100.000 ₺, put it into savings, and the bank pays you for it |
+| the staff decides, with their own password, and their name stays with the loan | this is the only place where somebody gets a lot of money that isn't theirs |
+| asking needs the customer's password | a thief with the phone shouldn't borrow in your name |
+| one loan at a time, and 24 hours of waiting after a no | nobody borrows from the bank to pay the bank, and the staff isn't asked every minute |
+| interest only on what is still owed | that's why every payment brings the debt down a bit faster than the one before |
+| not enough money: nothing is taken, you're told once, and the bank tries again every minute | a balance never goes below zero |
+| paying back early costs only this month's interest | it's fair, and the bank still earns something |
+| the account can't close while it pays a loan | otherwise you take the money and close the door |
+
+**How is the monthly sum found?** There is a school formula for it, but it uses numbers with commas, and those get wrong at the end.
+The bank simply tries: it plays all the months with a sum, and looks for the smallest one that is enough. So it's exact to the kuruş.
+
+**The fifth log.** Like interest and exchanges, loans have their own. The debt is checked against it before every payment, exactly like a balance.
+If somebody changes the debt inside the database, the bank stops taking money and writes an error.
+
+## #36 Pay on a later day
+
+On the Send money page, "When" has a third choice now: once, on a later day. For a bill that is due on the 5th, for example.
+It's a standing order that stops after one payment, so it got all the old rules for free: password, notifications, and 3 days of trying.
+
+**Tests:** 176 attacks now. I broke 39 of the new rules on purpose. One wasn't noticed: a payment planned more than a month away
+could have left a month too early, and no test looked. The bank did it right, and now a test watches it.
+
+## Decisions you may want to change
+
+| I chose | It could also be |
+|---|---|
+| 3% a month, up to 100.000 ₺ | any other numbers |
+| being late costs nothing extra | a fee, or more interest. Real banks do both |
+| a frozen account doesn't pay its loan | take it anyway: but the page promises that nothing leaves a frozen account |
+| only the staff says yes | small loans automatically, for customers who paid one back before |

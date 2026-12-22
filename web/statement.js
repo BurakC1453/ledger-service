@@ -1,8 +1,8 @@
 // A statement of one account: choose the days, look at it, print it, or save it for Excel
 import { amountText, ask, el, say, stateBadge, table, when, withNote } from './api.js';
 
-const OUT = ['sent', 'withdrawal', 'exchanged out'];
-const WHAT = { sent: 'Sent', received: 'Received', deposit: 'Deposit', withdrawal: 'Withdrawal', 'money back': 'Money back', interest: 'Interest', 'exchanged out': 'Exchanged', 'exchanged in': 'Exchanged' };
+const OUT = ['sent', 'withdrawal', 'exchanged out', 'loan payment'];
+const WHAT = { sent: 'Sent', received: 'Received', deposit: 'Deposit', withdrawal: 'Withdrawal', 'money back': 'Money back', interest: 'Interest', 'exchanged out': 'Exchanged', 'exchanged in': 'Exchanged', loan: 'Loan', 'loan payment': 'Loan payment' };
 const two = (number) => String(number).padStart(2, '0');
 const dayOf = (date) => `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
 

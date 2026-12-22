@@ -6,8 +6,8 @@ explain the code and try to break it (the "mystery game", see `HANDOFF.md`).
 
 **Stack:** Node.js v26 · Express 5 · SQLite (built-in `node:sqlite`) → PostgreSQL later (not in the next 1-2 months)
 
-**State (2026-12-22):** steps 1-9 and cases #1-#34 are done. 168 automatic attacks, all of them fail.
-Every new rule is also broken on purpose, one at a time, to see that a test notices (186 places for #20-#34).
+**State (2026-12-22):** steps 1-9 and cases #1-#36 are done. 176 automatic attacks, all of them fail.
+Every new rule is also broken on purpose, one at a time, to see that a test notices (225 places for #20-#36).
 Why the pages, the new modules and the phone version are built this way: `EXPLANATION.md`.
 
 ---
@@ -39,7 +39,7 @@ db\reset-db.bat
 Then open **http://127.0.0.1:3000** in the browser (for a PC screen and for a phone screen):
 
 - **Customer entry:** join, an overview with a chart of the last 30 days, open and close accounts, history, statements
-  (print or save for Excel), send money (people you sent to before are one click away) with a note, now or every month, names and savings goals for accounts, savings accounts with interest, exchange lira, dollars and euros, messages to the bank, freeze an account, an own daily limit, spending by category, ask somebody for money, notifications, change the password, see and log out other devices.
+  (print or save for Excel), send money (people you sent to before are one click away) with a note, now or every month, names and savings goals for accounts, savings accounts with interest, exchange lira, dollars and euros, loans, payments on a later day, messages to the bank, freeze an account, an own daily limit, spending by category, ask somebody for money, notifications, change the password, see and log out other devices.
 - **Staff entry:** an overview of the whole bank, find accounts and see who is who, money on hold, investigations,
   ATMs with the cash that went in and out, the log check.
   The first staff login is made on the server: `npm run staff add <username> <name>`.
@@ -114,6 +114,7 @@ ledger-service/
 │   ├── daily-limit.mjs     ← Case #29: at most so much in 24 hours, chosen by the customer
 │   ├── spending.mjs        ← Case #30: categories, and where the money of a month went
 │   ├── exchange.mjs        ← Case #33: exchange rates, and exchanging money between own accounts
+│   ├── loans.mjs           ← Case #35: loans, the monthly rate, and taking the instalments
 │   ├── messages.mjs        ← Case #34: messages between customers and the staff
 │   ├── savings.mjs         ← Case #32: savings accounts, the rates, and paying the interest
 │   ├── password-reset.mjs  ← Case #31: a new password from the staff
@@ -198,6 +199,8 @@ ledger-service/
 | 32 | savings with interest | TRY 20%, USD 2%, EUR 1% a year; the lowest balance of every day; paid once per month; out only to own accounts |
 | 33 | exchange money | the staff sets the rates; always rounded down; always with the password; a used currency moves at most 20% in 24 hours |
 | 34 | messages | customer and staff write to each other; at most 20 a day per customer; an answer must fit the newest message |
+| 35 | loans | the staff decides; 3% a month on what is still owed; taken every month by itself; one at a time; can be paid back early |
+| 36 | pay on a later day | one payment on a chosen day, with the password, tried on 3 days like a standing order |
 
 ---
 
@@ -224,6 +227,10 @@ ATM key in `Atm-Key`. Every message that moves money has a receipt number `reque
 | `POST /accounts/:id/name` | `name` for my account, only I see it (empty = none) |
 | `POST /accounts/:id/goal` | `amount`, or `null` for no goal |
 | `POST /accounts/:id/freeze` / `unfreeze` | nothing / `password` |
+| `GET /loans` / `POST /loans` | my loans and what the bank offers / ask for one, with the password |
+| `GET /loans/plan?amount=&months=` | what it would cost |
+| `POST /loans/:id/cancel`, `POST /loans/:id/pay-off` | take a waiting one back / pay everything back early |
+| `GET /staff/loans`, `POST /staff/loans/:id` | staff: who waits and who owes / yes or no, with the own password |
 | `GET /exchange-rates` / `POST /exchanges` | the rates in 1/10000 lira, and exchange between two of my own accounts |
 | `GET /messages` / `POST /messages` | what I and the bank wrote to each other |
 | `POST /staff/exchange-rates` | staff: a new rate, with the own password |
@@ -271,6 +278,9 @@ With a staff login only (a customer login gets 403, and a staff login can't use 
 | `transfer_notes` | what a transfer was for, never changed |
 | `account_names` | what the customer calls an account |
 | `notifications` | what happened, for one customer, seen or not |
+| `loans` | who borrowed how much, what is still owed, and which staff member said yes |
+| `loan_moves` | the fifth log: the loan coming in and every payment back, never changed |
+| `one_time_orders` | which standing orders pay only once |
 | `exchange_rates` | every rate the staff ever set, and who set it. The newest one counts |
 | `exchanges` | the fourth log: two accounts of one customer, two currencies, two amounts, never changed |
 | `messages` | what customers and staff wrote, never changed |
@@ -343,6 +353,7 @@ Example: Ali (1000 TL) sends 250 TL to Ayşe (500 TL), in kuruş:
   plus a matching fake log row is not.
 - **A stolen ATM key** can still create money until the machine is closed: 5000 at a time, and 19 deposits per
   customer every 30 minutes go unnoticed (spread over many customers, even more). **A hacked ATM** can pay and then say "jammed".
+- **A late loan costs nothing extra.** The bank keeps trying and the staff sees "Late", but nothing more happens.
 - **The bank has no own pile of dollars or euros.** An exchange takes lira away and makes dollars, as if the bank always had enough.
 - **Rates don't come from the internet.** If the staff forgets them, customers exchange at old rates.
 - **Interest is money the bank makes up.** There is no account it comes from, only its own log. The staff overview shows the sum.

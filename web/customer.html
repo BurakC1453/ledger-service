@@ -18,6 +18,7 @@
       <button type="button" data-section="overview"><svg class="icon" aria-hidden="true"><use href="/icons.svg#home"></use></svg><span>Overview</span></button>
       <button type="button" data-section="accounts"><svg class="icon" aria-hidden="true"><use href="/icons.svg#accounts"></use></svg><span>Accounts</span></button>
       <button type="button" data-section="send"><svg class="icon" aria-hidden="true"><use href="/icons.svg#send"></use></svg><span>Send money</span></button>
+      <button type="button" data-section="loans"><svg class="icon" aria-hidden="true"><use href="/icons.svg#loan"></use></svg><span>Loans</span></button>
       <button type="button" data-section="atm"><svg class="icon" aria-hidden="true"><use href="/icons.svg#atm"></use></svg><span>ATM</span></button>
     </nav>
     <div class="who">
@@ -96,10 +97,11 @@
           <label>What for? <small>they see it too, you can leave it empty</small>
             <input name="note" maxlength="60" placeholder="rent, coffee..." autocomplete="off"></label>
           <label id="send-category">Category <small>only you see it</small> <select name="category"></select></label>
-          <label>When <select name="when"><option value="now">Now, once</option><option value="month">Every month (standing order)</option></select></label>
+          <label>When <select name="when"><option value="now">Now, once</option><option value="date">Once, on a later day</option><option value="month">Every month (standing order)</option></select></label>
           <label id="send-day" hidden>Day of the month <small>31 = always the last day</small>
             <input name="day" type="number" min="1" max="31" value="1"></label>
-          <label id="send-password" hidden>Password <small>the bank asks for it above 1000 in 24 hours, and for standing orders</small>
+          <label id="send-date" hidden>Day <small>tomorrow or later</small> <input name="date" type="date"></label>
+          <label id="send-password" hidden>Password <small>the bank asks for it above 1000 in 24 hours, and for payments that leave later</small>
             <input name="password" type="password" autocomplete="current-password"></label>
           <button type="submit" class="primary">Continue</button>
         </form>
@@ -115,7 +117,7 @@
           </ul>
         </div>
       </div>
-      <h2>My standing orders</h2>
+      <h2>Payments that leave later</h2>
       <div id="orders"></div>
       <h2>Money requests</h2>
       <div class="two">
@@ -132,6 +134,34 @@
         <div>
           <div id="requests-for-me"></div>
           <div id="my-requests"></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="loans" hidden>
+      <div class="page-head">
+        <div><h1>Loans</h1><p class="muted">Borrow lira from the bank, and pay it back every month.</p></div>
+      </div>
+      <div class="message-place"></div>
+      <div id="my-loans"></div>
+      <div class="two">
+        <form id="loan-form" class="card">
+          <h2>Ask for a loan</h2>
+          <label>Into my account <small>the monthly payments leave from it too</small> <select name="account" required></select></label>
+          <label>Amount <small id="loan-limits"></small> <input name="amount" inputmode="decimal" placeholder="10000,00" autocomplete="off" required></label>
+          <label>Pay back in <select name="months"></select></label>
+          <div id="loan-plan"></div>
+          <button type="submit" class="primary">Ask the bank</button>
+        </form>
+        <div class="card">
+          <h2>Good to know</h2>
+          <ul class="rules">
+            <li>Somebody at the bank reads it and says yes or no. Only then the money comes.</li>
+            <li>The bank takes the same amount every month by itself. The last one is a little smaller.</li>
+            <li>Interest is only on what you still owe, so it gets less every month.</li>
+            <li>If there isn't enough money, the bank tries again until there is.</li>
+            <li>You can pay everything back early, and you save the interest of the later months.</li>
+          </ul>
         </div>
       </div>
     </section>

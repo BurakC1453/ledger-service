@@ -17,6 +17,7 @@
     <nav>
       <button type="button" data-section="overview"><svg class="icon" aria-hidden="true"><use href="/icons.svg#home"></use></svg><span>Overview</span></button>
       <button type="button" data-section="accounts"><svg class="icon" aria-hidden="true"><use href="/icons.svg#accounts"></use></svg><span>Accounts</span></button>
+      <button type="button" data-section="loans"><svg class="icon" aria-hidden="true"><use href="/icons.svg#loan"></use></svg><span>Loans</span></button>
       <button type="button" data-section="hold"><svg class="icon" aria-hidden="true"><use href="/icons.svg#hold"></use></svg><span>On hold</span></button>
       <button type="button" data-section="investigations"><svg class="icon" aria-hidden="true"><use href="/icons.svg#look"></use></svg><span>Investigations</span></button>
       <button type="button" data-section="atms"><svg class="icon" aria-hidden="true"><use href="/icons.svg#atm"></use></svg><span>ATMs</span></button>
@@ -79,6 +80,17 @@
       <div class="message-place"></div>
       <div id="message-list"></div>
       <div id="conversation"></div>
+    </section>
+
+    <section id="loans" hidden>
+      <div class="page-head">
+        <div><h1>Loans</h1><p class="muted">Who asks for one, and who still owes something. Who waits longest is at the top.</p></div>
+      </div>
+      <div class="message-place"></div>
+      <h2>Waiting for an answer</h2>
+      <div id="loans-waiting"></div>
+      <h2>Open loans</h2>
+      <div id="loans-open"></div>
     </section>
 
     <section id="hold" hidden>

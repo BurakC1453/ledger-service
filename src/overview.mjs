@@ -19,6 +19,9 @@ export function overview(userId) {
       FROM mine JOIN entries ON account_id = mine.id
       WHERE type = 'deposit' AND entries.created_date >= (SELECT t FROM since)
       UNION ALL
+      SELECT currency, created_date, CASE step WHEN 0 THEN amount ELSE 0 END, CASE step WHEN 0 THEN 0 ELSE amount END
+      FROM mine JOIN loan_moves ON account_id = mine.id WHERE created_date >= (SELECT t FROM since)
+      UNION ALL
       SELECT currency, created_date, amount, 0 FROM mine JOIN interest ON account_id = mine.id WHERE created_date >= (SELECT t FROM since)
       UNION ALL
       SELECT currency, entries.created_date, 0, amount
@@ -69,6 +72,8 @@ export function staffOverview() {
     atms: count("atms WHERE status = 'active'"),
     waiting: count("withdrawals WHERE state = 'waiting'"),
     messages: count('(SELECT MAX(id) AS id FROM messages GROUP BY user_id) JOIN messages USING (id) WHERE staff_id IS NULL'),
+    loans: count("loans WHERE state = 'waiting'"),
+    lent: db.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(remaining), 0) AS amount, COALESCE(SUM(late), 0) AS late FROM loans WHERE state = 'active'").get(),
     investigations: count("investigations WHERE state = 'open'"),
     totals: db.prepare(`SELECT currency, SUM(status = 'active') AS accounts, SUM(balance) AS balance,
       (SELECT COALESCE(SUM(amount), 0) FROM interest JOIN accounts AS paid ON paid.id = account_id WHERE paid.currency = accounts.currency) AS interest
@@ -76,6 +81,7 @@ export function staffOverview() {
     days: db.prepare(`
       SELECT date(date, 'localtime') AS day, COUNT(*) AS movements FROM (
         SELECT created_date AS date FROM entries UNION ALL SELECT created_date FROM transfers UNION ALL SELECT created_date FROM interest UNION ALL SELECT created_date FROM exchanges
+        UNION ALL SELECT created_date FROM loan_moves
       ) WHERE date >= ${firstDay} GROUP BY day ORDER BY day
     `).all(),
   };

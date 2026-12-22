@@ -34,6 +34,8 @@ export function statement(accountId, from, to) {
     UNION ALL
     SELECT number, 'exchanged in', 'Ledger Bank', to_amount, to_balance_after, created_date, NULL, NULL FROM exchanges WHERE to_account_id = :accountId
     UNION ALL
+    SELECT number, CASE step WHEN 0 THEN 'loan' ELSE 'loan payment' END, 'Ledger Bank', amount, balance_after, created_date, NULL, NULL FROM loan_moves WHERE account_id = :accountId
+    UNION ALL
     SELECT number, 'sent', users.name, amount, sender_balance_after, transfers.created_date, NULL, note
     FROM transfers LEFT JOIN transfer_notes ON transfer_id = transfers.id JOIN accounts ON accounts.id = receiver_account_id JOIN users ON users.id = accounts.user_id
     WHERE sender_account_id = :accountId
@@ -51,7 +53,7 @@ export function statement(accountId, from, to) {
   let moneyIn = 0;
   let moneyOut = 0;
   for (const { type, amount } of rows) {
-    if (['sent', 'withdrawal', 'exchanged out'].includes(type)) moneyOut += amount;
+    if (['sent', 'withdrawal', 'exchanged out', 'loan payment'].includes(type)) moneyOut += amount;
     else moneyIn += amount;
   }
   const closing = opening + moneyIn - moneyOut;

@@ -1,4 +1,4 @@
-import { CATEGORIES, amountText, chat, exchangeRateText, ask, askPassword, askText, dayText, el, logOut, menu, needLogin, needsSameId, newRequestId, parseMoney, say, stateBadge, sure, table, thisAtm, when, withNote } from './api.js';
+import { CATEGORIES, amountText, badge, chat, exchangeRateText, ask, askPassword, askText, dayText, el, logOut, menu, needLogin, needsSameId, newRequestId, parseMoney, say, stateBadge, sure, table, thisAtm, when, withNote } from './api.js';
 import { dayChart } from './chart.js';
 import { showProfile } from './profile.js';
 import { showStatement } from './statement.js';
@@ -7,8 +7,8 @@ needLogin('customer');
 
 let accounts = [];
 const messageOf = (section) => document.querySelector(`#${section} .message-place`);
-const OUT = ['sent', 'withdrawal', 'exchanged out'];
-const WHAT = { sent: 'Sent', received: 'Received', deposit: 'Deposit', withdrawal: 'Withdrawal', 'money back': 'Money back', interest: 'Interest', 'exchanged out': 'Exchanged', 'exchanged in': 'Exchanged' };
+const OUT = ['sent', 'withdrawal', 'exchanged out', 'loan payment'];
+const WHAT = { sent: 'Sent', received: 'Received', deposit: 'Deposit', withdrawal: 'Withdrawal', 'money back': 'Money back', interest: 'Interest', 'exchanged out': 'Exchanged', 'exchanged in': 'Exchanged', loan: 'Loan', 'loan payment': 'Loan payment' };
 
 // The accounts, as the bank has them right now
 async function loadAccounts() {
@@ -364,10 +364,13 @@ let sendId = newRequestId();
 
 // Now or every month? A standing order always needs the password: later nobody is at the screen to say yes
 const monthly = () => sendForm.when.value === 'month';
+const later = () => sendForm.when.value !== 'now';
 function showWhen() {
   document.getElementById('send-day').hidden = !monthly();
-  document.getElementById('send-category').hidden = monthly(); // every payment gets the last one for this receiver, or it's chosen in the history
-  document.getElementById('send-password').hidden = !monthly();
+  document.getElementById('send-date').hidden = sendForm.when.value !== 'date';
+  sendForm.date.required = sendForm.when.value === 'date';
+  document.getElementById('send-category').hidden = later(); // every payment gets the last one for this receiver, or it's chosen in the history
+  document.getElementById('send-password').hidden = !later();
   sendForm.password.value = '';
 }
 sendForm.when.addEventListener('change', showWhen);
@@ -376,19 +379,19 @@ function showOrders(orders) {
   document.getElementById('orders').replaceChildren(table(orders, [
     ['To', (o) => withNote(`No. ${o.receiverId}`, o.note)],
     ['From', (o) => `No. ${o.senderId}`],
-    ['Every month on', (o) => `day ${o.day}`],
+    ['When', (o) => (o.once ? 'once' : `every month on day ${o.day}`)],
     ['Next', (o) => dayText(o.nextDate)],
     ['Amount', (o) => el('span', { class: 'amount' }, amountText(o.amount, o.currency)), 'num'],
     ['', (o) => el('button', { type: 'button', class: 'small danger', onclick: () => stopOrder(o) }, 'Stop'), 'end'],
-  ], 'None yet. Choose "Every month" above to make one, for the rent for example.'));
+  ], 'None yet. Choose "Every month" or "Once, on a later day" above, for the rent for example.'));
 }
 
 async function stopOrder(order) {
-  if (!await sure('Stop this standing order?', [['To', `No. ${order.receiverId}`], ['Amount', amountText(order.amount, order.currency)], 'Payments that were already made stay.'], 'Stop it', true)) return;
+  if (!await sure('Stop this payment?', [['To', `No. ${order.receiverId}`], ['Amount', amountText(order.amount, order.currency)], 'Payments that were already made stay.'], 'Stop it', true)) return;
   let problem;
   await ask('POST', `/orders/${order.id}/stop`).catch((error) => { problem = error.message; });
   await showSend();
-  say(messageOf('send'), problem ?? 'The standing order is stopped.', problem ? 'bad' : 'good');
+  say(messageOf('send'), problem ?? 'The payment is stopped.', problem ? 'bad' : 'good');
 }
 
 async function showSend() {
@@ -431,21 +434,23 @@ sendForm.addEventListener('submit', async (event) => {
   };
   if (!document.getElementById('send-password').hidden) body.password = sendForm.password.value;
   const everyMonth = monthly();
+  const planned = later();
   if (everyMonth) body.day = Number(sendForm.day.value);
-  if (!await sure(everyMonth ? 'Send this every month?' : 'Send this money?', [
-    ...(everyMonth ? [['Every month on', `day ${body.day}`]] : []),
+  else if (planned) body.date = sendForm.date.value;
+  if (!await sure(everyMonth ? 'Send this every month?' : planned ? 'Send this later?' : 'Send this money?', [
+    ...(everyMonth ? [['Every month on', `day ${body.day}`]] : planned ? [['On', dayText(body.date)]] : []),
     ...(body.note.trim() ? [['For', body.note]] : []),
-    ['From', `No. ${sender.id}`], ['To', `No. ${body.receiverId}`], ['Amount', amountText(amount, sender.currency)], everyMonth ? 'You can stop it whenever you want.' : "A transfer can't be taken back.",
-  ], everyMonth ? 'Start it' : 'Send')) return;
+    ['From', `No. ${sender.id}`], ['To', `No. ${body.receiverId}`], ['Amount', amountText(amount, sender.currency)], planned ? 'You can stop it whenever you want, before it leaves.' : "A transfer can't be taken back.",
+  ], everyMonth ? 'Start it' : planned ? 'Plan it' : 'Send')) return;
   const button = sendForm.querySelector('button[type=submit]');
   button.disabled = true;
   try {
-    const answer = await ask('POST', everyMonth ? '/orders' : '/transfers', body);
+    const answer = await ask('POST', planned ? '/orders' : '/transfers', body);
     sendForm.reset();
     showWhen();
     sendId = newRequestId();
     await showSend();
-    say(messageOf('send'), everyMonth ? `The standing order is made. The first ${amountText(amount, sender.currency)} leave on ${dayText(answer.nextDate)}.`
+    say(messageOf('send'), planned ? `It is planned. The ${everyMonth ? 'first ' : ''}${amountText(amount, sender.currency)} leave on ${dayText(answer.nextDate)}.`
       : `Sent ${amountText(amount, sender.currency)}. Your balance is ${amountText(answer.balance, sender.currency)}.`, 'good');
   } catch (error) {
     if (error.status === 403 && /password/.test(error.message)) {
@@ -660,6 +665,11 @@ const NEWS = {
   'order failed': (n) => [`Your standing order of ${amountText(n.amount, n.currency)} did not work. Is there enough money, is the account not frozen, and is your daily limit high enough? It is tried on 3 days`, 'bad'],
   answer: () => ['The bank answered your message, see below', 'accent'],
   interest: (n) => [`Your savings earned ${amountText(n.amount, n.currency)} interest`, 'good'],
+  loan: (n) => [`The bank said yes: your loan of ${amountText(n.amount, n.currency)} is in your account`, 'good'],
+  'loan refused': (n) => [`The bank said no to your loan of ${amountText(n.amount, n.currency)}`, 'bad'],
+  instalment: (n) => [`You paid ${amountText(n.amount, n.currency)} of your loan`, 'accent'],
+  'loan paid': (n) => [`You paid the last ${amountText(n.amount, n.currency)}. Your loan is paid back`, 'good'],
+  'loan late': (n) => [`${amountText(n.amount, n.currency)} for your loan are due, but the bank couldn't take them. Is there enough money, and is the account not frozen? The bank keeps trying`, 'bad'],
   asked: (n) => [`${n.name} asks you for ${amountText(n.amount, n.currency)}. Answer it on the Send money page`, 'accent'],
   refused: (n) => [`Your request for ${amountText(n.amount, n.currency)} was refused`, 'bad'],
   'password reset': () => ['The bank gave you a new password, because somebody asked for it with your ID card. Was it not you? Go to the bank at once', 'hold'],
@@ -726,9 +736,107 @@ const andBell = (show) => () => {
   return show();
 };
 
+// ---------- Loans ----------
+
+const loanForm = document.getElementById('loan-form');
+const LOAN_STATE = { waiting: ['Waiting for the bank', 'hold'], active: ['Open', 'accent'], paid: ['Paid back', 'good'], refused: ['Refused', 'bad'], cancelled: ['Taken back', ''] };
+
+async function showLoans() {
+  try {
+    await loadAccounts();
+    const { offer, loans } = await ask('GET', '/loans');
+    loanForm.account.replaceChildren(...accounts.filter((a) => a.status === 'active' && a.currency === offer.currency && !a.savings).map((a) => el('option', { value: a.id }, accountName(a))));
+    if (loanForm.months.options.length === 0) loanForm.months.replaceChildren(...offer.months.map((n) => el('option', { value: n, selected: n === 12 }, `${n} months`)));
+    document.getElementById('loan-limits').textContent = `${amountText(offer.min, offer.currency)} to ${amountText(offer.max, offer.currency)}, ${rateText(offer.rate)} interest a month`;
+    loanForm.hidden = loans.some((l) => l.state === 'waiting' || l.state === 'active'); // one at a time
+    document.getElementById('my-loans').replaceChildren(...loans.map((loan) => {
+      const [text, kind] = loan.late ? ['Late', 'bad'] : LOAN_STATE[loan.state];
+      const open = loan.state === 'active';
+      const back = Math.floor((loan.amount - loan.remaining) / loan.amount * 100);
+      return el('div', { class: 'card gap' },
+        el('div', { class: 'pair' }, el('h2', {}, `${amountText(loan.amount, 'TRY')} for ${loan.months} months`), badge(text, kind)),
+        open ? el('progress', { max: 100, value: back, 'aria-label': `${back}% paid back` }) : '',
+        el('dl', {},
+          ...(open ? [el('dt', {}, 'Still owed'), el('dd', {}, amountText(loan.remaining, 'TRY')), el('dt', {}, 'Next payment'), el('dd', {}, dayText(loan.nextDate)),
+            el('dt', {}, 'Payments made'), el('dd', {}, `${loan.paid} of ${loan.months}`)] : []),
+          el('dt', {}, 'Every month'), el('dd', {}, amountText(loan.instalment, 'TRY')),
+          el('dt', {}, 'Account'), el('dd', {}, `No. ${loan.accountId}`),
+          el('dt', {}, 'Asked'), el('dd', {}, when(loan.date))),
+        el('div', { class: 'buttons above' },
+          open && !loan.late && el('button', { type: 'button', onclick: () => payOff(loan) }, 'Pay everything back now'),
+          loan.state === 'waiting' && el('button', { type: 'button', class: 'danger', onclick: () => cancelLoan(loan) }, 'Take it back')));
+    }));
+  } catch (error) {
+    say(messageOf('loans'), error.message);
+  }
+}
+
+// The bank does the sum, so the page can never promise something else. An older answer never replaces a newer one
+let planNumber = 0;
+async function showPlan() {
+  const place = document.getElementById('loan-plan');
+  const mine = ++planNumber;
+  const amount = parseMoney(loanForm.amount.value);
+  if (!amount) return place.replaceChildren();
+  let part;
+  try {
+    const plan = await ask('GET', `/loans/plan?amount=${amount}&months=${loanForm.months.value}`);
+    part = el('dl', {}, el('dt', {}, 'Every month'), el('dd', {}, amountText(plan.instalment, 'TRY')), el('dt', {}, 'Together'), el('dd', {}, amountText(plan.total, 'TRY')),
+      el('dt', {}, 'Of that interest'), el('dd', {}, amountText(plan.total - plan.amount, 'TRY')));
+  } catch (error) {
+    part = el('p', { class: 'muted' }, error.message);
+  }
+  if (mine === planNumber) place.replaceChildren(part);
+}
+loanForm.amount.addEventListener('change', showPlan);
+loanForm.months.addEventListener('change', showPlan);
+
+// Does one thing with a loan, shows the page again and says how it went
+async function loanAction(work, done) {
+  let problem;
+  await work().catch((error) => { problem = error.message; });
+  await showLoans();
+  say(messageOf('loans'), problem ?? done, problem ? 'bad' : 'good');
+  window.scrollTo(0, 0);
+  return problem === undefined;
+}
+
+loanForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const amount = parseMoney(loanForm.amount.value);
+  if (!amount) return say(messageOf('loans'), 'please write the amount like 10000');
+  const months = Number(loanForm.months.value);
+  const accountId = Number(loanForm.account.value);
+  let plan;
+  try {
+    plan = await ask('GET', `/loans/plan?amount=${amount}&months=${months}`);
+  } catch (error) {
+    return say(messageOf('loans'), error.message);
+  }
+  if (!await sure('Ask for this loan?', [['You get', amountText(amount, 'TRY')], ['Every month', amountText(plan.instalment, 'TRY')], ['For', `${months} months`],
+    ['You pay back', amountText(plan.total, 'TRY')], 'The bank decides first. Until then you can take it back.'], 'Continue')) return;
+  const password = await askPassword('A loan needs your password', 'Ask the bank');
+  if (password === null) return;
+  if (await loanAction(() => ask('POST', '/loans', { accountId, amount, months, password }), 'The bank got it. You get a notification when it decides.')) {
+    loanForm.amount.value = '';
+    showPlan();
+  }
+});
+
+async function cancelLoan(loan) {
+  if (!await sure('Take this loan request back?', [['Amount', amountText(loan.amount, 'TRY')]], 'Take it back', true)) return;
+  await loanAction(() => ask('POST', `/loans/${loan.id}/cancel`), 'You took it back.');
+}
+
+async function payOff(loan) {
+  if (!await sure('Pay everything back now?', [['Still owed', amountText(loan.remaining, 'TRY')], ['Interest of this month', amountText(loan.payOff - loan.remaining, 'TRY')],
+    ['Together', amountText(loan.payOff, 'TRY')], ['From', `No. ${loan.accountId}`]], 'Pay it back')) return;
+  await loanAction(() => ask('POST', `/loans/${loan.id}/pay-off`, { amount: loan.payOff }), 'Your loan is paid back.');
+}
+
 // ---------- Menu ----------
 
 const open = menu({
-  overview: andBell(showOverview), accounts: andBell(showAccounts), send: andBell(showSend), atm: andBell(showAtm), profile: andBell(showProfile), news: showNews,
+  overview: andBell(showOverview), accounts: andBell(showAccounts), send: andBell(showSend), loans: andBell(showLoans), atm: andBell(showAtm), profile: andBell(showProfile), news: showNews,
 }, 'overview');
 document.getElementById('log-out').addEventListener('click', () => logOut());

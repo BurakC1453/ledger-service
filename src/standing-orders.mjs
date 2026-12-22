@@ -22,10 +22,26 @@ export function nextDate(day, after) {
   }
 }
 
+// A day the customer chose for one single payment: tomorrow at the earliest, today is a normal transfer
+function checkDate(date) {
+  if (typeof date !== 'string' || !/^20\d\d-\d\d-\d\d$/.test(date) || db.prepare('SELECT date(julianday(?)) AS day').get(date).day !== date) {
+    throw new BankError('please choose a day');
+  }
+  const { last } = db.prepare("SELECT date('now', 'localtime', '+1 year') AS last").get();
+  if (date <= today() || date > last) throw new BankError('the day must be tomorrow or later, at most one year from now');
+}
+const isOnce = (orderId) => db.prepare('SELECT 1 FROM one_time_orders WHERE order_id = ?').get(orderId) !== undefined;
+
+// day = every month on this day, or date = only once, on this date.
 // checkApproval: always asked, because this money leaves later without anybody at the screen
-export async function addOrder(userId, { senderId, receiverId, amount, day, note, requestId }, checkApproval) {
+export async function addOrder(userId, { senderId, receiverId, amount, day, date, note, requestId }, checkApproval) {
   checkRequestId(requestId);
   if (!Number.isSafeInteger(amount) || amount <= 0) throw new BankError('amount must be a whole number above 0');
+  const once = date !== undefined;
+  if (once) {
+    checkDate(date);
+    day = Number(date.slice(8));
+  }
   if (!Number.isInteger(day) || day < 1 || day > 31) throw new BankError('the day must be 1 to 31');
   if (!Number.isSafeInteger(receiverId)) throw new BankError('account not found');
   if (senderId === receiverId) throw new BankError('sender and receiver must be different');
@@ -34,7 +50,7 @@ export async function addOrder(userId, { senderId, receiverId, amount, day, note
   const findRepeat = () => {
     const old = db.prepare('SELECT id, sender_account_id, receiver_account_id, amount, day, next_date FROM standing_orders WHERE user_id = ? AND request_id = ?').get(userId, requestId);
     if (old === undefined) return undefined;
-    if (old.sender_account_id !== senderId || old.receiver_account_id !== receiverId || old.amount !== amount || old.day !== day) {
+    if (old.sender_account_id !== senderId || old.receiver_account_id !== receiverId || old.amount !== amount || old.day !== day || isOnce(old.id) !== once) {
       throw new BankError('this receipt number belongs to something else');
     }
     return { orderId: old.id, nextDate: old.next_date };
@@ -56,21 +72,23 @@ export async function addOrder(userId, { senderId, receiverId, amount, day, note
     const { user_id: owner } = db.prepare('SELECT user_id FROM accounts WHERE id = ?').get(receiverId);
     if (owner !== userId) checkNotSavings(senderId);
 
-    const next = nextDate(day, today());
+    const next = once ? date : nextDate(day, today());
     const { lastInsertRowid } = db.prepare(`
       INSERT INTO standing_orders (user_id, request_id, sender_account_id, receiver_account_id, amount, note, day, next_date)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     `).run(userId, requestId, senderId, receiverId, amount, text, day, next);
+    if (once) db.prepare('INSERT INTO one_time_orders (order_id) VALUES (?)').run(lastInsertRowid);
     return { orderId: lastInsertRowid, nextDate: next };
   });
 }
 
 export function listOrders(userId) {
   return db.prepare(`
-    SELECT standing_orders.id, sender_account_id AS senderId, receiver_account_id AS receiverId, amount, currency, note, day, next_date AS nextDate
+    SELECT standing_orders.id, sender_account_id AS senderId, receiver_account_id AS receiverId, amount, currency, note, day, next_date AS nextDate,
+      standing_orders.id IN (SELECT order_id FROM one_time_orders) AS once
     FROM standing_orders JOIN accounts ON accounts.id = sender_account_id
     WHERE standing_orders.user_id = ? AND standing_orders.status = 'active' ORDER BY next_date, standing_orders.id
-  `).all(userId);
+  `).all(userId).map((order) => ({ ...order, once: order.once === 1 }));
 }
 
 export async function stopOrder(userId, orderId) {
@@ -100,6 +118,12 @@ function payOne(id) {
   const about = { accountId: order.sender_account_id, amount: order.amount, note: order.note };
   const later = (date, failed) => db.prepare('UPDATE standing_orders SET next_date = ?, failed = ? WHERE id = ?').run(date, failed, id);
 
+  // This one is done: wait for the next month, or never again
+  const finished = () => {
+    if (isOnce(id)) db.prepare("UPDATE standing_orders SET status = 'closed' WHERE id = ?").run(id);
+    else later(nextDate(order.day, day), 0);
+  };
+
   let result;
   try {
     result = moveMoney({
@@ -111,7 +135,7 @@ function payOne(id) {
     // A BankError comes before anything was written. Anything else is a mistake of ours: nothing is saved
     if (!(error instanceof BankError)) throw error;
     if (order.failed + 1 < TRIES) later(db.prepare("SELECT date(?, '+1 day') AS day").get(day).day, order.failed + 1);
-    else later(nextDate(order.day, day), 0);
+    else finished();
     notify(order.user_id, 'order failed', about);
     return;
   }
@@ -120,6 +144,6 @@ function payOne(id) {
     notify(order.user_id, 'order stopped', about);
     return;
   }
-  later(nextDate(order.day, day), 0);
+  finished();
   notify(order.user_id, 'order paid', about);
 }
