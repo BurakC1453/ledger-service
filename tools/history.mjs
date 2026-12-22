@@ -21,7 +21,7 @@ await staffCommand(async () => {
     const { rows, next } = accountHistory(accountId, before, true);
     console.log(`account ${accountId} (${owner.currency}) of user ${owner.id} (${owner.username}, ${owner.name})`);
     for (const { number, type, name, otherUser, otherAccount, atm, amount, balance, date, state } of rows) {
-      const who = otherUser === null ? `ATM ${atm}` : `${type === 'sent' ? 'to' : 'from'} ${name} (user ${otherUser}, account ${otherAccount})`;
+      const who = type === 'interest' ? 'from the bank' : otherUser === null ? `ATM ${atm}` : `${type === 'sent' ? 'to' : 'from'} ${name} (user ${otherUser}, account ${otherAccount})`;
       const money = `${(amount / 100).toFixed(2)}, balance ${(balance / 100).toFixed(2)}`;
       console.log(`#${number} ${date.slice(0, 19)} UTC ${type} ${money} ${who}${state ? `, ${state}` : ''}`);
     }

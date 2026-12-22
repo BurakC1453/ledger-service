@@ -6,8 +6,8 @@ explain the code and try to break it (the "mystery game", see `HANDOFF.md`).
 
 **Stack:** Node.js v26 · Express 5 · SQLite (built-in `node:sqlite`) → PostgreSQL later (not in the next 1-2 months)
 
-**State (2026-12-22):** steps 1-9 and cases #1-#31 are done. 157 automatic attacks, all of them fail.
-Every new rule is also broken on purpose, one at a time, to see that a test notices (125 places for #20-#31).
+**State (2026-12-22):** steps 1-9 and cases #1-#32 are done. 161 automatic attacks, all of them fail.
+Every new rule is also broken on purpose, one at a time, to see that a test notices (151 places for #20-#32).
 Why the pages, the new modules and the phone version are built this way: `EXPLANATION.md`.
 
 ---
@@ -39,7 +39,7 @@ db\reset-db.bat
 Then open **http://127.0.0.1:3000** in the browser (for a PC screen and for a phone screen):
 
 - **Customer entry:** join, an overview with a chart of the last 30 days, open and close accounts, history, statements
-  (print or save for Excel), send money (people you sent to before are one click away) with a note, now or every month, names and savings goals for accounts, freeze an account, an own daily limit, spending by category, ask somebody for money, notifications, change the password, see and log out other devices.
+  (print or save for Excel), send money (people you sent to before are one click away) with a note, now or every month, names and savings goals for accounts, savings accounts with interest, freeze an account, an own daily limit, spending by category, ask somebody for money, notifications, change the password, see and log out other devices.
 - **Staff entry:** an overview of the whole bank, find accounts and see who is who, money on hold, investigations,
   ATMs with the cash that went in and out, the log check.
   The first staff login is made on the server: `npm run staff add <username> <name>`.
@@ -113,6 +113,7 @@ ledger-service/
 │   ├── money-requests.mjs  ← Case #27: "please send me 150"
 │   ├── daily-limit.mjs     ← Case #29: at most so much in 24 hours, chosen by the customer
 │   ├── spending.mjs        ← Case #30: categories, and where the money of a month went
+│   ├── savings.mjs         ← Case #32: savings accounts, the rates, and paying the interest
 │   ├── password-reset.mjs  ← Case #31: a new password from the staff
 │   ├── standing-orders.mjs ← Case #25: the same transfer every month
 │   ├── backup.mjs          ← Case #23: a copy of the whole bank
@@ -192,6 +193,7 @@ ledger-service/
 | 29 | my own daily limit | every way out counts together; lower at once, higher only with the password |
 | 30 | where the money went | a category per transfer, remembered per receiver; cash is its own category |
 | 31 | a forgotten password | the staff gives one that works for 24 hours; the customer must choose an own one; no money leaves for 24 hours |
+| 32 | savings with interest | TRY 20%, USD 2%, EUR 1% a year; the lowest balance of every day; paid once per month; out only to own accounts |
 
 ---
 
@@ -218,6 +220,7 @@ ATM key in `Atm-Key`. Every message that moves money has a receipt number `reque
 | `POST /accounts/:id/name` | `name` for my account, only I see it (empty = none) |
 | `POST /accounts/:id/goal` | `amount`, or `null` for no goal |
 | `POST /accounts/:id/freeze` / `unfreeze` | nothing / `password` |
+| `GET /rates` | interest per year in hundredths of a percent. `POST /accounts` with `savings: true` opens a savings account |
 | `GET /limits` / `POST /limits` | my daily limits / `currency`, `amount` or `null`, `password` to raise it |
 | `GET /spending?month=2026-12` / `POST /accounts/:id/category` | where the money went / `ref` (from the history), `category` |
 | `POST /staff/users/:id/password` / `GET /staff/resets` | staff: `password` (their own), the answer has the new one once / who gave whom a new one |
@@ -260,6 +263,8 @@ With a staff login only (a customer login gets 403, and a staff login can't use 
 | `transfer_notes` | what a transfer was for, never changed |
 | `account_names` | what the customer calls an account |
 | `notifications` | what happened, for one customer, seen or not |
+| `savings_accounts` | which accounts get interest, and the next month to pay |
+| `interest` | the third log, next to transfers and entries: money from the bank itself, never changed |
 | `daily_limits` | the customer's own limit per currency |
 | `transfer_categories` | what a transfer was for: home, food, ... |
 | `password_resets` | which staff member gave which customer a new password, never deleted |
@@ -327,6 +332,8 @@ Example: Ali (1000 TL) sends 250 TL to Ayşe (500 TL), in kuruş:
   plus a matching fake log row is not.
 - **A stolen ATM key** can still create money until the machine is closed: 5000 at a time, and 19 deposits per
   customer every 30 minutes go unnoticed (spread over many customers, even more). **A hacked ATM** can pay and then say "jammed".
+- **Interest is money the bank makes up.** There is no account it comes from, only its own log. The staff overview shows the sum.
+- **Late interest earns no interest:** if the bank was off on the 1st, the month is paid later, but from that day on.
 - **Standing orders only run while the bank is running.** If it was off, the payment is made late, but only once.
 - **Backups are not locked:** a copy in `db/backups` has every name and balance in it, like `bank.db` itself.
 - **A forgotten password** needs the staff. The program can't check the ID card: a dishonest staff member could take over

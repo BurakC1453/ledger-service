@@ -9,6 +9,7 @@ import { checkText } from './notes.mjs';
 import { notify } from './notifications.mjs';
 import { checkNoReset } from './password-reset.mjs';
 import { checkRequestId } from './receipt.mjs';
+import { checkNotSavings } from './savings.mjs';
 import { checkCategory, saveCategory } from './spending.mjs';
 
 const WRONG_RECEIVERS_PER_MINUTE = 10;
@@ -73,6 +74,7 @@ export function moveMoney({ userId, senderId, receiverId, amount, shownBalance, 
   const receiver = find.get(receiverId);
   const toMyself = receiver !== undefined && receiver.user_id === userId;
   if (!toMyself) {
+    checkNotSavings(senderId);
     if (!isOrder) checkNoReset(userId); // an order was made before the reset
     checkDailyLimit(userId, sender.currency, amount);
   }

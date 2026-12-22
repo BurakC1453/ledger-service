@@ -19,6 +19,7 @@ import { markSeen, notifications } from './notifications.mjs';
 import { nameAccount, openAccount, setGoal } from './open-account.mjs';
 import { overview, recipients, staffOverview } from './overview.mjs';
 import { listResets, resetPassword } from './password-reset.mjs';
+import { RATES, payInterest, savingsOf } from './savings.mjs';
 import { changePassword, endOtherSessions, me } from './security.mjs';
 import { accountOwner, findAccounts, listAtms, numberFrom } from './staff.mjs';
 import { changeCategory, spending } from './spending.mjs';
@@ -151,11 +152,17 @@ app.get('/recipients', (req, res) => {
 // Open an account
 app.post('/accounts', async (req, res) => {
   const userId = checkSession(tokenFrom(req));
-  const accountId = await openAccount(userId, req.body.currency);
+  const accountId = await openAccount(userId, req.body.currency, req.body.savings);
   res.status(201).json({ accountId });
 });
 
-// See my accounts. onHold = withdrawals where we don't know yet if the cash came out
+// Interest per year on a savings account, in hundredths of a percent
+app.get('/rates', (req, res) => {
+  checkSession(tokenFrom(req));
+  res.json(RATES);
+});
+
+// See my accounts. savings = the rate and this month's interest so far. onHold = withdrawals where we don't know yet if the cash came out
 app.get('/accounts', (req, res) => {
   const userId = checkSession(tokenFrom(req));
   res.json(db.prepare(`
@@ -165,7 +172,7 @@ app.get('/accounts', (req, res) => {
     ) AS onHold
     FROM accounts LEFT JOIN account_names ON account_names.account_id = accounts.id LEFT JOIN savings_goals ON savings_goals.account_id = accounts.id
       LEFT JOIN frozen_accounts ON frozen_accounts.account_id = accounts.id WHERE user_id = ? ORDER BY id
-  `).all(userId).map((account) => ({ ...account, frozen: account.frozen === 1 })));
+  `).all(userId).map((account) => ({ ...account, frozen: account.frozen === 1, savings: savingsOf(account.id, account.currency) })));
 });
 
 // See what happened on my account: /accounts/1/history, and older rows with ?before=<next>
@@ -444,7 +451,7 @@ app.use((error, req, res, next) => {
 app.listen(PORT, '127.0.0.1', (error) => {
   if (error) throw error;
   // One round after the other, never two at once
-  const pay = () => payOrders().catch((problem) => console.error(problem)).finally(() => setTimeout(pay, ORDER_SECONDS * 1000).unref());
+  const pay = () => payInterest().then(payOrders).catch((problem) => console.error(problem)).finally(() => setTimeout(pay, ORDER_SECONDS * 1000).unref());
   pay();
   console.log(`The bank is open: http://127.0.0.1:${PORT}  (open it in the browser to log in)`);
 });

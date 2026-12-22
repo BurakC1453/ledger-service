@@ -57,7 +57,8 @@
       <div class="page-head">
         <div><h1>My accounts</h1><p class="muted">Your balances, and everything that happened on them.</p></div>
         <form id="open-form" class="inline">
-          <select name="currency"><option>TRY</option><option>USD</option><option>EUR</option></select>
+          <select name="kind" aria-label="Kind of account"><option value="normal">Normal</option><option value="savings">Savings, with interest</option></select>
+          <select name="currency" aria-label="Currency"><option>TRY</option><option>USD</option><option>EUR</option></select>
           <button type="submit" class="primary">Open a new account</button>
         </form>
       </div>
@@ -98,6 +99,7 @@
             <li>Above 1000 in 24 hours (per currency) the bank asks for your password.</li>
             <li>Money between your own accounts never needs the password.</li>
             <li>Both accounts need the same currency.</li>
+            <li>From a savings account you can only send to your own accounts.</li>
             <li>The bank never tells who owns a number. Check it twice, a transfer can't be taken back.</li>
             <li>A double click never sends the money twice.</li>
           </ul>

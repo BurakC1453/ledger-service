@@ -285,3 +285,40 @@ What it can't do: check the ID card. That's the job of the person at the desk.
 | 7 categories | your own names |
 | 24 hours without money after a new password | shorter, or only above an amount |
 | one staff member is enough for a new password | two people have to agree |
+
+---
+
+# Fifth round: case #32, savings with interest
+
+You said: you choose the rate and build it. **TRY 20%, USD 2%, EUR 1% a year.** Prices in lira rise much faster than in dollars or euros,
+so a lira account needs a higher rate. They're my numbers for this game, not the rates of a real bank. All three are in one line in `src/savings.mjs`.
+
+Example: 10.000 ₺ for all of October = 10.000 x 20% x 31 / 365 = **169,86 ₺**.
+
+| Rule | Why |
+|---|---|
+| every day counts with its **lowest** balance | otherwise you borrow 50.000 ₺ at 23:59, give it back at 00:01, and get interest for a whole day |
+| paid once a month, for the month before | the bank can only count days that are over |
+| rounded down | the bank never pays a kuruş too much, and never half a kuruş |
+| one savings account per currency | one place to look, and nobody opens ten |
+| money goes out only to your own accounts | savings are the biggest sum, so a thief needs one more step |
+
+**The third log.** Until now money came from an ATM or from another customer. Interest comes from the bank itself, so it fits neither log.
+I made a new one instead of calling it a "deposit", because then the bank could never say how much it gave away. The staff sees that sum on the Overview.
+
+**If your PC was off on the 1st:** nothing is lost. The interest is worked out from the log, so the bank can still count October in January.
+
+**Whole numbers only.** A big balance x 2000 doesn't fit into a normal JavaScript number any more, it would silently get wrong at the end.
+So this one sum uses BigInt, which has no limit.
+
+**Tests:** 161 attacks now. I broke 26 interest rules on purpose. 6 weren't noticed: 3 of them change nothing (a second check behind them
+catches it, or the money comes a minute later), and 3 were gaps in my tests: midnight on our clock instead of UTC, a huge sum that is
+1 kuruş wrong with normal numbers, and interest in the chart. The bank did all three right, and now tests watch them.
+
+## Decisions you may want to change
+
+| I chose | It could also be |
+|---|---|
+| 20% / 2% / 1% | any other rate |
+| closing the account in the middle of a month loses that month's interest (the page says so first) | pay it for the days until then |
+| no tax on the interest | real banks in Turkey take some of it for the state |

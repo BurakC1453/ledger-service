@@ -6,7 +6,7 @@ needLogin('staff');
 
 const messageOf = (section) => document.querySelector(`#${section} .message-place`);
 const OUT = ['sent', 'withdrawal'];
-const WHAT = { sent: 'Sent', received: 'Received', deposit: 'Deposit', withdrawal: 'Withdrawal', 'money back': 'Money back' };
+const WHAT = { sent: 'Sent', received: 'Received', deposit: 'Deposit', withdrawal: 'Withdrawal', 'money back': 'Money back', interest: 'Interest' };
 // A person with the numbers behind the name: the name, then "user 2 · ali" under it
 const person = (name, ...ids) => el('span', {}, name, el('span', { class: 'sub' }, ids.filter(Boolean).join(' · ')));
 
@@ -25,7 +25,7 @@ async function showOverview() {
     const tile = (label, value, note) => el('div', { class: 'tile' }, el('div', { class: 'label' }, label), el('div', { class: 'value' }, value), el('div', { class: 'note plain' }, note));
     document.getElementById('totals').replaceChildren(
       tile('Customers', bank.customers, `${bank.accounts} open accounts · ${bank.atms} ATMs`),
-      ...bank.totals.map((t) => tile(`All ${t.currency} together`, amountText(t.balance, t.currency), `${t.accounts} ${t.accounts === 1 ? 'account' : 'accounts'}`)));
+      ...bank.totals.map((t) => tile(`All ${t.currency} together`, amountText(t.balance, t.currency), `${t.accounts} ${t.accounts === 1 ? 'account' : 'accounts'} · ${amountText(t.interest, t.currency)} interest paid`)));
     dayChart(document.getElementById('chart'), { today: bank.today, rows: bank.days, series: [{ key: 'movements', name: 'Movements' }], text: String });
   } catch (error) {
     say(messageOf('overview'), error.message);
@@ -101,7 +101,7 @@ async function showHistory(accountId, before) {
         ['#', (r) => el('span', { class: 'muted' }, r.number)],
         ['Date', (r) => when(r.date)],
         ['What', (r) => WHAT[r.type] ?? r.type],
-        ['From / to', (r) => (r.otherUser === null ? `ATM ${r.atm}` : withNote(person(r.name, `user ${r.otherUser}`, `account ${r.otherAccount}`), r.note))],
+        ['From / to', (r) => (r.type === 'interest' ? 'The bank' : r.otherUser === null ? `ATM ${r.atm}` : withNote(person(r.name, `user ${r.otherUser}`, `account ${r.otherAccount}`), r.note))],
         ['State', (r) => (r.state ? stateBadge(r.state) : '')],
         ['Amount', (r) => el('span', { class: `amount ${OUT.includes(r.type) ? 'out' : 'in'}` },
           `${OUT.includes(r.type) ? '−' : '+'}${amountText(r.amount, owner.currency)}`), 'num'],

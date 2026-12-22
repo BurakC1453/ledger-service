@@ -28,6 +28,11 @@ export function accountHistory(accountId, bookmark, forStaff = false) {
     )
     UNION ALL
     SELECT * FROM (
+      SELECT number, 'interest', 'Ledger Bank', amount, balance_after, created_date, NULL, NULL, NULL, NULL, NULL, NULL, NULL
+      FROM interest WHERE account_id = :accountId ${newest}
+    )
+    UNION ALL
+    SELECT * FROM (
       SELECT number, 'sent', users.name, amount, sender_balance_after, transfers.created_date, NULL,
         users.id, receiver_account_id, NULL, note, CASE WHEN users.id <> (SELECT user_id FROM accounts WHERE id = :accountId) THEN request_id END, category
       FROM transfers LEFT JOIN transfer_notes ON transfer_notes.transfer_id = transfers.id

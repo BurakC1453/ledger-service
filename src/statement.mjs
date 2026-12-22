@@ -28,6 +28,8 @@ export function statement(accountId, from, to) {
     SELECT number, type, NULL AS name, amount, balance_after AS balance, created_date AS date, state, NULL AS note
     FROM entries LEFT JOIN withdrawals ON entry_id = entries.id WHERE account_id = :accountId
     UNION ALL
+    SELECT number, 'interest', 'Ledger Bank', amount, balance_after, created_date, NULL, NULL FROM interest WHERE account_id = :accountId
+    UNION ALL
     SELECT number, 'sent', users.name, amount, sender_balance_after, transfers.created_date, NULL, note
     FROM transfers LEFT JOIN transfer_notes ON transfer_id = transfers.id JOIN accounts ON accounts.id = receiver_account_id JOIN users ON users.id = accounts.user_id
     WHERE sender_account_id = :accountId

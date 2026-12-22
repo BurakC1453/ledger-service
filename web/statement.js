@@ -2,7 +2,7 @@
 import { amountText, ask, el, say, stateBadge, table, when, withNote } from './api.js';
 
 const OUT = ['sent', 'withdrawal'];
-const WHAT = { sent: 'Sent', received: 'Received', deposit: 'Deposit', withdrawal: 'Withdrawal', 'money back': 'Money back' };
+const WHAT = { sent: 'Sent', received: 'Received', deposit: 'Deposit', withdrawal: 'Withdrawal', 'money back': 'Money back', interest: 'Interest' };
 const two = (number) => String(number).padStart(2, '0');
 const dayOf = (date) => `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
 

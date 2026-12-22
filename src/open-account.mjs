@@ -1,12 +1,15 @@
 import { BankError } from './bank-error.mjs';
 import { change, db } from './db.mjs';
 import { checkText } from './notes.mjs';
+import { makeSavings } from './savings.mjs';
 
 const CURRENCIES = ['TRY', 'USD', 'EUR'];
 const MAX_ACCOUNTS = 10;
 
-export async function openAccount(userId, currency) {
+// savings: true = an account with interest, at most one per currency
+export async function openAccount(userId, currency, savings = false) {
   if (!CURRENCIES.includes(currency)) throw new BankError('currency must be TRY, USD or EUR');
+  if (typeof savings !== 'boolean') throw new BankError('savings must be true or false');
 
   // Counting and opening must happen together, or two servers could both count 9
   return change(() => {
@@ -17,7 +20,9 @@ export async function openAccount(userId, currency) {
     const { count } = db.prepare('SELECT COUNT(*) AS count FROM accounts WHERE user_id = ?').get(userId);
     if (count >= MAX_ACCOUNTS) throw new BankError(`you can have at most ${MAX_ACCOUNTS} accounts`);
 
-    return db.prepare('INSERT INTO accounts (user_id, currency) VALUES (?, ?)').run(userId, currency).lastInsertRowid;
+    const accountId = db.prepare('INSERT INTO accounts (user_id, currency) VALUES (?, ?)').run(userId, currency).lastInsertRowid;
+    if (savings) makeSavings(userId, accountId, currency);
+    return accountId;
   });
 }
 

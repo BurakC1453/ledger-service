@@ -4,6 +4,7 @@ import { checkText } from './notes.mjs';
 import { notify } from './notifications.mjs';
 import { checkNoReset } from './password-reset.mjs';
 import { checkRequestId } from './receipt.mjs';
+import { checkNotSavings } from './savings.mjs';
 import { moveMoney, receiverProblem } from './transfer.mjs';
 
 const MAX_ORDERS = 20;
@@ -52,6 +53,8 @@ export async function addOrder(userId, { senderId, receiverId, amount, day, note
     if (n >= MAX_ORDERS) throw new BankError(`you can have at most ${MAX_ORDERS} standing orders`);
     const problem = receiverProblem(userId, receiverId, sender.currency);
     if (problem !== undefined) return problem;
+    const { user_id: owner } = db.prepare('SELECT user_id FROM accounts WHERE id = ?').get(receiverId);
+    if (owner !== userId) checkNotSavings(senderId);
 
     const next = nextDate(day, today());
     const { lastInsertRowid } = db.prepare(`

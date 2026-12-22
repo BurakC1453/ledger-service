@@ -19,6 +19,8 @@ export function overview(userId) {
       FROM mine JOIN entries ON account_id = mine.id
       WHERE type = 'deposit' AND entries.created_date >= (SELECT t FROM since)
       UNION ALL
+      SELECT currency, created_date, amount, 0 FROM mine JOIN interest ON account_id = mine.id WHERE created_date >= (SELECT t FROM since)
+      UNION ALL
       SELECT currency, entries.created_date, 0, amount
       FROM mine JOIN entries ON account_id = mine.id JOIN withdrawals ON entry_id = entries.id
       WHERE state <> 'jammed' AND entries.created_date >= (SELECT t FROM since)
@@ -67,10 +69,12 @@ export function staffOverview() {
     atms: count("atms WHERE status = 'active'"),
     waiting: count("withdrawals WHERE state = 'waiting'"),
     investigations: count("investigations WHERE state = 'open'"),
-    totals: db.prepare(`SELECT currency, SUM(status = 'active') AS accounts, SUM(balance) AS balance FROM accounts GROUP BY currency ORDER BY currency <> 'TRY', currency`).all(),
+    totals: db.prepare(`SELECT currency, SUM(status = 'active') AS accounts, SUM(balance) AS balance,
+      (SELECT COALESCE(SUM(amount), 0) FROM interest JOIN accounts AS paid ON paid.id = account_id WHERE paid.currency = accounts.currency) AS interest
+      FROM accounts GROUP BY currency ORDER BY currency <> 'TRY', currency`).all(),
     days: db.prepare(`
       SELECT date(date, 'localtime') AS day, COUNT(*) AS movements FROM (
-        SELECT created_date AS date FROM entries UNION ALL SELECT created_date FROM transfers
+        SELECT created_date AS date FROM entries UNION ALL SELECT created_date FROM transfers UNION ALL SELECT created_date FROM interest
       ) WHERE date >= ${firstDay} GROUP BY day ORDER BY day
     `).all(),
   };

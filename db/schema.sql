@@ -1,6 +1,6 @@
 -- =====================================================================
 -- Ledger Service: database schema
--- Written by: me in Step 1, then grown with the cases (#1-#25)
+-- Written by: me in Step 1, then grown with the cases (#1-#32)
 --
 -- Rebuild the database from this file at any time with:
 --     double-click db\reset-db.bat
@@ -11,7 +11,7 @@ PRAGMA foreign_keys = ON;
 
 -- Make this number 1 higher when the tables change (also in src/db.mjs, tools/check-setup.mjs and
 -- tools/upgrade-db.mjs), and put the change into db/upgrades/<number>.sql too, so an old bank can be upgraded
-PRAGMA user_version = 11;
+PRAGMA user_version = 12;
 
 -- Tables needed (full list of rules: README, "Golden rules"):
 --   users       username (unique, ignoring case), password hash, name (what others see),
@@ -37,7 +37,8 @@ PRAGMA user_version = 11;
 --   transfer_notes, account_names, notifications, standing_orders: see the end of this file (version 9)
 --   frozen_accounts, savings_goals, money_requests: the same (version 10)
 --   daily_limits, transfer_categories, password_resets: the same (version 11)
---   number (transfers and entries): which movement of the whole bank it was, one line for both tables.
+--   savings_accounts, interest: the same (version 12)
+--   number (transfers, entries and interest): which movement of the whole bank it was, one line for all three.
 --               Two movements can have the same time, but never the same number
 --
 -- Rules to remember:
@@ -351,3 +352,30 @@ CREATE TABLE password_resets
 );
 CREATE INDEX password_resets_user ON password_resets (user_id, created_date);
 CREATE TRIGGER password_resets_no_delete BEFORE DELETE ON password_resets BEGIN SELECT RAISE(ABORT, 'logs are never deleted'); END;
+
+-- savings_accounts: accounts that get interest. Money can leave them only to the customer's own accounts.
+-- next_month: the first month that wasn't paid yet, "2026-12"
+CREATE TABLE savings_accounts
+(
+    account_id INTEGER PRIMARY KEY REFERENCES accounts(id),
+    next_month TEXT NOT NULL CHECK (next_month IS strftime('%Y-%m', next_month || '-01'))
+);
+
+-- interest: the third log, next to entries and transfers. The only money that comes from the bank itself.
+-- rate: in hundredths of a percent, 2000 = 20% a year
+CREATE TABLE interest
+(
+    id INTEGER PRIMARY KEY,
+    number INTEGER NOT NULL UNIQUE,
+    account_id INTEGER NOT NULL REFERENCES accounts(id),
+    month TEXT NOT NULL,
+    rate INTEGER NOT NULL CHECK (typeof(rate) = 'integer' AND rate > 0),
+    amount BIGINT NOT NULL CHECK (typeof(amount) = 'integer' AND amount > 0),
+    balance_before BIGINT NOT NULL CHECK (typeof(balance_before) = 'integer' AND balance_before >= 0),
+    balance_after BIGINT NOT NULL CHECK (typeof(balance_after) = 'integer' AND balance_after = balance_before + amount),
+    created_date TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now')),
+    UNIQUE (account_id, month)
+);
+CREATE INDEX interest_account ON interest (account_id, number, amount);
+CREATE TRIGGER interest_no_update BEFORE UPDATE ON interest BEGIN SELECT RAISE(ABORT, 'logs are never changed'); END;
+CREATE TRIGGER interest_no_delete BEFORE DELETE ON interest BEGIN SELECT RAISE(ABORT, 'logs are never deleted'); END;

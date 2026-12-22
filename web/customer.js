@@ -8,7 +8,7 @@ needLogin('customer');
 let accounts = [];
 const messageOf = (section) => document.querySelector(`#${section} .message-place`);
 const OUT = ['sent', 'withdrawal'];
-const WHAT = { sent: 'Sent', received: 'Received', deposit: 'Deposit', withdrawal: 'Withdrawal', 'money back': 'Money back' };
+const WHAT = { sent: 'Sent', received: 'Received', deposit: 'Deposit', withdrawal: 'Withdrawal', 'money back': 'Money back', interest: 'Interest' };
 
 // The accounts, as the bank has them right now
 async function loadAccounts() {
@@ -17,9 +17,9 @@ async function loadAccounts() {
 }
 
 const accountName = (account) => `${account.name ? `${account.name} · ` : ''}No. ${account.id} · ${amountText(account.balance, account.currency)}`;
-function accountChoice(select, onlyActive = true) {
+function accountChoice(select, noSavings = false) {
   const chosen = select.value;
-  select.replaceChildren(...accounts.filter((a) => !onlyActive || a.status === 'active')
+  select.replaceChildren(...accounts.filter((a) => a.status === 'active' && !(noSavings && a.savings))
     .map((a) => el('option', { value: a.id, selected: String(a.id) === chosen }, accountName(a))));
 }
 
@@ -126,6 +126,8 @@ for (const button of document.querySelectorAll('[data-go]')) button.addEventList
 
 const details = document.getElementById('details'); // the history or the statement of one account
 
+const rateText = (rate) => `${String(rate / 100).replace('.', ',')}%`; // 2000 -> "20%", only for the screen
+
 async function showAccounts() {
   try {
     await loadAccounts();
@@ -133,7 +135,8 @@ async function showAccounts() {
     return say(messageOf('accounts'), error.message);
   }
   document.getElementById('account-list').replaceChildren(table(accounts, [
-    ['Account', (a) => el('span', {}, el('strong', {}, a.name ?? `No. ${a.id}`), a.name ? el('span', { class: 'sub' }, `No. ${a.id}`) : '')],
+    ['Account', (a) => el('span', {}, el('strong', {}, a.name ?? `No. ${a.id}`), a.name ? el('span', { class: 'sub' }, `No. ${a.id}`) : '',
+      a.savings && a.status === 'active' ? el('span', { class: 'sub savings' }, `Savings ${rateText(a.savings.rate)} · ${amountText(a.savings.soFar, a.currency)} so far this month`) : '')],
     ['Currency', (a) => a.currency],
     ['Status', (a) => stateBadge(a.frozen ? 'frozen' : a.status)],
     ['On hold', (a) => (a.onHold > 0
@@ -223,7 +226,8 @@ async function changeFreeze(account) {
 }
 
 async function closeAccount(account) {
-  if (!await sure(`Close account No. ${account.id}?`, ['It can never open again. Its history stays, and you can still read it.'], 'Close it', true)) return;
+  if (!await sure(`Close account No. ${account.id}?`, ['It can never open again. Its history stays, and you can still read it.',
+    ...(account.savings?.soFar > 0 ? [`The interest of this month (${amountText(account.savings.soFar, account.currency)}) is lost. Close it after the 1st to keep it.`] : [])], 'Close it', true)) return;
   try {
     await ask('POST', `/accounts/${account.id}/close`);
     details.replaceChildren();
@@ -274,8 +278,15 @@ async function showHistory(account, before) {
 
 document.getElementById('open-form').addEventListener('submit', async (event) => {
   event.preventDefault();
+  const currency = event.target.currency.value;
+  const savings = event.target.kind.value === 'savings';
   try {
-    const { accountId } = await ask('POST', '/accounts', { currency: event.target.currency.value });
+    if (savings) {
+      const rate = rateText((await ask('GET', '/rates'))[currency]);
+      if (!await sure(`Open a savings account in ${currency}?`, [['Interest per year', rate], 'The bank counts the lowest balance of every day and pays on the 1st of the next month.',
+        'Money can leave it only to your own accounts, and not at an ATM.'], 'Open it')) return;
+    }
+    const { accountId } = await ask('POST', '/accounts', { currency, savings });
     say(messageOf('accounts'), `Account No. ${accountId} is open.`, 'good');
     await showAccounts();
   } catch (error) {
@@ -503,7 +514,7 @@ async function showAtm() {
       el('input', { name: 'password', type: 'password', autocomplete: 'current-password' })),
     el('button', { type: 'submit', class: 'primary' }, 'Withdraw'));
   accountChoice(deposit.account);
-  accountChoice(withdraw.account);
+  accountChoice(withdraw.account, true); // no cash out of savings
 
   deposit.addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -587,6 +598,7 @@ const NEWS = {
   locked: () => ['Somebody typed your password wrong 3 times. That address has to wait 15 minutes', 'bad'],
   'order paid': (n) => [`Your standing order paid ${amountText(n.amount, n.currency)}`, 'accent'],
   'order failed': (n) => [`Your standing order of ${amountText(n.amount, n.currency)} did not work. Is there enough money, is the account not frozen, and is your daily limit high enough? It is tried on 3 days`, 'bad'],
+  interest: (n) => [`Your savings earned ${amountText(n.amount, n.currency)} interest`, 'good'],
   asked: (n) => [`${n.name} asks you for ${amountText(n.amount, n.currency)}. Answer it on the Send money page`, 'accent'],
   refused: (n) => [`Your request for ${amountText(n.amount, n.currency)} was refused`, 'bad'],
   'password reset': () => ['The bank gave you a new password, because somebody asked for it with your ID card. Was it not you? Go to the bank at once', 'hold'],

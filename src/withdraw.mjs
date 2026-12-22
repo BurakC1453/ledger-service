@@ -6,6 +6,7 @@ import { checkDailyLimit } from './daily-limit.mjs';
 import { change, db } from './db.mjs';
 import { checkNotFrozen } from './freeze.mjs';
 import { checkNoReset } from './password-reset.mjs';
+import { checkNotSavings } from './savings.mjs';
 
 // approved: the customer typed the password at the ATM (server.mjs checked it)
 export async function withdraw(userId, accountId, amount, atmId, requestId, approved) {
@@ -22,6 +23,7 @@ export async function withdraw(userId, accountId, amount, atmId, requestId, appr
     if (account === undefined) throw new BankError('account not found');
     if (account.status !== 'active') throw new BankError('account is closed');
     checkNotFrozen(accountId);
+    checkNotSavings(accountId);
     checkNoReset(userId);
     checkDailyLimit(userId, account.currency, amount);
     // A thief with the phone could walk to an ATM instead of sending money: the same limit here
