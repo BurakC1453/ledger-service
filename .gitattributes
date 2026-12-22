@@ -1,0 +1,4 @@
+# The same line endings on every computer, or the tables of a new and an upgraded bank look different
+* text=auto eol=lf
+*.bat text eol=crlf
+*.png binary
