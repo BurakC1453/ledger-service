@@ -6,8 +6,8 @@ explain the code and try to break it (the "mystery game", see `HANDOFF.md`).
 
 **Stack:** Node.js v26 · Express 5 · SQLite (built-in `node:sqlite`) → PostgreSQL later (not in the next 1-2 months)
 
-**State (2026-12-22):** steps 1-9 and cases #1-#38 are done. 181 automatic attacks, all of them fail.
-Every new rule is also broken on purpose, one at a time, to see that a test notices (262 places for #20-#38).
+**State (2026-12-22):** steps 1-9 and cases #1-#39 are done. 187 automatic attacks, all of them fail.
+Every new rule is also broken on purpose, one at a time, to see that a test notices (285 places for #20-#39).
 Why the pages, the new modules and the phone version are built this way: `EXPLANATION.md`.
 
 ---
@@ -70,6 +70,7 @@ For the bank's staff:
 | `npm run investigate` / `investigate done 3` | customers with 20 deposits in 30 minutes: where did the money come from? / finished |
 | `npm run staff add zeynep Zeynep Kaya` | a new staff login. The bank makes up the password and shows it once |
 | `npm run staff add-own zeynep Zeynep Kaya` | the same, but it asks you for a password you choose (at least 9 characters, not easy to guess) |
+| `npm run staff boss zeynep` / `no-boss zeynep` | Zeynep is a boss: reads the staff log and lends more than 25 000 lira / not any more |
 | `npm run staff close zeynep` | a staff member left: closed, and logged out everywhere |
 
 Staff can also do all of this (except adding staff) with a staff login, through the `/staff/…` messages.
@@ -116,6 +117,7 @@ ledger-service/
 │   ├── exchange.mjs        ← Case #33: exchange rates, and exchanging money between own accounts
 │   ├── loans.mjs           ← Case #35: loans, the monthly rate, and taking the instalments
 │   ├── staff-log.mjs       ← Case #37: who of the staff did what, and who looked at which account
+│   ├── boss.mjs            ← Case #39: what only a boss may do
 │   ├── search.mjs          ← Case #38: find a movement in all my accounts
 │   ├── messages.mjs        ← Case #34: messages between customers and the staff
 │   ├── savings.mjs         ← Case #32: savings accounts, the rates, and paying the interest
@@ -205,6 +207,7 @@ ledger-service/
 | 36 | pay on a later day | one payment on a chosen day, with the password, tried on 3 days like a standing order |
 | 37 | staff log | every decision of the staff and every look at a customer's history is saved with the name, together with what was done |
 | 38 | search | by name, note, day, amount, in or out; only my own accounts; says when it didn't look at everything |
+| 39 | a boss | only a boss reads the staff log and says yes to a loan above 25 000 lira. Made on the server only. A bank that never had a boss works like before |
 
 ---
 
@@ -232,7 +235,7 @@ ATM key in `Atm-Key`. Every message that moves money has a receipt number `reque
 | `POST /accounts/:id/goal` | `amount`, or `null` for no goal |
 | `POST /accounts/:id/freeze` / `unfreeze` | nothing / `password` |
 | `GET /search?text=&from=&to=&min=&max=&way=` | find movements in all my accounts, the newest 50 that fit |
-| `GET /staff/log?before=` | staff: who did what, 20 at a time |
+| `GET /staff/log?before=` | a boss: who did what, 20 at a time |
 | `GET /loans` / `POST /loans` | my loans and what the bank offers / ask for one, with the password |
 | `GET /loans/plan?amount=&months=` | what it would cost |
 | `POST /loans/:id/cancel`, `POST /loans/:id/pay-off` | take a waiting one back / pay everything back early |
@@ -284,6 +287,7 @@ With a staff login only (a customer login gets 403, and a staff login can't use 
 | `transfer_notes` | what a transfer was for, never changed |
 | `account_names` | what the customer calls an account |
 | `notifications` | what happened, for one customer, seen or not |
+| `bosses` | which staff members are a boss, and until when |
 | `staff_log` | everything the staff did, and whose account they looked at, never changed |
 | `loans` | who borrowed how much, what is still owed, and which staff member said yes |
 | `loan_moves` | the fifth log: the loan coming in and every payment back, never changed |
@@ -360,6 +364,7 @@ Example: Ali (1000 TL) sends 250 TL to Ayşe (500 TL), in kuruş:
   plus a matching fake log row is not.
 - **A stolen ATM key** can still create money until the machine is closed: 5000 at a time, and 19 deposits per
   customer every 30 minutes go unnoticed (spread over many customers, even more). **A hacked ATM** can pay and then say "jammed".
+- **Without a boss everybody may do everything.** Until the first `npm run staff boss`, every staff member reads the staff log and lends any amount.
 - **A command on the server has no name in the staff log.** It only says "On the server": whoever sits there can do everything anyway.
 - **A late loan costs nothing extra.** The bank keeps trying and the staff sees "Late", but nothing more happens.
 - **The bank has no own pile of dollars or euros.** An exchange takes lira away and makes dollars, as if the bank always had enough.

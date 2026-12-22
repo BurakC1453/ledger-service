@@ -1,4 +1,5 @@
 import { BankError } from './bank-error.mjs';
+import { checkBoss, isBoss } from './boss.mjs';
 import { checkLog, nextNumber } from './check-log.mjs';
 import { change, db } from './db.mjs';
 import { checkNotFrozen } from './freeze.mjs';
@@ -11,6 +12,7 @@ import { nextDate } from './standing-orders.mjs';
 // or people borrow money only to put it into their savings account
 export const LOAN = { currency: 'TRY', rate: 300, min: 100_000, max: 10_000_000, months: [3, 6, 12, 24] };
 const WAIT_HOURS = 24; // after a refusal
+const STAFF_MAX = 2_500_000; // 25 000.00: above it only a boss says yes. Anybody may say no
 
 const today = () => db.prepare("SELECT date('now', 'localtime') AS day").get().day;
 // Whole kuruş, rounded down: for the customer. At most 100 000.00 x 300, that fits easily into a normal number
@@ -87,6 +89,7 @@ export async function decideLoan(staffId, loanId, yes) {
   await change(() => {
     const loan = db.prepare("SELECT * FROM loans WHERE id = ? AND state = 'waiting'").get(loanId);
     if (loan === undefined) throw new BankError('this loan is not waiting any more', 409);
+    if (yes && loan.amount > STAFF_MAX) checkBoss(staffId);
     const about = { accountId: loan.account_id, amount: loan.amount };
     logStaff(staffId, 'loan', `loan ${loanId}, ${logMoney(loan.amount, LOAN.currency)} for ${loan.months} months: ${yes ? 'yes' : 'no'}`, loan.user_id);
     if (!yes) {
@@ -192,7 +195,9 @@ export function listLoans(userId) {
 
 // For the staff: who waits (longest first), then who is late, then everybody else who still owes something.
 // With what helps to decide: how much lira they have, since when they are here, and how earlier loans went
-export function staffLoans() {
+// mayLend: false = it's too big for this staff member, a boss has to say yes
+export function staffLoans(staffId) {
+  const boss = isBoss(staffId);
   return db.prepare(`
     SELECT loans.id, users.id AS userId, users.name, users.username, users.created_date AS since, account_id AS accountId, amount, months, instalment,
       loans.state, remaining, paid, next_date AS nextDate, late, loans.created_date AS date,
@@ -200,5 +205,5 @@ export function staffLoans() {
       (SELECT COUNT(*) FROM loans AS old WHERE old.user_id = users.id AND old.state = 'paid') AS paidBefore
     FROM loans JOIN users ON users.id = loans.user_id WHERE loans.state IN ('waiting', 'active')
     ORDER BY loans.state = 'waiting' DESC, late DESC, CASE WHEN loans.state = 'waiting' THEN loans.id END, next_date, loans.id LIMIT 200
-  `).all().map((loan) => ({ ...loan, late: loan.late === 1 }));
+  `).all().map((loan) => ({ ...loan, late: loan.late === 1, mayLend: boss || loan.amount <= STAFF_MAX }));
 }

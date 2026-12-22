@@ -83,10 +83,13 @@ async function newPassword(account) {
 }
 
 const DID = { 'money on hold': 'Money on hold', 'investigation closed': 'Closed an investigation', 'ATM added': 'Added an ATM', 'ATM closed': 'Closed an ATM', 'staff added': 'New staff member',
-  'staff closed': 'Staff member left', 'password given': 'Gave a new password', 'exchange rate': 'Set an exchange rate', loan: 'Decided a loan', message: 'Answered a message', looked: 'Looked at the history' };
+  'staff closed': 'Staff member left', 'password given': 'Gave a new password', 'exchange rate': 'Set an exchange rate', loan: 'Decided a loan', message: 'Answered a message', looked: 'Looked at the history', 'boss made': 'Became a boss', 'boss ended': 'Is no boss any more' };
 
 async function showLog(before) {
   try {
+    const { boss } = await ask('GET', '/me');
+    document.getElementById('log-part').hidden = !boss;
+    if (!boss) return;
     const { rows, next } = await ask('GET', `/staff/log${before ? `?before=${before}` : ''}`);
     document.getElementById('staff-log').replaceChildren(table(rows, [
       ['Date', (r) => when(r.date)],
@@ -155,7 +158,7 @@ async function showLoans() {
       ['Wants', (l) => el('strong', {}, amountText(l.amount, 'TRY')), 'num'],
       ['Every month', (l) => `${l.months} x ${amountText(l.instalment, 'TRY')}`, 'num'],
       ['', (l) => el('div', { class: 'buttons' }, el('button', { type: 'button', class: 'small', onclick: () => decideLoan(l, false) }, 'No'),
-        el('button', { type: 'button', class: 'small primary', onclick: () => decideLoan(l, true) }, 'Yes')), 'end'],
+        l.mayLend ? el('button', { type: 'button', class: 'small primary', onclick: () => decideLoan(l, true) }, 'Yes') : badge('A boss says yes', 'hold')), 'end'],
     ], 'Nobody is waiting.'));
     document.getElementById('loans-open').replaceChildren(table(loans.filter((l) => l.state === 'active'), [
       who,

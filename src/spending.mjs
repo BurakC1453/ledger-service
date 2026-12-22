@@ -35,7 +35,8 @@ export async function changeCategory(userId, accountId, ref, category) {
 }
 
 // Where the money of one month went, on the bank's own clock. Money between my own accounts wasn't spent,
-// and a jammed withdrawal never happened. Cash is its own category: nobody knows what it was for
+// and a jammed withdrawal never happened. Cash is its own category: nobody knows what it was for.
+// So are loan payments. The loan itself wasn't earned, and it isn't in here either
 export function spending(userId, month = db.prepare("SELECT strftime('%Y-%m', 'now', 'localtime') AS month").get().month) {
   if (typeof month !== 'string' || !/^20\d\d-(0[1-9]|1[0-2])$/.test(month)) throw new BankError('the month must look like 2026-12');
   const rows = db.prepare(`
@@ -49,6 +50,10 @@ export function spending(userId, month = db.prepare("SELECT strftime('%Y-%m', 'n
       SELECT currency, 'cash', amount
       FROM mine JOIN entries ON account_id = mine.id JOIN withdrawals ON entry_id = entries.id
       WHERE state <> 'jammed' AND entries.created_date >= (SELECT start FROM time) AND entries.created_date < (SELECT end FROM time)
+      UNION ALL
+      SELECT currency, 'loan', amount
+      FROM mine JOIN loan_moves ON account_id = mine.id
+      WHERE step > 0 AND created_date >= (SELECT start FROM time) AND created_date < (SELECT end FROM time)
     ) GROUP BY currency, category ORDER BY currency <> 'TRY', currency, amount DESC
   `).all({ userId, first: `${month}-01` });
   return { month, rows };

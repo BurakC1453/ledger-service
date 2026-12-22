@@ -63,6 +63,7 @@ export async function closeStaff(username) {
     const result = db.prepare("UPDATE users SET status = 'closed' WHERE username = ? AND role = 'staff' AND status = 'active' RETURNING id, name, username").get(username);
     if (result === undefined) throw new BankError('no active staff member with this username');
     db.prepare('DELETE FROM sessions WHERE user_id = ?').run(result.id);
+    db.prepare('UPDATE bosses SET until = CURRENT_TIMESTAMP WHERE user_id = ? AND until IS NULL').run(result.id);
     logStaff(null, 'staff closed', `${result.name} (${result.username})`);
   });
 }

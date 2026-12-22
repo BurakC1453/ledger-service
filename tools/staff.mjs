@@ -1,10 +1,13 @@
 // For the bank's boss, on the server only:
 //   npm run staff add zeynep Zeynep Kaya    a new staff member, the password is shown once
 //   npm run staff add-own zeynep Zeynep Kaya   the same, but you choose the password: it asks for it
+//   npm run staff boss zeynep               Zeynep may read the staff log and lend more than 25 000 lira
+//   npm run staff no-boss zeynep            not any more
 //   npm run staff close zeynep              Zeynep left the bank: closed, and logged out everywhere
 // Staff logs in on the website with "Staff entry". Joining on the website always makes a customer
 
 import { BankError } from '../src/bank-error.mjs';
+import { setBoss } from '../src/boss.mjs';
 import { addStaff, closeStaff } from '../src/staff.mjs';
 import { ask } from './ask.mjs';
 import { staffCommand } from './refuse.mjs';
@@ -23,11 +26,14 @@ await staffCommand(async () => {
     if (password !== again) throw new BankError('the two passwords are not the same');
     const { userId } = await addStaff(username, name.join(' '), password);
     console.log(`Staff member ${userId} (${username}) added with the password you chose.`);
+  } else if ((command === 'boss' || command === 'no-boss') && username) {
+    await setBoss(username, command === 'boss');
+    console.log(`Staff member ${username} is ${command === 'boss' ? 'a boss now' : 'not a boss any more'}.`);
   } else if (command === 'close' && username) {
     await closeStaff(username);
     console.log(`Staff member ${username} is closed and logged out everywhere.`);
   } else {
-    console.error('Use: npm run staff add <username> <name>   or   npm run staff add-own <username> <name>   or   npm run staff close <username>');
+    console.error('Use: npm run staff add <username> <name>   or   npm run staff add-own <username> <name>   or   npm run staff boss|no-boss|close <username>');
     process.exitCode = 1;
   }
 });

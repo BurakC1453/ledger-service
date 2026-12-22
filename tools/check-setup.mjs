@@ -7,7 +7,7 @@ import { join } from 'node:path';
 
 const root = join(import.meta.dirname, '..');
 const NEEDED_NODE = 24; // the bank is tested on Node.js 26
-const TABLES_VERSION = 15;
+const TABLES_VERSION = 16;
 const CAN_UPGRADE_FROM = 8;
 const problems = [];
 const ok = (text) => console.log(`  OK    ${text}`);

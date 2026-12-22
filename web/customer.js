@@ -71,7 +71,7 @@ async function showSpending() {
     after.onclick = () => { month = move(1); showSpending(); };
     document.getElementById('spending').replaceChildren(...(answer.rows.length === 0 ? [el('p', { class: 'muted' }, 'Nothing was spent this month.')] : answer.rows.map((row) => {
       const most = Math.max(...answer.rows.filter((r) => r.currency === row.currency).map((r) => r.amount));
-      const name = row.category === 'cash' ? 'Cash' : CATEGORIES[row.category] ?? row.category;
+      const name = row.category === 'cash' ? 'Cash' : row.category === 'loan' ? 'Loan payments' : CATEGORIES[row.category] ?? row.category;
       return el('div', { class: 'goal' },
         el('div', { class: 'pair' }, el('span', {}, name), el('span', { class: 'amount' }, amountText(row.amount, row.currency))),
         el('progress', { class: 'spent', max: most, value: row.amount, 'aria-label': `${name}: ${amountText(row.amount, row.currency)}` }));

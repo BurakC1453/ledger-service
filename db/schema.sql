@@ -1,6 +1,6 @@
 -- =====================================================================
 -- Ledger Service: database schema
--- Written by: me in Step 1, then grown with the cases (#1-#38)
+-- Written by: me in Step 1, then grown with the cases (#1-#39)
 --
 -- Rebuild the database from this file at any time with:
 --     double-click db\reset-db.bat
@@ -11,7 +11,7 @@ PRAGMA foreign_keys = ON;
 
 -- Make this number 1 higher when the tables change (also in src/db.mjs, tools/check-setup.mjs and
 -- tools/upgrade-db.mjs), and put the change into db/upgrades/<number>.sql too, so an old bank can be upgraded
-PRAGMA user_version = 15;
+PRAGMA user_version = 16;
 
 -- Tables needed (full list of rules: README, "Golden rules"):
 --   users       username (unique, ignoring case), password hash, name (what others see),
@@ -41,6 +41,7 @@ PRAGMA user_version = 15;
 --   exchange_rates, exchanges, messages: the same (version 13)
 --   loans, loan_moves, one_time_orders: the same (version 14)
 --   staff_log: the same (version 15)
+--   bosses: the same (version 16)
 --   number (transfers, entries, interest, exchanges and loan_moves): which movement of the whole bank it was, one line for all five.
 --               Two movements can have the same time, but never the same number
 --
@@ -501,3 +502,13 @@ CREATE TABLE staff_log
 CREATE INDEX staff_log_look ON staff_log (user_id, what, id);
 CREATE TRIGGER staff_log_no_update BEFORE UPDATE ON staff_log BEGIN SELECT RAISE(ABORT, 'logs are never changed'); END;
 CREATE TRIGGER staff_log_no_delete BEFORE DELETE ON staff_log BEGIN SELECT RAISE(ABORT, 'logs are never deleted'); END;
+
+-- bosses: staff members who may decide more. until: empty = still a boss. Rows are never deleted:
+-- a bank that once had a boss doesn't go back to "everybody may do everything" when the boss leaves
+CREATE TABLE bosses
+(
+    user_id INTEGER PRIMARY KEY REFERENCES users(id),
+    since TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    until TEXT
+);
+CREATE TRIGGER bosses_no_delete BEFORE DELETE ON bosses BEGIN SELECT RAISE(ABORT, 'bosses are never deleted'); END;

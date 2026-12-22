@@ -211,6 +211,7 @@ button.link { border: 0; background: none; color: var(--accent); padding: 0; tex
 button.quiet { border: 0; background: none; color: var(--muted); padding: 0.3rem 0.4rem; font-size: 0.85rem; }
 button.quiet:hover { color: var(--ink); }
 .buttons { display: flex; gap: 0.6rem; flex-wrap: wrap; }
+.buttons .badge { align-self: center; }
 .cash .buttons { justify-content: center; margin-top: 1.25rem; }
 .pager { display: flex; gap: 0.6rem; margin-top: 0.9rem; }
 

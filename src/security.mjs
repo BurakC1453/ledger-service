@@ -1,5 +1,6 @@
 import { approve } from './approval.mjs';
 import { BankError } from './bank-error.mjs';
+import { isBoss } from './boss.mjs';
 import { checkNewPassword } from './create-user.mjs';
 import { change, db } from './db.mjs';
 import { fingerprint } from './guard.mjs';
@@ -14,7 +15,7 @@ export function me(userId, token) {
     WHERE user_id = :userId AND expires_at > datetime('now') AND started_at > datetime('now', '-8 hours')
     ORDER BY here DESC, started_at DESC
   `).all({ userId, here: fingerprint(token) });
-  return { ...user, mustChange: user.mustChange === 1, devices: devices.map(({ since, here }) => ({ since, here: here === 1 })) };
+  return { ...user, mustChange: user.mustChange === 1, boss: user.role === 'staff' && isBoss(userId), devices: devices.map(({ since, here }) => ({ since, here: here === 1 })) };
 }
 
 // A thief with the open page doesn't know the old password, so they can't lock the customer out.

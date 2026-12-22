@@ -1,3 +1,4 @@
+import { newestRows } from './account-history.mjs';
 import { BankError } from './bank-error.mjs';
 import { checkLog, nextNumber } from './check-log.mjs';
 import { change, db } from './db.mjs';
@@ -5,6 +6,7 @@ import { notify } from './notifications.mjs';
 
 // Interest per year, in hundredths of a percent: 2000 = 20%
 export const RATES = { TRY: 2000, USD: 200, EUR: 100 };
+const PAGE = 500; // so many movements are read at once
 
 const thisMonth = () => db.prepare("SELECT strftime('%Y-%m', 'now', 'localtime') AS month").get().month;
 const monthAfter = (month) => db.prepare("SELECT strftime('%Y-%m', ? || '-01', '+1 month') AS month").get(month).month;
@@ -29,32 +31,49 @@ export function makeSavings(userId, accountId, currency) {
 // earns nothing. Everything comes from the log, so it's also right when the bank was off for weeks.
 // Rounded down to whole kuruş, once per month. BigInt: balance x rate can be too big for a normal number
 function interestOf(accountId, month, rate) {
-  const moves = db.prepare(`
-    SELECT date(date, 'localtime') AS day, balance FROM (
-      SELECT number, created_date AS date, balance_after AS balance FROM entries WHERE account_id = :id
-      UNION ALL SELECT number, created_date, sender_balance_after FROM transfers WHERE sender_account_id = :id
-      UNION ALL SELECT number, created_date, receiver_balance_after FROM transfers WHERE receiver_account_id = :id
-      UNION ALL SELECT number, created_date, balance_after FROM interest WHERE account_id = :id
-      UNION ALL SELECT number, created_date, from_balance_after FROM exchanges WHERE from_account_id = :id
-      UNION ALL SELECT number, created_date, to_balance_after FROM exchanges WHERE to_account_id = :id
-    ) ORDER BY number
-  `).all({ id: accountId });
-  const { last } = db.prepare("SELECT min(date(:month || '-01', '+1 month', '-1 day'), date('now', 'localtime')) AS last").get({ month });
+  // When every day of the month starts, in UTC like the log. The last one is where the next month starts, or tomorrow
+  const starts = db.prepare(`
+    WITH RECURSIVE days(day) AS (
+      SELECT :month || '-01' UNION ALL SELECT date(day, '+1 day') FROM days WHERE day < date(:month || '-01', '+1 month') AND day <= date('now', 'localtime')
+    ) SELECT strftime('%Y-%m-%d %H:%M:%f', day, 'utc') AS start FROM days ORDER BY day
+  `).all({ month }).map((row) => row.start);
 
+  // From the newest movement back to the first one before this month: that one says how the month began.
+  // Older ones aren't read, so an old account with many movements doesn't keep everybody waiting
+  const moves = [];
   let balance = 0;
-  let next = 0; // the first movement we haven't looked at
+  for (let before = Number.MAX_SAFE_INTEGER, more = true; more;) {
+    const rows = newestRows(accountId, before, PAGE);
+    more = rows.length === PAGE;
+    for (const row of rows) {
+      if (row.date < starts[0]) {
+        balance = row.balance;
+        more = false;
+        break;
+      }
+      moves.push(row);
+    }
+    before = rows.at(-1)?.number;
+  }
+
   let sum = 0n;
-  while (next < moves.length && moves[next].day < `${month}-01`) balance = moves[next++].balance;
-  for (let number = 1; `${month}-${String(number).padStart(2, '0')}` <= last; number++) {
-    const day = `${month}-${String(number).padStart(2, '0')}`;
+  for (const end of starts.slice(1)) {
     let lowest = balance;
-    for (; next < moves.length && moves[next].day <= day; next++) {
-      balance = moves[next].balance;
+    while (moves.length > 0 && moves.at(-1).date < end) {
+      ({ balance } = moves.pop());
       lowest = Math.min(lowest, balance);
     }
     sum += BigInt(lowest);
   }
   return Number(sum * BigInt(rate) / (365n * 10_000n));
+}
+
+// For close-account.mjs, inside change(). In the first minute of a month, or when the bank was off,
+// a finished month may not be paid yet. Closing now would lose it
+export function checkInterestPaid(accountId) {
+  if (db.prepare('SELECT 1 FROM savings_accounts WHERE account_id = ? AND next_month < ?').get(accountId, thisMonth()) !== undefined) {
+    throw new BankError('the interest of last month is not paid yet, please try again in a few minutes');
+  }
 }
 
 // Pays every finished month that wasn't paid yet. The server calls this when it starts and then every minute

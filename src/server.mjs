@@ -4,6 +4,7 @@ import { accountHistory } from './account-history.mjs';
 import { approve } from './approval.mjs';
 import { addAtm, checkAtm, closeAtm, findRepeat } from './atm.mjs';
 import { BankError } from './bank-error.mjs';
+import { checkBoss } from './boss.mjs';
 import { checkAllAccounts } from './check-log.mjs';
 import { closeAccount } from './close-account.mjs';
 import { createUser } from './create-user.mjs';
@@ -462,8 +463,7 @@ app.post('/staff/exchange-rates', async (req, res) => {
 
 // Loans: who waits, who owes, and yes or no with the staff member's own password
 app.get('/staff/loans', (req, res) => {
-  staffOnly(req);
-  res.json(staffLoans());
+  res.json(staffLoans(staffOnly(req)));
 });
 app.post('/staff/loans/:id', async (req, res) => {
   const staffId = staffOnly(req);
@@ -508,9 +508,9 @@ app.post('/staff/investigations/:id/done', async (req, res) => {
   res.json({ message: 'closed' });
 });
 
-// Who of the staff did what, newest first
+// Who of the staff did what, newest first. For a boss
 app.get('/staff/log', (req, res) => {
-  staffOnly(req);
+  checkBoss(staffOnly(req));
   res.json(staffLog(req.query.before));
 });
 

@@ -453,6 +453,41 @@ On the customer's Overview: by name or note, day, amount, money in or out, in al
 
 | I chose | It could also be |
 |---|---|
-| every staff member can read the whole staff log | only a boss. But the bank has no boss role yet |
+| every staff member can read the whole staff log | only a boss. Built in the ninth round |
 | customers don't see who looked at their account | show it to them, some banks do |
 | looking at the list of accounts (with balances) isn't saved, only opening a history | save every search too, but then the list gets very long |
+
+---
+
+# Ninth round: my own mistakes, and case #39
+
+## Three mistakes I found in today's work
+
+I built seven things quickly, so I read them again before adding more.
+
+| Mistake | What could happen | Now |
+|---|---|---|
+| the interest read **every** movement a savings account ever had | with 60 000 movements the Accounts page took 44 ms instead of 4, and everybody else waits meanwhile | it reads back only to the start of the month |
+| a savings account could be closed when last month's interest wasn't paid yet | in the first minute of a month, or after the bank was off, **the customer lost a whole month of interest** | closing says "try again in a few minutes" |
+| loan payments weren't in "Where the money went" | the biggest payment of the month was missing in the chart | they have their own line |
+
+## #39 A boss
+
+| Rule | Why |
+|---|---|
+| only a boss reads the staff log | it shows what colleagues do |
+| only a boss says yes to a loan above 25.000 lira | one person alone shouldn't give away 100.000. Anybody may say no, that can't cost the bank money |
+| a boss is only made on the server (`npm run staff boss zeynep`) | otherwise a stolen staff login could make itself a boss |
+| it ends at once, without logging out | it's looked up again with every message |
+| no boss yet = everything works like before | the upgrade must not lock you out of your own bank |
+| when the last boss leaves, it does **not** go back to "everybody may" | otherwise getting rid of the boss would be a way to get more rights |
+
+**Tests:** 187 attacks now. I broke 23 of the new rules on purpose, and all 23 were noticed.
+
+## Decisions you may want to change
+
+| I chose | It could also be |
+|---|---|
+| 25.000 lira | any other amount, it's one number in `src/loans.mjs` |
+| new passwords, exchange rates and ATMs: every staff member | only a boss |
+| a boss may decide a big loan alone | two people have to say yes |
