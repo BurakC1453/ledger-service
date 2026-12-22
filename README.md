@@ -7,7 +7,7 @@ explain the code and try to break it (the "mystery game", see `HANDOFF.md`).
 **Stack:** Node.js v26 · Express 5 · SQLite (built-in `node:sqlite`) → PostgreSQL later (not in the next 1-2 months)
 
 **State (2026-12-22):** steps 1-9 and cases #1-#39 are done. 188 automatic attacks, all of them fail.
-Every new rule is also broken on purpose, one at a time, to see that a test notices (285 places for #20-#39).
+Every new rule is also broken on purpose, one at a time, to see that a test notices (296 places for #20-#39 and the one login).
 Why the pages, the new modules and the phone version are built this way: `EXPLANATION.md`.
 
 ---

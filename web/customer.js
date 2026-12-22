@@ -672,8 +672,9 @@ async function cash(type, form, requestId) {
       form.password.focus();
     }
     if (form.password) form.password.value = '';
-    if (thisAtm.get() === null) await showAtm(); // the key is too old
-    say(messageOf('atm'), error.message);
+    const tooOld = thisAtm.get() === null; // the bank refused this computer's key
+    if (tooOld) await showAtm();
+    say(messageOf('atm'), tooOld ? 'This computer is not an ATM any more. No money was moved.' : error.message);
     return !needsSameId(error);
   }
 }

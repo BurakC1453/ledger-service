@@ -491,3 +491,31 @@ I built seven things quickly, so I read them again before adding more.
 | 25.000 lira | any other amount, it's one number in `src/loans.mjs` |
 | new passwords, exchange rates and ATMs: every staff member | only a boss |
 | a boss may decide a big loan alone | two people have to say yes |
+
+---
+
+# Tenth round: what you found while testing
+
+## The ATM didn't work
+
+Three problems, all mine:
+
+| Problem | Now |
+|---|---|
+| "Make this computer this ATM" was shown only once, right after adding the ATM. Missed it = that ATM could never be used | every open ATM has a button **Use this computer** |
+| the browser kept the key of an ATM from before the bank was emptied, and still said "this computer is ATM 1" | the page asks the bank first if the key is still good |
+| a deposit with such an old key **logged the customer out** | the customer stays logged in and reads what's wrong |
+
+The bank only saves a fingerprint of the key, so it can't show the old key again. The button makes a **new** key, and the old one
+stops at once. So there are never two computers that are the same ATM. It's also saved in the list of what the staff did.
+
+## One login for everybody
+
+| Rule | Why |
+|---|---|
+| the bank looks in its own table who is staff | if the page could say "I am staff", a thief would just say it |
+| every staff page checks it again, not only the login | somebody could open the staff page's address directly |
+| a wrong password gets the same answer for customers, staff and names that don't exist | otherwise a thief could find out who works at the bank |
+| 3 wrong tries lock staff logins too | they can do more, so they need it even more |
+
+**Tests:** 188 attacks now. I broke 11 of these rules on purpose, and all 11 were noticed.
