@@ -2,29 +2,52 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0a0c18">
   <title>Ledger Bank · Staff</title>
   <link rel="stylesheet" href="/style.css">
+  <link rel="manifest" href="/app.webmanifest">
+  <link rel="icon" href="/icon-192.png">
+  <link rel="apple-touch-icon" href="/icon-192.png">
   <script type="module" src="/staff.js"></script>
 </head>
 <body class="staff">
   <header class="topbar">
     <div class="brand"><span class="logo">₺</span> Ledger Bank</div>
     <nav>
-      <button type="button" data-section="accounts">Accounts</button>
-      <button type="button" data-section="hold">Money on hold</button>
-      <button type="button" data-section="investigations">Investigations</button>
-      <button type="button" data-section="atms">ATMs</button>
-      <button type="button" data-section="check">Check the logs</button>
+      <button type="button" data-section="overview"><svg class="icon" aria-hidden="true"><use href="/icons.svg#home"></use></svg><span>Overview</span></button>
+      <button type="button" data-section="accounts"><svg class="icon" aria-hidden="true"><use href="/icons.svg#accounts"></use></svg><span>Accounts</span></button>
+      <button type="button" data-section="hold"><svg class="icon" aria-hidden="true"><use href="/icons.svg#hold"></use></svg><span>On hold</span></button>
+      <button type="button" data-section="investigations"><svg class="icon" aria-hidden="true"><use href="/icons.svg#look"></use></svg><span>Investigations</span></button>
+      <button type="button" data-section="atms"><svg class="icon" aria-hidden="true"><use href="/icons.svg#atm"></use></svg><span>ATMs</span></button>
     </nav>
     <div class="who">
       <span class="badge hold">Staff</span>
+      <button type="button" class="small round" data-section="profile" aria-label="Profile"><svg class="icon" aria-hidden="true"><use href="/icons.svg#person"></use></svg><span>Profile</span></button>
       <button type="button" id="log-out" class="small">Log out</button>
     </div>
   </header>
 
   <main>
-    <section id="accounts">
+    <section id="overview" hidden>
+      <div class="page-head"><div><h1>Overview</h1><p class="muted">The whole bank at a glance.</p></div></div>
+      <div class="message-place"></div>
+      <div id="work" class="tiles"></div>
+      <div id="totals" class="tiles"></div>
+      <div class="card">
+        <div class="card-head"><h2>Movements per day, last 30 days</h2></div>
+        <div id="chart"></div>
+      </div>
+      <div class="card gap">
+        <div class="card-head">
+          <div><h2>Check the logs</h2><p class="muted">Adds up the log of every account. It must be exactly its balance.</p></div>
+          <button type="button" id="check-button">Check every account</button>
+        </div>
+        <div id="check-result"></div>
+      </div>
+    </section>
+
+    <section id="accounts" hidden>
       <div class="page-head">
         <div><h1>Accounts</h1><p class="muted">Every customer account, and who is who behind every name.</p></div>
       </div>
@@ -67,13 +90,10 @@
       <div id="atm-list"></div>
     </section>
 
-    <section id="check" hidden>
-      <div class="page-head">
-        <div><h1>Check the logs</h1><p class="muted">Adds up the log of every account. It must be exactly its balance.</p></div>
-        <button type="button" id="check-button" class="primary">Check every account</button>
-      </div>
+    <section id="profile" hidden>
+      <div class="page-head"><div><h1>Profile</h1><p class="muted">Your password, and where you are logged in.</p></div></div>
       <div class="message-place"></div>
-      <div id="check-result"></div>
+      <div id="profile-part"></div>
     </section>
   </main>
 </body>

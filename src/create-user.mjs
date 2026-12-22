@@ -7,15 +7,18 @@ const BANK_WORDS = ['ledger', 'bank', 'banka', 'bankasi', 'admin', 'administrato
   'official', 'destek', 'guvenlik', 'resmi', 'yonetici', 'yonetim'];
 const NAME_RULE = 'name must be 2 to 50 letters, with one space between the words';
 
+// The rules for every new password, when joining and when changing it
+export function checkNewPassword(password, username, name) {
+  if (typeof password !== 'string' || password.length < 9) throw new BankError('password must be at least 9 characters');
+  if (isEasyToGuess(password, username, name)) throw new BankError('this password is too easy to guess');
+}
+
 // username: secret enough to log in with, other customers never see it
 // name: what other customers see
 // role: 'staff' only from npm run staff add. Joining on the website always makes a customer
 export async function createUser(username, password, name, role = 'customer') {
   if (typeof username !== 'string' || !/^[A-Za-z0-9]{3,20}$/.test(username)) {
     throw new BankError('username must be 3 to 20 English letters or numbers');
-  }
-  if (typeof password !== 'string' || password.length < 9) {
-    throw new BankError('password must be at least 9 characters');
   }
   if (typeof name !== 'string') throw new BankError(NAME_RULE);
   name = name.normalize('NFC');
@@ -25,7 +28,7 @@ export async function createUser(username, password, name, role = 'customer') {
   }
   const words = name.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replaceAll('ı', 'i').split(/[^a-z]+/);
   if (words.some((word) => BANK_WORDS.includes(word))) throw new BankError('this name looks like the bank, please use your own name');
-  if (isEasyToGuess(password, username, name)) throw new BankError('this password is too easy to guess');
+  checkNewPassword(password, username, name);
 
   const passwordHash = await hashPassword(password);
 

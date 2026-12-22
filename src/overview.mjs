@@ -1,0 +1,77 @@
+import { accountHistory } from './account-history.mjs';
+import { db } from './db.mjs';
+
+const DAYS = 30; // today and the 29 days before it
+const LATEST = 8;
+
+// The first moment of those 30 days, on the bank's own clock (the log is written in UTC)
+const firstDay = `strftime('%Y-%m-%d %H:%M:%f', 'now', 'localtime', 'start of day', '-${DAYS - 1} days', 'utc')`;
+const today = () => db.prepare("SELECT date('now', 'localtime') AS day").get().day;
+
+// The customer's first page: what came in and went out per day, and the newest movements of all accounts.
+// Money between the customer's own accounts is not in or out, and a jammed withdrawal never happened
+export function overview(userId) {
+  const days = db.prepare(`
+    WITH mine AS (SELECT id, currency FROM accounts WHERE user_id = :userId),
+    since AS (SELECT ${firstDay} AS t),
+    moves AS (
+      SELECT currency, entries.created_date AS date, amount AS moneyIn, 0 AS moneyOut
+      FROM mine JOIN entries ON account_id = mine.id
+      WHERE type = 'deposit' AND entries.created_date >= (SELECT t FROM since)
+      UNION ALL
+      SELECT currency, entries.created_date, 0, amount
+      FROM mine JOIN entries ON account_id = mine.id JOIN withdrawals ON entry_id = entries.id
+      WHERE state <> 'jammed' AND entries.created_date >= (SELECT t FROM since)
+      UNION ALL
+      SELECT currency, created_date, amount, 0 FROM mine JOIN transfers ON receiver_account_id = mine.id
+      WHERE sender_account_id NOT IN (SELECT id FROM mine) AND created_date >= (SELECT t FROM since)
+      UNION ALL
+      SELECT currency, created_date, 0, amount FROM mine JOIN transfers ON sender_account_id = mine.id
+      WHERE receiver_account_id NOT IN (SELECT id FROM mine) AND created_date >= (SELECT t FROM since)
+    )
+    SELECT currency, date(date, 'localtime') AS day, SUM(moneyIn) AS moneyIn, SUM(moneyOut) AS moneyOut
+    FROM moves GROUP BY currency, day ORDER BY currency, day
+  `).all({ userId });
+
+  // At most 10 accounts with 20 rows each. The number says which movement of the whole bank was newer;
+  // it stays here, or customers could count how busy the bank is
+  const latest = db.prepare('SELECT id, currency FROM accounts WHERE user_id = ?').all(userId)
+    .flatMap(({ id, currency }) => accountHistory(id, undefined, true).rows.map((row) => ({ ...row, accountId: id, currency })))
+    .sort((a, b) => b.number - a.number)
+    .slice(0, LATEST)
+    .map(({ accountId, currency, type, name, amount, date, state }) => ({ accountId, currency, type, name, amount, date, state }));
+
+  return { today: today(), days, latest };
+}
+
+// People this customer sent money to before, newest first. They typed these numbers themselves,
+// so nothing new is told. Accounts that can't get money any more are left out
+export function recipients(userId) {
+  return db.prepare(`
+    SELECT other.id AS accountId, users.name, other.currency FROM accounts AS mine
+    JOIN transfers ON sender_account_id = mine.id
+    JOIN accounts AS other ON other.id = receiver_account_id
+    JOIN users ON users.id = other.user_id
+    WHERE mine.user_id = :userId AND other.user_id <> :userId AND other.status = 'active' AND users.status = 'active'
+    GROUP BY other.id ORDER BY MAX(transfers.number) DESC LIMIT 8
+  `).all({ userId });
+}
+
+// The staff's first page: the whole bank at a glance
+export function staffOverview() {
+  const count = (sql) => db.prepare(`SELECT COUNT(*) AS n FROM ${sql}`).get().n;
+  return {
+    today: today(),
+    customers: count("users WHERE role = 'customer' AND status = 'active'"),
+    accounts: count("accounts WHERE status = 'active'"),
+    atms: count("atms WHERE status = 'active'"),
+    waiting: count("withdrawals WHERE state = 'waiting'"),
+    investigations: count("investigations WHERE state = 'open'"),
+    totals: db.prepare(`SELECT currency, SUM(status = 'active') AS accounts, SUM(balance) AS balance FROM accounts GROUP BY currency ORDER BY currency <> 'TRY', currency`).all(),
+    days: db.prepare(`
+      SELECT date(date, 'localtime') AS day, COUNT(*) AS movements FROM (
+        SELECT created_date AS date FROM entries UNION ALL SELECT created_date FROM transfers
+      ) WHERE date >= ${firstDay} GROUP BY day ORDER BY day
+    `).all(),
+  };
+}

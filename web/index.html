@@ -2,9 +2,13 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0a0c18">
   <title>Ledger Bank · Log in</title>
   <link rel="stylesheet" href="/style.css">
+  <link rel="manifest" href="/app.webmanifest">
+  <link rel="icon" href="/icon-192.png">
+  <link rel="apple-touch-icon" href="/icon-192.png">
   <script type="module" src="/login.js"></script>
 </head>
 <body class="login-page">
@@ -46,6 +50,7 @@
       </form>
       <p class="muted center">Already a customer? <button type="button" class="link" id="show-login">Log in</button></p>
     </div>
+    <p class="center"><button type="button" class="small" id="install" hidden>Install as an app</button></p>
   </main>
 </body>
 </html>

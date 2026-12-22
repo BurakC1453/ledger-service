@@ -36,8 +36,17 @@ export function accountOwner(accountId) {
   return owner;
 }
 
+// cash: per currency, how much people put in and how much came out (on hold counts as out, jammed doesn't).
+// The bank doesn't know how much was inside when the machine was filled, so this is only the change
 export function listAtms() {
-  return db.prepare('SELECT id, place, status, created_date AS date FROM atms ORDER BY id').all();
+  const cash = db.prepare(`
+    SELECT atm_id, currency, SUM(CASE WHEN type = 'deposit' THEN amount ELSE 0 END) AS cashIn,
+      SUM(CASE WHEN type = 'withdrawal' AND state <> 'jammed' THEN amount ELSE 0 END) AS cashOut
+    FROM entries JOIN accounts ON accounts.id = account_id LEFT JOIN withdrawals ON entry_id = entries.id
+    GROUP BY atm_id, currency ORDER BY currency DESC
+  `).all();
+  return db.prepare('SELECT id, place, status, created_date AS date FROM atms ORDER BY id').all()
+    .map((atm) => ({ ...atm, cash: cash.filter((row) => row.atm_id === atm.id).map(({ currency, cashIn, cashOut }) => ({ currency, cashIn, cashOut })) }));
 }
 
 // Staff is only made on the server: npm run staff add. The password is made up by the bank and shown once,

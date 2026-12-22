@@ -5,6 +5,7 @@ import { approve } from './approval.mjs';
 import { addAtm, checkAtm, closeAtm, findRepeat } from './atm.mjs';
 import { BankError } from './bank-error.mjs';
 import { checkAllAccounts } from './check-log.mjs';
+import { closeAccount } from './close-account.mjs';
 import { createUser } from './create-user.mjs';
 import { db } from './db.mjs';
 import { closeInvestigation, deposit, openInvestigations } from './deposit.mjs';
@@ -12,7 +13,10 @@ import { checkOwner, checkSession, endAllSessions, endSession, findSession, star
 import { floodLimit, readLimit } from './limits.mjs';
 import { limitTries, login } from './login.mjs';
 import { openAccount } from './open-account.mjs';
+import { overview, recipients, staffOverview } from './overview.mjs';
+import { changePassword, endOtherSessions, me } from './security.mjs';
 import { accountOwner, findAccounts, listAtms, numberFrom } from './staff.mjs';
+import { statement } from './statement.mjs';
 import { transfer } from './transfer.mjs';
 import { withdraw } from './withdraw.mjs';
 import { atmResult, finishWithdrawal, waitingWithdrawals } from './withdrawal-result.mjs';
@@ -88,8 +92,8 @@ app.post('/users', async (req, res) => {
 // Log in. as: 'staff' for the staff entry, anything else is the customer entry
 app.post('/sessions', async (req, res) => {
   const role = req.body.as === 'staff' ? 'staff' : 'customer';
-  const userId = await login(req.body.username, req.body.password, req.ip, role);
-  res.status(201).json({ token: await startSession(userId), role });
+  const user = await login(req.body.username, req.body.password, req.ip, role);
+  res.status(201).json({ token: await startSession(user), role });
 });
 
 // Log out
@@ -104,6 +108,36 @@ app.delete('/sessions', async (req, res) => {
 app.delete('/sessions/all', async (req, res) => {
   await endAllSessions(checkSession(tokenFrom(req), null));
   res.json({ message: 'logged out everywhere' });
+});
+
+// Log out everywhere except here
+app.delete('/sessions/others', async (req, res) => {
+  const token = tokenFrom(req);
+  await endOtherSessions(checkSession(token, null), token);
+  res.json({ message: 'the other devices are logged out' });
+});
+
+// Who am I, and on which devices am I logged in? Customers and staff
+app.get('/me', (req, res) => {
+  const token = tokenFrom(req);
+  res.json(me(checkSession(token, null), token));
+});
+
+// Change my password: oldPassword, newPassword. Every other device is logged out
+app.post('/password', async (req, res) => {
+  const token = tokenFrom(req);
+  await changePassword(checkSession(token, null), token, req.body.oldPassword, req.body.newPassword);
+  res.json({ message: 'the password is changed' });
+});
+
+// The first page: in and out per day, and the newest movements of all my accounts
+app.get('/overview', (req, res) => {
+  res.json(overview(checkSession(tokenFrom(req))));
+});
+
+// People I sent money to before
+app.get('/recipients', (req, res) => {
+  res.json(recipients(checkSession(tokenFrom(req))));
 });
 
 // Open an account
@@ -131,6 +165,23 @@ app.get('/accounts/:id/history', (req, res) => {
   const accountId = Number(req.params.id);
   checkOwner(userId, accountId);
   res.json(accountHistory(accountId, req.query.before));
+});
+
+// A statement: /accounts/1/statement?from=2026-12-01&to=2026-12-31
+app.get('/accounts/:id/statement', (req, res) => {
+  const userId = checkSession(tokenFrom(req));
+  const accountId = numberFrom(req.params.id);
+  checkOwner(userId, accountId);
+  res.json(statement(accountId, req.query.from, req.query.to));
+});
+
+// Close an empty account
+app.post('/accounts/:id/close', async (req, res) => {
+  const userId = checkSession(tokenFrom(req));
+  const accountId = numberFrom(req.params.id);
+  checkOwner(userId, accountId);
+  await closeAccount(accountId);
+  res.json({ message: 'closed' });
 });
 
 // Send money. Above 1000 in 24 hours the customer has to type the password too
@@ -176,6 +227,12 @@ app.post('/withdrawals/result', async (req, res) => {
 // ---------- The staff: the same work as the commands on the server, with a staff login ----------
 
 const staffOnly = (req) => checkSession(tokenFrom(req), 'staff');
+
+// The whole bank at a glance
+app.get('/staff/overview', (req, res) => {
+  staffOnly(req);
+  res.json(staffOverview());
+});
 
 // Accounts by number, owner's name or username: /staff/accounts?search=yilmaz
 app.get('/staff/accounts', (req, res) => {

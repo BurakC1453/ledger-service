@@ -72,3 +72,17 @@ joinForm.addEventListener('submit', async (event) => {
     say(loginMessage, `Welcome! You joined, but please log in: ${error.message}`);
   }
 });
+
+// Chrome and Edge tell the page when it can become an app with its own icon and window
+const install = document.getElementById('install');
+let installer = null;
+window.addEventListener('beforeinstallprompt', (event) => {
+  event.preventDefault();
+  installer = event;
+  install.hidden = false;
+});
+install.addEventListener('click', async () => {
+  install.hidden = true;
+  await installer?.prompt();
+  installer = null;
+});

@@ -1,5 +1,5 @@
-/* Ledger Bank, for a PC screen: a classic bank layout in black, dark blue and purple.
-   The phone version comes later */
+/* Ledger Bank: a classic bank layout in black, dark blue and purple.
+   Below 760 px (a phone) the menu moves to the bottom and tables become cards, see the end */
 
 :root {
   color-scheme: dark;
@@ -246,3 +246,146 @@ body.login-page { display: flex; align-items: center; justify-content: center; }
 .tab:hover { background: none; color: var(--ink); }
 .tab.active { background: var(--raise); color: var(--ink); font-weight: 600; box-shadow: 0 1px 0 var(--line-strong) inset; }
 .login-card p.center { margin: 1.25rem 0 0; font-size: 0.9rem; }
+
+/* ---------- Icons, chips, charts, boxes ---------- */
+
+.icon { width: 1.25rem; height: 1.25rem; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; vertical-align: middle; flex: none; }
+.topbar nav button { display: flex; align-items: center; gap: 0.5rem; }
+button.round { display: inline-flex; align-items: center; gap: 0.4rem; }
+button.round.active { border-color: var(--accent); color: var(--accent); }
+.chips { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+form .chips:not(:empty) { margin-bottom: 1rem; }
+.chip { padding: 0.3rem 0.75rem; border-radius: 999px; font-size: 0.85rem; color: var(--muted); }
+.chip.active, .chip:hover { color: var(--ink); border-color: var(--accent); background: var(--accent-soft); }
+#details, #history { scroll-margin-top: 80px; }
+.card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; }
+.card-head h2, .card-head p { margin: 0; }
+.gap { margin-top: 1.25rem; }
+.stack { display: grid; gap: 1.25rem; min-width: 0; }
+.above { margin-top: 1rem; }
+.small-text { font-size: 0.85rem; }
+.buttons.right { justify-content: flex-end; }
+.line { display: block; }
+.tiles.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.tiles.four .value { font-size: 1.2rem; }
+.tile .note.plain { color: var(--muted); }
+button.tile { display: block; text-align: left; white-space: normal; }
+button.tile span { display: block; }
+button.tile .note { color: var(--muted); }
+button.tile.todo { border-color: rgb(245 185 74 / 0.5); }
+button.tile.todo .note { color: var(--hold); }
+dl { display: grid; grid-template-columns: auto 1fr; gap: 0.5rem 1.5rem; margin: 0; }
+dt { color: var(--muted); }
+dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
+
+/* Blue = in, orange = out: also different for people who can't tell red from green */
+.legend { display: flex; gap: 1.25rem; font-size: 0.85rem; color: var(--muted); margin-bottom: 0.5rem; }
+.key.moneyIn, .key.moneyOut { display: inline-block; width: 0.7rem; height: 0.7rem; border-radius: 3px; margin: 0 0.4rem 0 0; padding: 0; border: 0; }
+.key.moneyIn { background: #5b78ff; }
+.key.moneyOut { background: #d9822b; }
+.chart-box { position: relative; height: 200px; }
+.chart-box svg { display: block; }
+.bar.moneyIn, .bar.movements { fill: #5b78ff; }
+.bar.moneyOut { fill: #d9822b; }
+.zero { stroke: var(--line-strong); }
+.tick { fill: var(--muted); font-size: 12px; }
+.column { fill: transparent; }
+.column:hover { fill: rgb(139 124 246 / 0.10); }
+.chart-tip { position: absolute; top: 0; pointer-events: none; display: grid; padding: 0.45rem 0.7rem; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--raise); font-size: 0.8rem; white-space: nowrap; }
+details { margin-top: 0.75rem; color: var(--muted); font-size: 0.9rem; }
+summary { cursor: pointer; }
+details .table-box { margin-top: 0.6rem; max-height: 260px; overflow: auto; }
+
+dialog { width: min(420px, calc(100vw - 2rem)); color: var(--ink); box-shadow: 0 30px 80px rgb(0 0 0 / 0.6); }
+dialog::backdrop { background: rgb(3 4 10 / 0.7); }
+dialog .pair { display: flex; justify-content: space-between; gap: 1rem; margin: 0.4rem 0; }
+dialog .buttons { justify-content: flex-end; margin-top: 1.5rem; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+form.inline label { margin: 0; }
+form.inline label input { margin-top: 0.35rem; }
+form.inline { align-items: flex-end; }
+
+/* A middle-sized window: the menu keeps its words, the icons go */
+@media (max-width: 1100px) and (min-width: 761px) {
+  .topbar { gap: 1rem; padding: 0 1rem; }
+  .topbar nav .icon, .topbar .who .badge { display: none; }
+  .topbar nav button { padding: 0 0.6rem; }
+}
+
+/* ---------- The phone ---------- */
+
+@media (max-width: 760px) {
+  .topbar { height: calc(56px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) 1rem 0; gap: 0.5rem; backdrop-filter: none; background: #0a0c18; }
+  .who { gap: 0.5rem; }
+  .who .badge { display: none; }
+  .who button { min-height: 40px; }
+  /* The menu sits at the bottom, where the thumb is */
+  .topbar nav {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
+    height: calc(62px + env(safe-area-inset-bottom)); padding-bottom: env(safe-area-inset-bottom);
+    background: #0a0c18; border-top: 1px solid var(--line); gap: 0;
+  }
+  .topbar nav button { flex: 1 1 0; min-width: 0; flex-direction: column; justify-content: center; gap: 0.2rem; padding: 0; font-size: 0.72rem; }
+  .topbar nav button.active { color: var(--accent); }
+  .topbar nav button.active::after { top: -1px; bottom: auto; }
+
+  main { padding: 1.25rem 1rem calc(90px + env(safe-area-inset-bottom)); }
+  h1 { font-size: 1.35rem; }
+  .page-head { flex-direction: column; align-items: stretch; margin-bottom: 1rem; }
+  .page-head .buttons button { flex: 1; }
+  .two { grid-template-columns: minmax(0, 1fr); }
+  .tiles { grid-template-columns: minmax(0, 1fr); gap: 0.6rem; }
+  .tiles.four, #work { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tiles.four .value { font-size: 1.05rem; }
+  .card { padding: 1.1rem; }
+  .card-head { flex-wrap: wrap; }
+  form.inline { flex-wrap: wrap; margin: 0.75rem 0; }
+  form.inline input, form.inline label { flex: 1 1 8rem; min-width: 0; }
+  /* 16 px, or an iPhone zooms in when you tap a field. 44 px is what a finger hits safely */
+  input, select { font-size: 16px; min-height: 44px; }
+  button { min-height: 44px; }
+  button.link { min-height: 0; }
+  .chip, button.small { min-height: 38px; }
+  form.card > button[type=submit] { width: 100%; }
+
+  /* Every row of a table becomes a small card with its own labels */
+  .table-box:not(.plain) { border: 0; background: none; border-radius: 0; }
+  .table-box:not(.plain) table, .table-box:not(.plain) tbody { display: block; }
+  .table-box:not(.plain) thead { display: none; }
+  .table-box:not(.plain) tr { display: block; padding: 0.6rem 0.9rem; margin-bottom: 0.6rem; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+  .table-box:not(.plain) td { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 0.3rem 0; border: 0; text-align: right; }
+  .table-box:not(.plain) td::before { content: attr(data-label); color: var(--muted); font-size: 0.8rem; text-align: left; }
+  .table-box:not(.plain) td:empty { display: none; }
+  .table-box:not(.plain) td.end { padding-top: 0.6rem; }
+  .table-box:not(.plain) td.end::before { content: none; }
+  .table-box:not(.plain) td.end > * { flex: 1; }
+  .table-box:not(.plain) td.end .buttons button { flex: 1; }
+
+  /* Movements: what and how much, then who and the balance, then when */
+  .table-box.moves tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 1rem; align-items: center; }
+  .table-box.moves td { display: block; padding: 0.1rem 0; grid-column: 1; text-align: left; font-size: 0.85rem; color: var(--muted); }
+  .table-box.moves td::before { content: none; }
+  .table-box.moves td[data-label="What"] { order: 1; font-size: 1rem; font-weight: 600; color: var(--ink); }
+  .table-box.moves td[data-label="Amount"] { order: 2; grid-column: 2; text-align: right; font-size: 1rem; }
+  .table-box.moves td[data-label="From / to"] { order: 3; }
+  .table-box.moves td[data-label="Balance after"] { order: 4; grid-column: 2; text-align: right; }
+  .table-box.moves td[data-label="Balance after"] .amount { font-weight: 400; }
+  .table-box.moves td[data-label="Date"] { order: 5; }
+  .table-box.moves td[data-label="Account"], .table-box.moves td[data-label="State"] { order: 6; grid-column: 2; text-align: right; }
+  .table-box.moves td[data-label="State"] { order: 7; }
+  .table-box.moves td[data-label="#"] { display: none; }
+
+  body.login-page { align-items: flex-start; }
+  .login-card { flex: 1 1 auto; width: 100%; min-height: 100vh; min-height: 100dvh; padding: calc(2.5rem + env(safe-area-inset-top)) 1.25rem 2rem; border: 0; border-radius: 0; box-shadow: none; }
+}
+
+/* ---------- A printed statement: black on white, only the statement ---------- */
+
+@media print {
+  :root { --ink: #000; --muted: #444; --line: #bbb; --good: #000; --bad: #000; --hold: #000; --panel: #fff; --panel-2: #fff; color-scheme: light; }
+  body { background: #fff; }
+  .topbar, .page-head, .no-print, #account-list, .message-place { display: none !important; }
+  main { padding: 0; max-width: none; }
+  tr { break-inside: avoid; }
+}

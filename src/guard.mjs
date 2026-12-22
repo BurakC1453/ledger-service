@@ -7,13 +7,17 @@ export function fingerprint(secret) {
   return createHash('sha256').update(secret).digest('hex');
 }
 
-// After a correct login: make a token and save only its fingerprint
-export async function startSession(userId) {
+// After a correct login: make a token and save only its fingerprint.
+// passwordHash: the password that was checked. If it was changed in the meantime, the old one opens nothing
+export async function startSession({ userId, passwordHash }) {
   const token = randomBytes(32).toString('hex');
   await change(() => {
     db.exec("DELETE FROM sessions WHERE expires_at <= datetime('now')");
-    db.prepare("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, datetime('now', '+5 minutes'))")
-      .run(fingerprint(token), userId);
+    const { changes } = db.prepare(`
+      INSERT INTO sessions (token_hash, user_id, expires_at)
+      SELECT ?, id, datetime('now', '+5 minutes') FROM users WHERE id = ? AND password_hash = ?
+    `).run(fingerprint(token), userId, passwordHash);
+    if (changes === 0) throw new BankError('the password was just changed, please log in again', 401);
   });
   return token;
 }

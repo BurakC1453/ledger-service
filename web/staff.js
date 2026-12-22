@@ -1,14 +1,35 @@
-import { amountText, ask, badge, el, logOut, menu, needLogin, say, stateBadge, table, thisAtm, when } from './api.js';
+import { amountText, ask, badge, el, logOut, menu, needLogin, say, stateBadge, sure, table, thisAtm, when } from './api.js';
+import { dayChart } from './chart.js';
+import { showProfile } from './profile.js';
 
 needLogin('staff');
 
 const messageOf = (section) => document.querySelector(`#${section} .message-place`);
-// The staff decides with money: one more "are you sure?" before it happens
-const sure = (question) => window.confirm(question);
 const OUT = ['sent', 'withdrawal'];
 const WHAT = { sent: 'Sent', received: 'Received', deposit: 'Deposit', withdrawal: 'Withdrawal', 'money back': 'Money back' };
 // A person with the numbers behind the name: the name, then "user 2 · ali" under it
 const person = (name, ...ids) => el('span', {}, name, el('span', { class: 'sub' }, ids.filter(Boolean).join(' · ')));
+
+// ---------- Overview ----------
+
+async function showOverview() {
+  try {
+    const bank = await ask('GET', '/staff/overview');
+    // Work first: what waits for the staff. A click opens that page
+    const work = (label, count, section) => el('button', { type: 'button', class: `tile ${count > 0 ? 'todo' : ''}`, onclick: () => open(section) },
+      el('span', { class: 'label' }, label), el('span', { class: 'value' }, count), el('span', { class: 'note' }, count > 0 ? 'waiting for you' : 'nothing to do'));
+    document.getElementById('work').replaceChildren(
+      work('Money on hold', bank.waiting, 'hold'),
+      work('Open investigations', bank.investigations, 'investigations'));
+    const tile = (label, value, note) => el('div', { class: 'tile' }, el('div', { class: 'label' }, label), el('div', { class: 'value' }, value), el('div', { class: 'note plain' }, note));
+    document.getElementById('totals').replaceChildren(
+      tile('Customers', bank.customers, `${bank.accounts} open accounts · ${bank.atms} ATMs`),
+      ...bank.totals.map((t) => tile(`All ${t.currency} together`, amountText(t.balance, t.currency), `${t.accounts} ${t.accounts === 1 ? 'account' : 'accounts'}`)));
+    dayChart(document.getElementById('chart'), { today: bank.today, rows: bank.days, series: [{ key: 'movements', name: 'Movements' }], text: String });
+  } catch (error) {
+    say(messageOf('overview'), error.message);
+  }
+}
 
 // ---------- Accounts and who is who ----------
 
@@ -44,16 +65,16 @@ async function showHistory(accountId, before) {
         ['Date', (r) => when(r.date)],
         ['What', (r) => WHAT[r.type] ?? r.type],
         ['From / to', (r) => (r.otherUser === null ? `ATM ${r.atm}` : person(r.name, `user ${r.otherUser}`, `account ${r.otherAccount}`))],
-        ['', (r) => (r.state ? stateBadge(r.state) : '')],
+        ['State', (r) => (r.state ? stateBadge(r.state) : '')],
         ['Amount', (r) => el('span', { class: `amount ${OUT.includes(r.type) ? 'out' : 'in'}` },
           `${OUT.includes(r.type) ? '−' : '+'}${amountText(r.amount, owner.currency)}`), 'num'],
         ['Balance after', (r) => el('span', { class: 'amount' }, amountText(r.balance, owner.currency)), 'num'],
-      ], 'Nothing happened on this account yet.'),
+      ], 'Nothing happened on this account yet.', 'moves'),
       el('div', { class: 'pager' },
         before ? el('button', { type: 'button', class: 'small', onclick: () => showHistory(accountId) }, 'Newest') : '',
         next ? el('button', { type: 'button', class: 'small', onclick: () => showHistory(accountId, next) }, 'Older') : ''),
     );
-    place.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    place.scrollIntoView();
   } catch (error) {
     say(messageOf('accounts'), error.message);
   }
@@ -75,7 +96,7 @@ async function showHold() {
       ['Since', (w) => when(w.date)],
       ['ATM', (w) => person(`ATM ${w.atm_id}`, w.place)],
       ['Account', (w) => `No. ${w.account_id}`],
-      ['Amount', (w) => el('span', { class: 'amount hold' }, amountText(w.amount)), 'num'],
+      ['Amount', (w) => el('span', { class: 'amount hold' }, amountText(w.amount, w.currency)), 'num'],
       ['', (w) => el('div', { class: 'buttons' },
         el('button', { type: 'button', class: 'small', onclick: () => decide(w, 'paid') }, 'The cash came out'),
         el('button', { type: 'button', class: 'small danger', onclick: () => decide(w, 'jammed') }, 'Still inside: give it back')), 'end'],
@@ -86,10 +107,11 @@ async function showHold() {
 }
 
 async function decide(withdrawal, result) {
-  const question = result === 'paid'
-    ? `You counted ATM ${withdrawal.atm_id}: the ${amountText(withdrawal.amount)} of withdrawal ${withdrawal.id} came out?`
-    : `You counted ATM ${withdrawal.atm_id}: the ${amountText(withdrawal.amount)} of withdrawal ${withdrawal.id} is still inside? The customer gets it back.`;
-  if (!sure(question)) return;
+  const paid = result === 'paid';
+  if (!await sure(paid ? 'The cash came out?' : 'The cash is still inside?', [
+    ['Withdrawal', `No. ${withdrawal.id}`], ['ATM', `${withdrawal.atm_id} · ${withdrawal.place}`], ['Amount', amountText(withdrawal.amount, withdrawal.currency)],
+    `Only after you counted the machine. ${paid ? 'The customer paid this money.' : 'The customer gets the money back.'} This can't be changed later.`,
+  ], paid ? 'It came out' : 'Give it back', !paid)) return;
   try {
     await ask('POST', `/staff/withdrawals/${withdrawal.id}`, { result });
     say(messageOf('hold'), `Withdrawal ${withdrawal.id}: ${result === 'paid' ? 'the cash came out' : 'the customer got the money back'}.`, 'good');
@@ -120,7 +142,7 @@ async function showInvestigations() {
 }
 
 async function finish(investigation) {
-  if (!sure(`Investigation ${investigation.id} of ${investigation.name} is finished?`)) return;
+  if (!await sure('Investigation finished?', [['No.', investigation.id], ['Customer', investigation.name]], 'Finished')) return;
   try {
     await ask('POST', `/staff/investigations/${investigation.id}/done`);
     say(messageOf('investigations'), `Investigation ${investigation.id} is closed.`, 'good');
@@ -140,6 +162,10 @@ function showThisAtm() {
       el('button', { type: 'button', class: 'link', onclick: () => { thisAtm.forget(); showAtms(); } }, 'Stop being an ATM')]));
 }
 
+// One line per currency. The bank doesn't know how much was inside when the machine was filled
+const cashLines = (cash, which) => (cash.length === 0 ? el('span', { class: 'muted' }, '–')
+  : el('span', {}, cash.map((row) => el('span', { class: 'line amount' }, amountText(row[which], row.currency)))));
+
 async function showAtms() {
   showThisAtm();
   try {
@@ -149,6 +175,8 @@ async function showAtms() {
       ['ATM', (a) => el('strong', {}, `ATM ${a.id}`)],
       ['Place', (a) => a.place],
       ['Since', (a) => when(a.date)],
+      ['Cash in', (a) => cashLines(a.cash, 'cashIn'), 'num'],
+      ['Cash out', (a) => cashLines(a.cash, 'cashOut'), 'num'],
       ['Status', (a) => el('span', {}, stateBadge(a.status), String(a.id) === here ? [' ', badge('this computer', 'accent')] : '')],
       ['', (a) => (a.status === 'active' ? el('button', { type: 'button', class: 'small danger', onclick: () => closeAtm(a) }, 'Close (stolen or broken)') : ''), 'end'],
     ], 'No ATMs yet.'));
@@ -158,7 +186,7 @@ async function showAtms() {
 }
 
 async function closeAtm(atm) {
-  if (!sure(`Close ATM ${atm.id} (${atm.place})? Its key stops working at once.`)) return;
+  if (!await sure(`Close ATM ${atm.id}?`, [['Place', atm.place], 'Its key stops working at once, and it can never open again.'], 'Close it', true)) return;
   try {
     await ask('POST', `/staff/atms/${atm.id}/close`);
     if (thisAtm.get()?.id === String(atm.id)) thisAtm.forget();
@@ -199,14 +227,16 @@ document.getElementById('atm-form').addEventListener('submit', async (event) => 
 // ---------- Check ----------
 
 document.getElementById('check-button').addEventListener('click', async () => {
+  const place = document.getElementById('check-result');
   try {
     const { checked, wrong } = await ask('GET', '/staff/check');
-    say(messageOf('check'), `${checked} accounts checked, ${wrong.length} wrong.`, wrong.length === 0 ? 'good' : 'bad');
-    document.getElementById('check-result').replaceChildren(...wrong.map((line) => el('p', { class: 'message bad' }, line)));
+    place.replaceChildren(
+      el('p', { class: `message ${wrong.length === 0 ? 'good' : 'bad'}` }, `${checked} accounts checked, ${wrong.length} wrong.`),
+      ...wrong.map((line) => el('p', { class: 'message bad' }, line)));
   } catch (error) {
-    say(messageOf('check'), error.message);
+    say(place, error.message);
   }
 });
 
-menu({ accounts: showAccounts, hold: showHold, investigations: showInvestigations, atms: showAtms }, 'accounts');
+const open = menu({ overview: showOverview, accounts: showAccounts, hold: showHold, investigations: showInvestigations, atms: showAtms, profile: showProfile }, 'overview');
 document.getElementById('log-out').addEventListener('click', () => logOut());

@@ -27,12 +27,25 @@ export class BankAnswer extends Error {
   }
 }
 
+// The bank forgets a login after 5 quiet minutes. The page leaves too, so no balance stays on the screen
+// of somebody who walked away
+const QUIET_MS = 5 * 60_000;
+let lastMessage = Date.now();
+export function leaveWhenQuiet() {
+  setInterval(() => {
+    if (Date.now() - lastMessage < QUIET_MS) return;
+    login.forget();
+    location.href = `/?out=${encodeURIComponent('5 quiet minutes, please log in again')}`;
+  }, 5000);
+}
+
 // One message to the bank. A run-out login sends the person back to the login page
 export async function ask(method, path, body, { atmKey } = {}) {
   const headers = {};
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (login.token) headers.Authorization = `Bearer ${login.token}`;
   if (atmKey) headers['Atm-Key'] = atmKey;
+  lastMessage = Date.now();
   let answer;
   try {
     answer = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -50,6 +63,10 @@ export async function ask(method, path, body, { atmKey } = {}) {
 
 // Every receipt number is new. A message sent again on purpose (with the password) keeps its number
 export const newRequestId = () => crypto.randomUUID();
+
+// After an error: may the next try get a new receipt number? Not when the answer got lost (the bank may have
+// done it already, so only the same number is safe), and not when the bank only wants the password first
+export const needsSameId = (error) => error.status === 0 || error.status >= 500 || error.status === 403;
 
 // "12,50" or "12.50" -> 1250 kuruş. Only whole numbers, never a double (golden rule 1)
 export function parseMoney(text) {
@@ -109,11 +126,12 @@ export function el(tag, attributes = {}, ...children) {
 
 // A table from rows: columns = [['Header', (row) => cell, 'num' or 'end'], ...]
 // 'num' = a number, right-aligned; 'end' = buttons at the right end
-export function table(rows, columns, empty = 'Nothing here yet.') {
+// look: 'moves' = movements of money, on a phone two or three short lines each
+export function table(rows, columns, empty = 'Nothing here yet.', look = '') {
   if (rows.length === 0) return el('div', { class: 'empty' }, empty);
-  return el('div', { class: 'table-box' }, el('table', {},
+  return el('div', { class: `table-box ${look}` }, el('table', {},
     el('thead', {}, el('tr', {}, columns.map(([header, , kind]) => el('th', { class: kind }, header)))),
-    el('tbody', {}, rows.map((row) => el('tr', {}, columns.map(([, cell, kind]) => el('td', { class: kind }, cell(row))))))));
+    el('tbody', {}, rows.map((row) => el('tr', {}, columns.map(([header, cell, kind]) => el('td', { class: kind, 'data-label': header }, cell(row))))))));
 }
 
 // A short message at the top of a section: kind = 'good' or 'bad'
@@ -121,17 +139,47 @@ export function say(place, text, kind = 'bad') {
   place.replaceChildren(text ? el('p', { class: `message ${kind}` }, text) : '');
 }
 
-// Side menu: shows one section at a time
-export function menu(sections, open) {
-  const buttons = document.querySelectorAll('nav [data-section]');
-  const show = (name) => {
-    for (const button of buttons) button.classList.toggle('active', button.dataset.section === name);
+// "Are you sure?" in the bank's own look. true only after the yes button; Escape and Cancel are no
+export function sure(title, lines = [], yes = 'Yes', danger = false) {
+  return new Promise((resolve) => {
+    const answer = (yesOrNo) => { box.remove(); resolve(yesOrNo); };
+    const box = el('dialog', { class: 'card' },
+      el('h2', {}, title),
+      lines.map((line) => (Array.isArray(line) ? el('p', { class: 'pair' }, el('span', { class: 'muted' }, line[0]), el('strong', {}, line[1])) : el('p', {}, line))),
+      el('div', { class: 'buttons' },
+        el('button', { type: 'button', onclick: () => answer(false) }, 'Cancel'),
+        el('button', { type: 'button', class: danger ? 'danger' : 'primary', onclick: () => answer(true) }, yes)));
+    box.addEventListener('close', () => answer(false)); // Escape, or the back gesture of a phone
+    document.body.append(box);
+    box.showModal();
+  });
+}
+
+// The menu: shows one section at a time. The section is in the address (#/send), so the back button
+// of the browser or the phone goes to the section before, and a reload stays where you are
+export function menu(sections, first) {
+  const buttons = document.querySelectorAll('[data-section]');
+  const show = () => {
+    const wanted = location.hash.slice(2);
+    const name = Object.hasOwn(sections, wanted) ? wanted : first;
+    for (const button of buttons) {
+      button.classList.toggle('active', button.dataset.section === name);
+      if (button.dataset.section === name) button.setAttribute('aria-current', 'page');
+      else button.removeAttribute('aria-current');
+    }
     for (const section of document.querySelectorAll('main > section')) section.hidden = section.id !== name;
-    sections[name]?.();
+    document.querySelector(`#${name} .message-place`).replaceChildren(); // old news
+    window.scrollTo(0, 0);
+    sections[name]();
   };
-  for (const button of buttons) button.addEventListener('click', () => show(button.dataset.section));
-  show(open);
-  return show;
+  for (const button of buttons) {
+    button.addEventListener('click', () => (location.hash === `#/${button.dataset.section}` ? show() : open(button.dataset.section)));
+  }
+  const open = (name) => { location.hash = `/${name}`; };
+  window.addEventListener('hashchange', show);
+  leaveWhenQuiet();
+  show();
+  return open;
 }
 
 // The page needs a login of this role, or it goes back to the login page

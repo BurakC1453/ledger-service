@@ -6,8 +6,9 @@ explain the code and try to break it (the "mystery game", see `HANDOFF.md`).
 
 **Stack:** Node.js v26 · Express 5 · SQLite (built-in `node:sqlite`) → PostgreSQL later (not in the next 1-2 months)
 
-**State (2026-12-22):** steps 1-9 and cases #1-#19 are done. 112 automatic attacks, all of them fail.
-On 2026-12-18 the bank was broken on purpose in 44 places, one at a time: a test noticed every one.
+**State (2026-12-22):** steps 1-9 and cases #1-#22 are done. 127 automatic attacks, all of them fail.
+Every new rule is also broken on purpose, one at a time, to see that a test notices (29 places for #20-#22).
+Why the pages, the new modules and the phone version are built this way: `EXPLANATION.md`.
 
 ---
 
@@ -34,13 +35,19 @@ in it and only does it after a typed `yes`. To just open the bank, use `start.ba
 db\reset-db.bat
 ```
 
-Then open **http://127.0.0.1:3000** in the browser (made for a PC screen, the phone version comes later):
+Then open **http://127.0.0.1:3000** in the browser (for a PC screen and for a phone screen):
 
-- **Customer entry:** join, open accounts, see the history, send money, log out (here or on every device).
-- **Staff entry:** find accounts and see who is who, money on hold, investigations, ATMs, the log check.
+- **Customer entry:** join, an overview with a chart of the last 30 days, open and close accounts, history, statements
+  (print or save for Excel), send money (people you sent to before are one click away), change the password, see and log out other devices.
+- **Staff entry:** an overview of the whole bank, find accounts and see who is who, money on hold, investigations,
+  ATMs with the cash that went in and out, the log check.
   The first staff login is made on the server: `npm run staff add <username> <name>`.
 - **This PC as an ATM:** Staff entry → ATMs → add an ATM → "Make this computer this ATM". From then on the
   customer page of this browser can deposit and withdraw, and after a withdrawal asks "did the cash come out?".
+
+**As an app:** in Chrome or Edge choose "Install as an app" on the login page (or in the browser's menu). It gets its own
+icon and window. The bank must be running (`start.bat`). A real phone can't reach it yet: the bank only answers this
+computer until it has HTTPS. To see the phone version on the PC, make the window narrow (or press F12, then Ctrl+Shift+M).
 
 Attack it (about 2 minutes, uses temporary banks, never the real `bank.db`):
 
@@ -92,13 +99,18 @@ ledger-service/
 │   ├── atm.mjs             ← Case #8: the machines and their secret keys
 │   ├── account-history.mjs ← Case #10, #17: what happened on an account, 20 rows at a time
 │   ├── withdrawal-result.mjs ← Case #12: did the cash come out? If not, give the money back
+│   ├── overview.mjs        ← Case #20: the first pages: in and out per day, newest movements, the whole bank
+│   ├── statement.mjs       ← Case #20: one account from one day to another, it must add up
+│   ├── close-account.mjs   ← Case #20: only an empty account, never deleted
+│   ├── security.mjs        ← Case #21: my password and my devices
 │   ├── approval.mjs        ← Case #13-14: the password above 1000 in 24 hours
 │   ├── check-log.mjs       ← does the balance match the log? Numbers every movement
 │   ├── limits.mjs          ← how many tries and messages per minute
 │   ├── receipt.mjs         ← checks receipt numbers
 │   ├── bank-error.mjs      ← errors the customer may see
 │   └── staff.mjs           ← Case #18: staff logins and what the staff can look at
-├── web/                    ← Case #19: the website (login, customer, staff pages; api.js talks to the bank)
+├── web/                    ← Case #19, #22: the website and phone app (login, customer, staff pages; api.js talks to the bank)
+├── EXPLANATION.md          ← what was built in #20-#22, how, and why this way
 ├── start.bat / start.ps1   ← double-click: checks this computer, sets it up, starts the bank
 ├── tools/                  ← the staff commands above, build-db and check-setup (a refused one says why in one line, nothing changed)
 ├── tests/                  ← Case #11: every attack we know (bank.mjs starts temporary banks)
@@ -155,6 +167,9 @@ ledger-service/
 | 17 | two customers called Ali Yılmaz | customers see the name, the staff sees the ids behind it |
 | 18 | the staff needs a login for the website | staff is made only on the server; two entries, the wrong one looks like a wrong password; staff can't own accounts |
 | 19 | a website for the bank | the bank's own pages only; data is always text, never code; money typed becomes whole kuruş |
+| 20 | overview, statements, closing accounts | own transfers and jammed cash are not "in" or "out"; a statement adds up or is refused; only an empty account closes |
+| 21 | Ali thinks somebody knows his password | the old password is needed, and every other device is logged out |
+| 22 | the bank on a phone | the same pages, not a second app; after a lost answer the page repeats the same receipt number |
 
 ---
 
@@ -168,9 +183,16 @@ ATM key in `Atm-Key`. Every message that moves money has a receipt number `reque
 | `POST /users` | join: `username`, `password`, `name` |
 | `POST /sessions` | log in: `username`, `password`, `as` = `staff` for the staff entry → `token`, `role` |
 | `DELETE /sessions` / `DELETE /sessions/all` | log out here / everywhere |
+| `DELETE /sessions/others` | log out every other device |
+| `GET /me` | username, name, and where I am logged in (customers and staff) |
+| `POST /password` | `oldPassword`, `newPassword`; every other device is logged out (customers and staff) |
+| `GET /overview` | in and out per day for 30 days, and the 8 newest movements |
+| `GET /recipients` | the last 8 accounts I sent money to |
 | `POST /accounts` | open an account: `currency` |
 | `GET /accounts` | my accounts: balance, money on hold |
 | `GET /accounts/:id/history?before=` | 20 rows, then `next` for the older ones |
+| `GET /accounts/:id/statement?from=&to=` | days like `2026-12-01`: balance at the start, in, out, at the end, and every row (1 year, 1000 rows at most) |
+| `POST /accounts/:id/close` | close an empty account |
 | `POST /transfers` | `senderId`, `receiverId`, `amount`, `shownBalance`, `requestId`, `password` above the limit |
 | `POST /deposits`, `POST /withdrawals` | from an ATM: `accountId`, `amount`, `requestId`, `password` above the limit |
 | `POST /withdrawals/result` | the ATM: `requestId`, `result` = `paid` or `jammed` |
@@ -179,6 +201,7 @@ With a staff login only (a customer login gets 403, and a staff login can't use 
 
 | Message | What it does |
 |---|---|
+| `GET /staff/overview` | customers, accounts, ATMs, what waits for the staff, all money per currency, movements per day |
 | `GET /staff/accounts?search=` | accounts by number, owner's name or username (at most 50) |
 | `GET /staff/accounts/:id/history?before=` | the owner, and the history with who is who behind every name |
 | `GET /staff/withdrawals` / `POST /staff/withdrawals/:id` | money on hold / `result` = `paid` or `jammed` after counting the machine |
@@ -241,6 +264,9 @@ Example: Ali (1000 TL) sends 250 TL to Ayşe (500 TL), in kuruş:
   (`Content-Security-Policy`), no other website can show our pages inside its own, and only the `web/` folder is
   served. The pages put data on the screen only as text, so a name like `<script>` stays a name.
   The login lives in the tab (`sessionStorage`) and is gone when the tab closes.
+- **A new password** needs the old one (3 wrong = logged out), and logs out every other device. A login with the old
+  password that is on its way at that moment is refused too.
+- **An unwatched screen:** after 5 quiet minutes the page goes back to the login by itself.
 - **Staff:** only `npm run staff add` on the server makes staff, joining always makes a customer. Logging in at the
   wrong entry gets the same answer as a wrong password and counts as one. Staff can't own accounts, and a role never
   changes (the database itself refuses both).
@@ -249,7 +275,7 @@ Example: Ali (1000 TL) sends 250 TL to Ayşe (500 TL), in kuruş:
 
 ## Still open (before this bank may ever be on the internet)
 
-- **HTTPS.** Messages aren't encrypted, so the server only accepts this computer.
+- **HTTPS.** Messages aren't encrypted, so the server only accepts this computer. That's also why a real phone can't use it yet.
 - **Many addresses, many guesses:** since case 16 each address gets its own 3 tries, so a thief with 1000 addresses
   gets 3000 guesses every 15 minutes. A MAC address never reaches the server over the internet, so it can't be used.
   Behind one home or school router, many people share one address and lock each other.
@@ -257,6 +283,7 @@ Example: Ali (1000 TL) sends 250 TL to Ayşe (500 TL), in kuruş:
   plus a matching fake log row is not.
 - **A stolen ATM key** can still create money until the machine is closed: 5000 at a time, and 19 deposits per
   customer every 30 minutes go unnoticed (spread over many customers, even more). **A hacked ATM** can pay and then say "jammed".
+- **A forgotten password** can't be reset yet, only changed by somebody who knows the old one.
 - **Sign-up tells if a username is taken.** Two customers can have the same name: the customer can't tell them
   apart in the history, only the staff can (`npm run history`).
 - **The ATM key of a browser-ATM** sits in that browser (`localStorage`): whoever uses that Windows account can read it.

@@ -1,4 +1,7 @@
-import { amountText, ask, el, logOut, menu, needLogin, newRequestId, parseMoney, say, stateBadge, table, thisAtm, when } from './api.js';
+import { amountText, ask, el, logOut, menu, needLogin, needsSameId, newRequestId, parseMoney, say, stateBadge, sure, table, thisAtm, when } from './api.js';
+import { dayChart } from './chart.js';
+import { showProfile } from './profile.js';
+import { showStatement } from './statement.js';
 
 needLogin('customer');
 
@@ -20,12 +23,12 @@ function accountChoice(select, onlyActive = true) {
     .map((a) => el('option', { value: a.id, selected: String(a.id) === chosen }, accountName(a))));
 }
 
-// ---------- My accounts ----------
+// ---------- Overview ----------
 
 // One tile per currency: everything together, and what is on hold. Whole kuruş added up, never doubles
 function showTotals() {
   const totals = new Map();
-  for (const account of accounts) {
+  for (const account of accounts.filter((a) => a.status === 'active')) { // a closed one is always empty
     const total = totals.get(account.currency) ?? { balance: 0, onHold: 0, count: 0 };
     total.balance += account.balance;
     total.onHold += account.onHold;
@@ -38,13 +41,55 @@ function showTotals() {
     total.onHold > 0 ? el('div', { class: 'note' }, `${amountText(total.onHold, currency)} on hold`) : '')));
 }
 
+const signed = (row, currency) => el('span', { class: `amount ${OUT.includes(row.type) ? 'out' : 'in'}` },
+  `${OUT.includes(row.type) ? '−' : '+'}${amountText(row.amount, currency)}`);
+
+let chartCurrency = null; // which currency the chart shows
+
+async function showOverview() {
+  try {
+    const [me, { today, days, latest }] = await Promise.all([ask('GET', '/me'), ask('GET', '/overview'), loadAccounts()]);
+    document.getElementById('hello').textContent = `Hello, ${me.name}`;
+    showTotals();
+
+    // One currency at a time: liras and dollars can't share one scale
+    const currencies = [...new Set(accounts.map((a) => a.currency))];
+    if (!currencies.includes(chartCurrency)) chartCurrency = days[0]?.currency ?? currencies[0];
+    const draw = () => {
+      document.getElementById('chart-currency').replaceChildren(...(currencies.length < 2 ? [] : currencies.map((currency) => el('button', {
+        type: 'button', class: `chip ${currency === chartCurrency ? 'active' : ''}`, onclick: () => { chartCurrency = currency; draw(); },
+      }, currency))));
+      dayChart(document.getElementById('chart'), {
+        today, rows: days.filter((row) => row.currency === chartCurrency),
+        series: [{ key: 'moneyIn', name: 'In' }, { key: 'moneyOut', name: 'Out', down: true }],
+        text: (kurus) => amountText(kurus, chartCurrency),
+      });
+    };
+    draw();
+
+    document.getElementById('latest').replaceChildren(table(latest, [
+      ['What', (r) => el('span', {}, el('strong', {}, WHAT[r.type] ?? r.type), el('span', { class: 'sub' }, r.name ?? 'ATM'))],
+      ['Date', (r) => when(r.date)],
+      ['Account', (r) => `No. ${r.accountId}`],
+      ['State', (r) => (r.state ? stateBadge(r.state) : '')],
+      ['Amount', (r) => signed(r, r.currency), 'num'],
+    ], accounts.length === 0 ? 'You have no account yet. Open one on the Accounts page.' : 'Nothing happened yet.', 'moves'));
+  } catch (error) {
+    say(messageOf('overview'), error.message);
+  }
+}
+for (const button of document.querySelectorAll('[data-go]')) button.addEventListener('click', () => open(button.dataset.go));
+
+// ---------- My accounts ----------
+
+const details = document.getElementById('details'); // the history or the statement of one account
+
 async function showAccounts() {
   try {
     await loadAccounts();
   } catch (error) {
     return say(messageOf('accounts'), error.message);
   }
-  showTotals();
   document.getElementById('account-list').replaceChildren(table(accounts, [
     ['Account', (a) => el('strong', {}, `No. ${a.id}`)],
     ['Currency', (a) => a.currency],
@@ -53,30 +98,44 @@ async function showAccounts() {
       ? el('span', { class: 'amount hold', title: 'an ATM has not said yet if the cash came out' }, amountText(a.onHold, a.currency))
       : el('span', { class: 'muted' }, '–')), 'num'],
     ['Balance', (a) => el('span', { class: 'amount' }, amountText(a.balance, a.currency)), 'num'],
-    ['', (a) => el('button', { type: 'button', class: 'small', onclick: () => showHistory(a) }, 'History'), 'end'],
+    ['', (a) => el('div', { class: 'buttons right' },
+      a.status === 'active' && a.balance === 0 && a.onHold === 0 && el('button', { type: 'button', class: 'small danger', onclick: () => closeAccount(a) }, 'Close'),
+      el('button', { type: 'button', class: 'small', onclick: () => showStatement(a, details, messageOf('accounts')) }, 'Statement'),
+      el('button', { type: 'button', class: 'small', onclick: () => showHistory(a) }, 'History')), 'end'],
   ], 'You have no account yet. Open one with the button above.'));
 }
 
+async function closeAccount(account) {
+  if (!await sure(`Close account No. ${account.id}?`, ['It can never open again. Its history stays, and you can still read it.'], 'Close it', true)) return;
+  try {
+    await ask('POST', `/accounts/${account.id}/close`);
+    details.replaceChildren();
+    say(messageOf('accounts'), `Account No. ${account.id} is closed.`, 'good');
+  } catch (error) {
+    say(messageOf('accounts'), error.message);
+  }
+  await showAccounts();
+}
+
 async function showHistory(account, before) {
-  const place = document.getElementById('history');
+  const place = details;
   try {
     const page = await ask('GET', `/accounts/${account.id}/history${before ? `?before=${before}` : ''}`);
-    const money = (r, kurus) => amountText(kurus, account.currency);
     const rows = table(page.rows, [
       ['Date', (r) => when(r.date)],
       ['What', (r) => WHAT[r.type] ?? r.type],
       ['From / to', (r) => r.name ?? el('span', { class: 'muted' }, 'ATM')],
-      ['', (r) => (r.state ? stateBadge(r.state) : '')],
-      ['Amount', (r) => el('span', { class: `amount ${OUT.includes(r.type) ? 'out' : 'in'}` }, `${OUT.includes(r.type) ? '−' : '+'}${money(r, r.amount)}`), 'num'],
-      ['Balance after', (r) => el('span', { class: 'amount' }, money(r, r.balance)), 'num'],
-    ], 'Nothing happened on this account yet.');
+      ['State', (r) => (r.state ? stateBadge(r.state) : '')],
+      ['Amount', (r) => signed(r, account.currency), 'num'],
+      ['Balance after', (r) => el('span', { class: 'amount' }, amountText(r.balance, account.currency)), 'num'],
+    ], 'Nothing happened on this account yet.', 'moves');
     place.replaceChildren(
       el('h2', {}, `History · account No. ${account.id} (${account.currency})`), rows,
       el('div', { class: 'pager' },
         before ? el('button', { type: 'button', class: 'small', onclick: () => showHistory(account) }, 'Newest') : '',
         page.next ? el('button', { type: 'button', class: 'small', onclick: () => showHistory(account, page.next) }, 'Older') : ''),
     );
-    place.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    place.scrollIntoView();
   } catch (error) {
     say(messageOf('accounts'), error.message);
   }
@@ -104,6 +163,21 @@ async function showSend() {
   try {
     await loadAccounts();
     accountChoice(sendForm.from);
+    const people = await ask('GET', '/recipients');
+    const mine = accounts.filter((a) => a.status === 'active');
+    // A click fills in the number, and picks an account of the same currency to send from
+    const chip = (id, text, currency) => el('button', { type: 'button', class: 'chip', onclick: () => {
+      sendForm.to.value = id;
+      const from = mine.find((a) => String(a.id) === sendForm.from.value);
+      if (from?.currency !== currency || from.id === id) {
+        const better = mine.filter((a) => a.currency === currency && a.id !== id).sort((a, b) => b.balance - a.balance)[0];
+        if (better) sendForm.from.value = better.id;
+      }
+      sendForm.amount.focus();
+    } }, text);
+    document.getElementById('recipients').replaceChildren(
+      ...people.map((who) => chip(who.accountId, `${who.name} · No. ${who.accountId}`, who.currency)),
+      ...(mine.length < 2 ? [] : mine.map((a) => chip(a.id, `My No. ${a.id} · ${a.currency}`, a.currency))));
   } catch (error) {
     say(messageOf('send'), error.message);
   }
@@ -121,7 +195,10 @@ sendForm.addEventListener('submit', async (event) => {
     shownBalance: sender.balance,
   };
   if (!document.getElementById('send-password').hidden) body.password = sendForm.password.value;
-  const button = sendForm.querySelector('button');
+  if (!await sure('Send this money?', [
+    ['From', `No. ${sender.id}`], ['To', `No. ${body.receiverId}`], ['Amount', amountText(amount, sender.currency)], "A transfer can't be taken back.",
+  ], 'Send')) return;
+  const button = sendForm.querySelector('button[type=submit]');
   button.disabled = true;
   try {
     const { balance } = await ask('POST', '/transfers', body);
@@ -136,9 +213,8 @@ sendForm.addEventListener('submit', async (event) => {
       sendForm.password.focus();
     } else if (/balance has changed/.test(error.message)) {
       await showSend();
-    } else {
-      sendId = newRequestId();
     }
+    if (!needsSameId(error)) sendId = newRequestId();
     sendForm.password.value = '';
     say(messageOf('send'), error.message);
   } finally {
@@ -182,15 +258,16 @@ async function showAtm() {
   accountChoice(deposit.account);
   accountChoice(withdraw.account);
 
+  // After a lost answer the next try keeps its number, so the same cash is never counted twice
+  let depositId = newRequestId();
   let withdrawId = newRequestId();
-  deposit.addEventListener('submit', (event) => {
+  deposit.addEventListener('submit', async (event) => {
     event.preventDefault();
-    cash('deposit', deposit, newRequestId());
+    if (await cash('deposit', deposit, depositId)) depositId = newRequestId();
   });
   withdraw.addEventListener('submit', async (event) => {
     event.preventDefault();
-    const done = await cash('withdrawal', withdraw, withdrawId);
-    if (done) withdrawId = newRequestId();
+    if (await cash('withdrawal', withdraw, withdrawId)) withdrawId = newRequestId();
   });
 
   place.replaceChildren(
@@ -198,6 +275,7 @@ async function showAtm() {
     el('div', { class: 'two' }, deposit, withdraw));
 }
 
+// Gives back true when this receipt number is used up and the next try needs a new one
 async function cash(type, form, requestId) {
   const atm = thisAtm.get();
   const amount = parseMoney(form.amount.value);
@@ -228,7 +306,7 @@ async function cash(type, form, requestId) {
     }
     if (form.password) form.password.value = '';
     say(messageOf('atm'), error.message);
-    return false;
+    return !needsSameId(error);
   }
 }
 
@@ -258,6 +336,5 @@ function showCash(place, atm) {
 
 // ---------- Menu ----------
 
-menu({ accounts: showAccounts, send: showSend, atm: showAtm }, 'accounts');
+const open = menu({ overview: showOverview, accounts: showAccounts, send: showSend, atm: showAtm, profile: showProfile }, 'overview');
 document.getElementById('log-out').addEventListener('click', () => logOut());
-document.getElementById('log-out-all').addEventListener('click', () => logOut(true));

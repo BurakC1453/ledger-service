@@ -51,8 +51,8 @@ function giveBack(entryId, { account_id: accountId, atm_id: atmId, amount }) {
 // Everything that is on hold, oldest first
 export function waitingWithdrawals() {
   return db.prepare(`
-    SELECT entry_id AS id, atms.place, atm_id, request_id, account_id, amount, entries.created_date AS date
-    FROM withdrawals JOIN entries ON entries.id = entry_id JOIN atms ON atms.id = atm_id
+    SELECT entry_id AS id, atms.place, atm_id, request_id, account_id, currency, amount, entries.created_date AS date
+    FROM withdrawals JOIN entries ON entries.id = entry_id JOIN atms ON atms.id = atm_id JOIN accounts ON accounts.id = account_id
     WHERE state = 'waiting' ORDER BY entry_id
   `).all();
 }

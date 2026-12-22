@@ -69,5 +69,5 @@ export async function login(username, password, address, role = 'customer') {
     `).run();
     db.prepare('INSERT OR IGNORE INTO known_places (user_id, address) VALUES (?, ?)').run(user.id, address);
   });
-  return user.id;
+  return { userId: user.id, passwordHash: user.password_hash };
 }
