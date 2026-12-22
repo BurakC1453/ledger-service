@@ -11,7 +11,7 @@ PRAGMA foreign_keys = ON;
 
 -- Make this number 1 higher when the tables change (also in src/db.mjs, tools/check-setup.mjs and
 -- tools/upgrade-db.mjs), and put the change into db/upgrades/<number>.sql too, so an old bank can be upgraded
-PRAGMA user_version = 10;
+PRAGMA user_version = 11;
 
 -- Tables needed (full list of rules: README, "Golden rules"):
 --   users       username (unique, ignoring case), password hash, name (what others see),
@@ -36,6 +36,7 @@ PRAGMA user_version = 10;
 --   investigations  a customer made 20 deposits in 30 minutes: the staff looks at where the money came from
 --   transfer_notes, account_names, notifications, standing_orders: see the end of this file (version 9)
 --   frozen_accounts, savings_goals, money_requests: the same (version 10)
+--   daily_limits, transfer_categories, password_resets: the same (version 11)
 --   number (transfers and entries): which movement of the whole bank it was, one line for both tables.
 --               Two movements can have the same time, but never the same number
 --
@@ -321,3 +322,32 @@ INSERT INTO new_notifications SELECT id, user_id, type, account_id, amount, name
 DROP TABLE notifications;
 ALTER TABLE new_notifications RENAME TO notifications;
 CREATE INDEX notifications_user ON notifications (user_id, id);
+
+-- daily_limits: at most so much may leave in 24 hours, chosen by the customer. No row = no limit
+CREATE TABLE daily_limits
+(
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    currency TEXT NOT NULL CHECK (currency IN ('TRY', 'USD', 'EUR')),
+    amount BIGINT NOT NULL CHECK (typeof(amount) = 'integer' AND amount > 0),
+    PRIMARY KEY (user_id, currency)
+);
+
+-- transfer_categories: what kind of spending it was. Only the sender sees it and can change it, so it's not part of the log
+CREATE TABLE transfer_categories
+(
+    transfer_id INTEGER PRIMARY KEY REFERENCES transfers(id),
+    category TEXT NOT NULL CHECK (length(category) BETWEEN 1 AND 20)
+);
+
+-- password_resets: the staff gave a customer a new password. Who did it stays here forever.
+-- changed: 1 = the customer has chosen their own password since then
+CREATE TABLE password_resets
+(
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    staff_id INTEGER NOT NULL REFERENCES users(id),
+    changed INTEGER NOT NULL DEFAULT 0 CHECK (changed IN (0, 1)),
+    created_date TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX password_resets_user ON password_resets (user_id, created_date);
+CREATE TRIGGER password_resets_no_delete BEFORE DELETE ON password_resets BEGIN SELECT RAISE(ABORT, 'logs are never deleted'); END;

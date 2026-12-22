@@ -14,6 +14,11 @@ const MAX_WRONG = 3;
 // All accounts of the customer count together, and slices count as one sum. Money that stayed with
 // the same customer doesn't count, a jammed withdrawal doesn't, and neither does what was already approved
 export function needsApproval(userId, currency, amount) {
+  return goneIn24Hours(userId, currency, true) + amount > FREE_PER_DAY;
+}
+
+// How much left in the last 24 hours. onlyFree: without what the password approved
+export function goneIn24Hours(userId, currency, onlyFree = false) {
   const { gone } = db.prepare(`
     SELECT (
       SELECT COALESCE(SUM(transfers.amount), 0)
@@ -21,17 +26,17 @@ export function needsApproval(userId, currency, amount) {
       JOIN transfers ON transfers.sender_account_id = mine.id
       JOIN accounts AS other ON other.id = transfers.receiver_account_id
       WHERE mine.user_id = :userId AND mine.currency = :currency AND other.user_id <> :userId
-        AND approved = 0 AND transfers.created_date > :since
+        AND (approved = 0 OR :onlyFree = 0) AND transfers.created_date > :since
     ) + (
       SELECT COALESCE(SUM(entries.amount), 0)
       FROM accounts AS mine
       JOIN entries ON entries.account_id = mine.id
       JOIN withdrawals ON withdrawals.entry_id = entries.id
-      WHERE mine.user_id = :userId AND mine.currency = :currency AND type = 'withdrawal' AND approved = 0
+      WHERE mine.user_id = :userId AND mine.currency = :currency AND type = 'withdrawal' AND (approved = 0 OR :onlyFree = 0)
         AND state <> 'jammed' AND entries.created_date > :since
     ) AS gone
-  `).get({ userId, currency, since: db.prepare("SELECT strftime('%Y-%m-%d %H:%M:%f', 'now', '-24 hours') AS t").get().t });
-  return gone + amount > FREE_PER_DAY;
+  `).get({ userId, currency, onlyFree: onlyFree ? 1 : 0, since: db.prepare("SELECT strftime('%Y-%m-%d %H:%M:%f', 'now', '-24 hours') AS t").get().t });
+  return gone;
 }
 
 // Is it really the customer? The 3rd wrong password logs this phone out.

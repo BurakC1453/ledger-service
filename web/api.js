@@ -57,6 +57,8 @@ export async function ask(method, path, body, { atmKey } = {}) {
     login.forget();
     location.href = `/?out=${encodeURIComponent(data.error ?? 'please log in again')}`;
   }
+  // Logged in with a password from the staff: nothing works until there is an own one
+  if (answer.status === 409 && data.error === 'please choose your own password first') location.hash = '/profile';
   if (!answer.ok) throw new BankAnswer(answer.status, data.error ?? 'something went wrong');
   return data;
 }
@@ -178,6 +180,9 @@ export const askPassword = (title, yes) => askText(title, 'Password', '', { type
 
 // Who the money came from or went to, and what it was for
 export const withNote = (who, note) => (note ? el('span', {}, who, el('span', { class: 'sub note-text' }, `“${note}”`)) : who);
+
+// What money was for. 'cash' can't be chosen, the bank knows it
+export const CATEGORIES = { home: 'Home', bills: 'Bills', food: 'Food', transport: 'Transport', shopping: 'Shopping', fun: 'Fun', other: 'Other' };
 
 // "2027-01-15" -> "15.01.2027"
 export const dayText = (day) => day.split('-').reverse().join('.');

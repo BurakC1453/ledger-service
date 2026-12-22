@@ -1,12 +1,15 @@
 import { needsApproval } from './approval.mjs';
 import { BankError } from './bank-error.mjs';
 import { checkLog, nextNumber } from './check-log.mjs';
+import { checkDailyLimit } from './daily-limit.mjs';
 import { change, db } from './db.mjs';
 import { checkNotFrozen } from './freeze.mjs';
 import { countTry, tooManyTries } from './limits.mjs';
 import { checkText } from './notes.mjs';
 import { notify } from './notifications.mjs';
+import { checkNoReset } from './password-reset.mjs';
 import { checkRequestId } from './receipt.mjs';
+import { checkCategory, saveCategory } from './spending.mjs';
 
 const WRONG_RECEIVERS_PER_MINUTE = 10;
 
@@ -24,7 +27,7 @@ function findRepeat(senderId, receiverId, amount, requestId) {
 }
 
 // checkApproval: checks the password the customer typed. Not given = the customer didn't type one
-export async function transfer(userId, senderId, receiverId, amount, shownBalance, requestId, checkApproval, note) {
+export async function transfer(userId, senderId, receiverId, amount, shownBalance, requestId, checkApproval, note, category) {
   checkRequestId(requestId);
   if (!Number.isSafeInteger(amount) || amount <= 0) {
     throw new BankError('amount must be a whole number above 0');
@@ -32,6 +35,7 @@ export async function transfer(userId, senderId, receiverId, amount, shownBalanc
   if (!Number.isSafeInteger(senderId) || !Number.isSafeInteger(receiverId)) throw new BankError('account not found');
   if (senderId === receiverId) throw new BankError('sender and receiver must be different');
   const text = checkText(note, 'note', 60);
+  const kind = checkCategory(category);
 
   // Before the password: an error must mean "nothing happened", even if the password is wrong the second time
   const earlier = findRepeat(senderId, receiverId, amount, requestId);
@@ -44,14 +48,14 @@ export async function transfer(userId, senderId, receiverId, amount, shownBalanc
     const firstAnswer = findRepeat(senderId, receiverId, amount, requestId);
     if (firstAnswer !== undefined) return firstAnswer;
 
-    return moveMoney({ userId, senderId, receiverId, amount, shownBalance, requestId, note: text, approved });
+    return moveMoney({ userId, senderId, receiverId, amount, shownBalance, requestId, note: text, category: kind, approved });
   });
 }
 
 // The money itself. Use it inside change(). Every BankError comes before anything is written.
 // It can also GIVE BACK a BankError: the receiver is wrong.
 // isOrder: a standing order. Nobody looks at a screen, so there is no shown balance to compare
-export function moveMoney({ userId, senderId, receiverId, amount, shownBalance, requestId, note, approved, isOrder = false }) {
+export function moveMoney({ userId, senderId, receiverId, amount, shownBalance, requestId, note, category = null, approved, isOrder = false }) {
   const find = db.prepare(`
     SELECT accounts.user_id, accounts.balance, accounts.status, accounts.currency, users.name, users.status AS user_status
     FROM accounts JOIN users ON users.id = accounts.user_id WHERE accounts.id = ?
@@ -68,6 +72,10 @@ export function moveMoney({ userId, senderId, receiverId, amount, shownBalance, 
 
   const receiver = find.get(receiverId);
   const toMyself = receiver !== undefined && receiver.user_id === userId;
+  if (!toMyself) {
+    if (!isOrder) checkNoReset(userId); // an order was made before the reset
+    checkDailyLimit(userId, sender.currency, amount);
+  }
   if (!approved && !toMyself && needsApproval(userId, sender.currency, amount)) {
     throw new BankError('please type your password to approve this transfer', 403);
   }
@@ -93,6 +101,7 @@ export function moveMoney({ userId, senderId, receiverId, amount, shownBalance, 
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(nextNumber(), senderId, receiverId, requestId, amount, approved ? 1 : 0, sender.balance, senderAfter, receiver.balance, receiverAfter);
   if (note !== null) db.prepare('INSERT INTO transfer_notes (transfer_id, note) VALUES (?, ?)').run(lastInsertRowid, note);
+  if (!toMyself) saveCategory(lastInsertRowid, userId, receiverId, category);
   if (!toMyself) notify(receiver.user_id, 'received', { accountId: receiverId, amount, name: sender.name, note });
 
   // After-check: read both balances again and compare each one

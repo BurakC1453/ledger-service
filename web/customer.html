@@ -44,6 +44,11 @@
         <div id="chart"></div>
       </div>
       <div id="goals"></div>
+      <div class="card gap">
+        <div class="card-head"><h2 id="spending-title">Where the money went</h2>
+          <div class="buttons"><button type="button" class="small" id="month-before" aria-label="Month before">‹</button><button type="button" class="small" id="month-after" aria-label="Month after">›</button></div></div>
+        <div id="spending"></div>
+      </div>
       <h2>Latest movements</h2>
       <div id="latest"></div>
     </section>
@@ -59,6 +64,11 @@
       <div class="message-place"></div>
       <div id="account-list"></div>
       <div id="details"></div>
+      <div class="no-print">
+        <h2>My daily limit</h2>
+        <p class="muted">At most so much can leave in 24 hours, all your accounts together. Money between your own accounts doesn't count.</p>
+        <div id="limits"></div>
+      </div>
     </section>
 
     <section id="send" hidden>
@@ -74,6 +84,7 @@
           <label>Amount <input name="amount" inputmode="decimal" placeholder="250,00" required></label>
           <label>What for? <small>they see it too, you can leave it empty</small>
             <input name="note" maxlength="60" placeholder="rent, coffee..." autocomplete="off"></label>
+          <label id="send-category">Category <small>only you see it</small> <select name="category"></select></label>
           <label>When <select name="when"><option value="now">Now, once</option><option value="month">Every month (standing order)</option></select></label>
           <label id="send-day" hidden>Day of the month <small>31 = always the last day</small>
             <input name="day" type="number" min="1" max="31" value="1"></label>

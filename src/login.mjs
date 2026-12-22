@@ -2,6 +2,7 @@ import { BankError } from './bank-error.mjs';
 import { change, db } from './db.mjs';
 import { countTry, readLimit, tooManyTries } from './limits.mjs';
 import { notify } from './notifications.mjs';
+import { hasRunOut } from './password-reset.mjs';
 import { checkPassword, hashPassword } from './password.mjs';
 
 const REFUSED = 'wrong username or password. After 3 wrong tries you have to wait 15 minutes';
@@ -62,6 +63,7 @@ export async function login(username, password, address, role = 'customer') {
   const correct = await checkPassword(password, user === undefined ? nobody : user.password_hash);
   if (user === undefined || !correct || user.role !== role) throw new BankError(REFUSED, 401);
   if (user.status !== 'active') throw new BankError('this user is closed');
+  if (hasRunOut(user.id)) throw new BankError('this password from the bank has run out, please go to the bank again', 401);
 
   // It was right after all: forget the wrong tries at this address and remember the place.
   // Wrong tries somewhere else stay: those may be the thief's

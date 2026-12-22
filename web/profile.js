@@ -64,5 +64,5 @@ export async function showProfile() {
             } }, 'Log out the other devices'),
             el('button', { type: 'button', class: 'danger', onclick: () => logOut(true) }, 'Log out everywhere')))),
       form));
-  say(message, '');
+  say(message, me.mustChange ? 'This password is from the bank. Please choose your own one first, then everything opens. For safety no money can leave for 24 hours.' : '');
 }

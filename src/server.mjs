@@ -7,6 +7,7 @@ import { BankError } from './bank-error.mjs';
 import { checkAllAccounts } from './check-log.mjs';
 import { closeAccount } from './close-account.mjs';
 import { createUser } from './create-user.mjs';
+import { listLimits, setLimit } from './daily-limit.mjs';
 import { db } from './db.mjs';
 import { closeInvestigation, deposit, openInvestigations } from './deposit.mjs';
 import { freeze, unfreeze } from './freeze.mjs';
@@ -17,8 +18,10 @@ import { askForMoney, cancelRequest, listRequests, payRequest, refuseRequest } f
 import { markSeen, notifications } from './notifications.mjs';
 import { nameAccount, openAccount, setGoal } from './open-account.mjs';
 import { overview, recipients, staffOverview } from './overview.mjs';
+import { listResets, resetPassword } from './password-reset.mjs';
 import { changePassword, endOtherSessions, me } from './security.mjs';
 import { accountOwner, findAccounts, listAtms, numberFrom } from './staff.mjs';
+import { changeCategory, spending } from './spending.mjs';
 import { addOrder, listOrders, payOrders, stopOrder } from './standing-orders.mjs';
 import { statement } from './statement.mjs';
 import { transfer } from './transfer.mjs';
@@ -226,6 +229,30 @@ app.post('/accounts/:id/unfreeze', async (req, res) => {
   res.json({ message: 'unfrozen' });
 });
 
+// My own daily limit per currency: amount, or null for none. Raising it needs the password
+app.get('/limits', (req, res) => {
+  res.json(listLimits(checkSession(tokenFrom(req))));
+});
+app.post('/limits', async (req, res) => {
+  const { currency, amount, password } = req.body;
+  const token = tokenFrom(req);
+  const userId = checkSession(token);
+  await setLimit(userId, currency, amount ?? null, password === undefined ? undefined : () => approve(userId, token, password));
+  res.json({ message: 'saved' });
+});
+
+// Where the money went: /spending?month=2026-12
+app.get('/spending', (req, res) => {
+  res.json(spending(checkSession(tokenFrom(req)), req.query.month));
+});
+app.post('/accounts/:id/category', async (req, res) => {
+  const userId = checkSession(tokenFrom(req));
+  const accountId = numberFrom(req.params.id);
+  checkOwner(userId, accountId);
+  await changeCategory(userId, accountId, req.body.ref, req.body.category);
+  res.json({ message: 'saved' });
+});
+
 // Ask somebody for money: receiverId = my account, payerId = theirs
 app.get('/requests', (req, res) => {
   res.json(listRequests(checkSession(tokenFrom(req))));
@@ -281,12 +308,12 @@ app.post('/orders/:id/stop', async (req, res) => {
 
 // Send money. Above 1000 in 24 hours the customer has to type the password too
 app.post('/transfers', async (req, res) => {
-  const { senderId, receiverId, amount, shownBalance, requestId, password, note } = req.body;
+  const { senderId, receiverId, amount, shownBalance, requestId, password, note, category } = req.body;
   const token = tokenFrom(req);
   const userId = checkSession(token);
   checkOwner(userId, senderId);
   const checkApproval = password === undefined ? undefined : () => approve(userId, token, password);
-  const balance = await transfer(userId, senderId, receiverId, amount, shownBalance, requestId, checkApproval, note);
+  const balance = await transfer(userId, senderId, receiverId, amount, shownBalance, requestId, checkApproval, note, category);
   res.status(201).json({ balance });
 });
 
@@ -340,6 +367,17 @@ app.get('/staff/accounts/:id/history', (req, res) => {
   staffOnly(req);
   const accountId = numberFrom(req.params.id);
   res.json({ owner: accountOwner(accountId), ...accountHistory(accountId, req.query.before, true) });
+});
+
+// A customer forgot the password. The staff member types their OWN password, so an open page is not enough
+app.post('/staff/users/:id/password', async (req, res) => {
+  const staffId = staffOnly(req);
+  await approve(staffId, tokenFrom(req), req.body.password);
+  res.status(201).json({ password: await resetPassword(staffId, numberFrom(req.params.id)) });
+});
+app.get('/staff/resets', (req, res) => {
+  staffOnly(req);
+  res.json(listResets());
 });
 
 // Money on hold: the ATM never said if the cash came out

@@ -233,3 +233,55 @@ now it takes any type. The upgrade compares **every** old table before and after
 | 10 requests a day, 14 days | more, fewer, longer |
 | a frozen account blocks standing orders too | let the rent through |
 | the staff only sees "Frozen" | the staff can freeze an account too |
+
+---
+
+# Fourth round: cases #29-#31
+
+You said: keep all of them and continue.
+
+| Case | What is new | Where |
+|---|---|---|
+| #29 | your own daily limit | Accounts → My daily limit |
+| #30 | spending by category, month by month | Overview, and the Category in the history |
+| #31 | a new password from the staff, when a customer forgot theirs | Staff entry → Accounts → New password |
+
+157 attacks now. I broke 33 more rules on purpose, and one wasn't noticed: a stranger changing the category of somebody else's
+transfer. The bank refused it, but no test tried it. Now one does.
+
+## Case #29: your own daily limit
+
+- **Every way out counts together:** transfers, cash, requests, standing orders, from all your accounts. Otherwise a thief would just use the next way.
+- **Money between your own accounts doesn't count**, and a jammed ATM gives the room back.
+- **Lower works at once, higher needs the password.** Making it safer should be easy, making it less safe should not.
+
+## Case #30: where the money went
+
+- You choose a category when you send, or later in the history. **The bank remembers it per receiver**, so the rent is "Home" every month without a click.
+- Cash is its own category. The bank can't know what you bought with it.
+- **Only you see it.** The receiver never learns that you called them "Fun".
+- All bars have the same color, because the length already says everything.
+
+## Case #31: a forgotten password
+
+The dangerous part here isn't the customer. It's the **staff**: whoever can give a new password can open the account. So:
+
+| Rule | Why |
+|---|---|
+| the staff member types their own password | an open staff page that nobody is watching is not enough |
+| the new password only opens the page for choosing an own one | after that the staff doesn't know it any more |
+| it works for 24 hours | a paper in a bag shouldn't open an account next month |
+| no money leaves for 24 hours, and no new standing order | the real customer has a day to notice and come to the bank |
+| their name stays in a log that can't be deleted, and the customer is told | nobody can do it secretly |
+| standing orders from before still pay | the rent was approved long ago |
+
+What it can't do: check the ID card. That's the job of the person at the desk.
+
+## Decisions you may want to change
+
+| I chose | It could also be |
+|---|---|
+| raising the limit works at once with the password | only after 24 hours, like some real banks |
+| 7 categories | your own names |
+| 24 hours without money after a new password | shorter, or only above an amount |
+| one staff member is enough for a new password | two people have to agree |

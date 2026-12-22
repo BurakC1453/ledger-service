@@ -8,6 +8,8 @@ const PAGE_SIZE = 20;
 // state is for withdrawals: waiting (on hold), paid or jammed.
 // The other person's balance is never in here, only their name.
 // Two customers can have the same name. The customer only sees the name, the bank's staff (forStaff)
+// ref and category: only for money I sent to others, so I can say what it was for (spending.mjs). ref is the
+// receipt number my own phone made; our own numbers would tell how busy the bank is. The staff
 // also sees the other person's user and account number, and the ATM
 export function accountHistory(accountId, bookmark, forStaff = false) {
   if (bookmark !== undefined && (typeof bookmark !== 'string' || !/^[0-9]{1,15}$/.test(bookmark))) {
@@ -21,14 +23,15 @@ export function accountHistory(accountId, bookmark, forStaff = false) {
   const rows = db.prepare(`
     SELECT * FROM (
       SELECT number, type, NULL AS name, amount, balance_after AS balance, created_date AS date, state,
-        NULL AS otherUser, NULL AS otherAccount, atm_id AS atm, NULL AS note
+        NULL AS otherUser, NULL AS otherAccount, atm_id AS atm, NULL AS note, NULL AS ref, NULL AS category
       FROM entries LEFT JOIN withdrawals ON entry_id = entries.id WHERE account_id = :accountId ${newest}
     )
     UNION ALL
     SELECT * FROM (
       SELECT number, 'sent', users.name, amount, sender_balance_after, transfers.created_date, NULL,
-        users.id, receiver_account_id, NULL, note
-      FROM transfers LEFT JOIN transfer_notes ON transfer_id = transfers.id
+        users.id, receiver_account_id, NULL, note, CASE WHEN users.id <> (SELECT user_id FROM accounts WHERE id = :accountId) THEN request_id END, category
+      FROM transfers LEFT JOIN transfer_notes ON transfer_notes.transfer_id = transfers.id
+      LEFT JOIN transfer_categories ON transfer_categories.transfer_id = transfers.id
       JOIN accounts ON accounts.id = receiver_account_id
       JOIN users ON users.id = accounts.user_id
       WHERE sender_account_id = :accountId ${newest}
@@ -36,7 +39,7 @@ export function accountHistory(accountId, bookmark, forStaff = false) {
     UNION ALL
     SELECT * FROM (
       SELECT number, 'received', users.name, amount, receiver_balance_after, transfers.created_date, NULL,
-        users.id, sender_account_id, NULL, note
+        users.id, sender_account_id, NULL, note, NULL, NULL
       FROM transfers LEFT JOIN transfer_notes ON transfer_id = transfers.id
       JOIN accounts ON accounts.id = sender_account_id
       JOIN users ON users.id = accounts.user_id
@@ -47,9 +50,9 @@ export function accountHistory(accountId, bookmark, forStaff = false) {
 
   const shown = rows.slice(0, PAGE_SIZE);
   return {
-    rows: shown.map(({ number, type, name, amount, balance, date, state, otherUser, otherAccount, atm, note }) => (forStaff
+    rows: shown.map(({ number, type, name, amount, balance, date, state, otherUser, otherAccount, atm, note, ref, category }) => (forStaff
       ? { number, type, name, otherUser, otherAccount, atm, amount, balance, date, state, note }
-      : { type, name, amount, balance, date, state, note })),
+      : { type, name, amount, balance, date, state, note, ref, category })),
     next: rows.length > PAGE_SIZE ? String(shown.at(-1).number) : null,
   };
 }

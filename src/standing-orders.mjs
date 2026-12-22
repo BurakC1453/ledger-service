@@ -2,6 +2,7 @@ import { BankError } from './bank-error.mjs';
 import { change, db } from './db.mjs';
 import { checkText } from './notes.mjs';
 import { notify } from './notifications.mjs';
+import { checkNoReset } from './password-reset.mjs';
 import { checkRequestId } from './receipt.mjs';
 import { moveMoney, receiverProblem } from './transfer.mjs';
 
@@ -46,6 +47,7 @@ export async function addOrder(userId, { senderId, receiverId, amount, day, note
     if (repeat !== undefined) return repeat;
     const sender = db.prepare('SELECT currency, status FROM accounts WHERE id = ?').get(senderId);
     if (sender.status !== 'active') throw new BankError('account is closed');
+    checkNoReset(userId); // or a new order would be a way around it
     const { n } = db.prepare("SELECT COUNT(*) AS n FROM standing_orders WHERE user_id = ? AND status = 'active'").get(userId);
     if (n >= MAX_ORDERS) throw new BankError(`you can have at most ${MAX_ORDERS} standing orders`);
     const problem = receiverProblem(userId, receiverId, sender.currency);

@@ -1,4 +1,4 @@
-import { amountText, ask, badge, el, logOut, menu, needLogin, say, stateBadge, sure, table, thisAtm, when, withNote } from './api.js';
+import { amountText, ask, askPassword, badge, el, logOut, menu, needLogin, say, stateBadge, sure, table, thisAtm, when, withNote } from './api.js';
 import { dayChart } from './chart.js';
 import { showProfile } from './profile.js';
 
@@ -13,6 +13,7 @@ const person = (name, ...ids) => el('span', {}, name, el('span', { class: 'sub' 
 // ---------- Overview ----------
 
 async function showOverview() {
+  showResets();
   try {
     const bank = await ask('GET', '/staff/overview');
     // Work first: what waits for the staff. A click opens that page
@@ -46,10 +47,46 @@ async function showAccounts() {
       ['Status', (a) => (a.userStatus === 'active' ? stateBadge(a.status) : badge('User closed'))],
       ['On hold', (a) => (a.onHold > 0 ? el('span', { class: 'amount hold' }, amountText(a.onHold, a.currency)) : el('span', { class: 'muted' }, '–')), 'num'],
       ['Balance', (a) => el('span', { class: 'amount' }, amountText(a.balance, a.currency)), 'num'],
-      ['', (a) => el('button', { type: 'button', class: 'small', onclick: () => showHistory(a.id) }, 'History'), 'end'],
+      ['', (a) => el('div', { class: 'buttons right' },
+        a.userStatus === 'active' && el('button', { type: 'button', class: 'small', onclick: () => newPassword(a) }, 'New password'),
+        el('button', { type: 'button', class: 'small', onclick: () => showHistory(a.id) }, 'History')), 'end'],
     ], search ? 'No account matches.' : 'No accounts yet.'));
   } catch (error) {
     say(messageOf('accounts'), error.message);
+  }
+}
+
+// The customer forgot the password and stands here with an ID card
+async function newPassword(account) {
+  if (!await sure(`New password for ${account.name}?`, [['Customer', `user ${account.userId} · ${account.username}`],
+    'Only if they stand in front of you with their ID card.', 'They are logged out everywhere, and no money can leave for 24 hours. Your name stays in the log and the customer is told.'], 'Continue')) return;
+  const own = await askPassword('Your own staff password', 'Make a new password');
+  if (own === null) return;
+  const box = document.getElementById('new-password');
+  try {
+    const { password } = await ask('POST', `/staff/users/${account.userId}/password`, { password: own });
+    say(messageOf('accounts'), '');
+    box.replaceChildren(el('div', { class: 'card' },
+      el('h2', {}, `New password for ${account.name}`),
+      el('p', { class: 'muted' }, 'Shown only this once. It works for 24 hours, and the customer has to choose an own one with it:'),
+      el('code', { class: 'key' }, password),
+      el('div', { class: 'buttons' }, el('button', { type: 'button', onclick: () => box.replaceChildren() }, 'I gave it to the customer'))));
+    box.scrollIntoView();
+  } catch (error) {
+    say(messageOf('accounts'), error.message);
+  }
+}
+
+async function showResets() {
+  try {
+    document.getElementById('reset-list').replaceChildren(table(await ask('GET', '/staff/resets'), [
+      ['Date', (r) => when(r.date)],
+      ['Customer', (r) => person(r.name, `user ${r.userId}`, r.username)],
+      ['Given by', (r) => r.staff],
+      ['State', (r) => (r.changed ? badge('Own password chosen', 'good') : badge('Not used yet', 'hold'))],
+    ], 'Nobody forgot their password yet.'));
+  } catch (error) {
+    say(messageOf('overview'), error.message);
   }
 }
 

@@ -1,0 +1,46 @@
+import { randomBytes } from 'node:crypto';
+import { BankError } from './bank-error.mjs';
+import { change, db } from './db.mjs';
+import { notify } from './notifications.mjs';
+import { hashPassword } from './password.mjs';
+
+const HOURS = 24;
+
+// The customer forgot the password and came to the bank with an ID card. The staff gets a password that is shown once.
+// It works for 24 hours, and only for choosing an own one. A dishonest staff member could use it too, so:
+// their name stays in the log, the customer is told, and no money can leave for 24 hours (checkNoReset)
+export async function resetPassword(staffId, userId) {
+  const password = randomBytes(9).toString('base64url');
+  const hash = await hashPassword(password);
+  await change(() => {
+    const { changes } = db.prepare("UPDATE users SET password_hash = ? WHERE id = ? AND role = 'customer' AND status = 'active'").run(hash, userId);
+    if (changes === 0) throw new BankError('customer not found');
+    db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId);
+    db.prepare('DELETE FROM wrong_logins WHERE user_id = ?').run(userId); // they forgot it, so they typed it wrong many times
+    db.prepare('INSERT INTO password_resets (user_id, staff_id) VALUES (?, ?)').run(userId, staffId);
+    notify(userId, 'password reset');
+  });
+  return password;
+}
+
+// Use it inside change(), before money goes to somebody else or out of an ATM
+export function checkNoReset(userId) {
+  const reset = db.prepare(`SELECT 1 FROM password_resets WHERE user_id = ? AND created_date > datetime('now', '-${HOURS} hours')`).get(userId);
+  if (reset !== undefined) throw new BankError(`the bank gave you a new password, so no money can leave for ${HOURS} hours`);
+}
+
+// The password from the staff was not used in time
+export function hasRunOut(userId) {
+  const { changed, late } = db.prepare(`
+    SELECT changed, created_date <= datetime('now', '-${HOURS} hours') AS late FROM password_resets WHERE user_id = ? ORDER BY id DESC LIMIT 1
+  `).get(userId) ?? {};
+  return changed === 0 && late === 1;
+}
+
+// For the staff: who gave whom a new password, the newest 10
+export function listResets() {
+  return db.prepare(`
+    SELECT customer.id AS userId, customer.name, customer.username, staff.name AS staff, changed, password_resets.created_date AS date
+    FROM password_resets JOIN users AS customer ON customer.id = user_id JOIN users AS staff ON staff.id = staff_id ORDER BY password_resets.id DESC LIMIT 10
+  `).all();
+}

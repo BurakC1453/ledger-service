@@ -1,4 +1,4 @@
-import { amountText, ask, askPassword, askText, dayText, el, logOut, menu, needLogin, needsSameId, newRequestId, parseMoney, say, stateBadge, sure, table, thisAtm, when, withNote } from './api.js';
+import { CATEGORIES, amountText, ask, askPassword, askText, dayText, el, logOut, menu, needLogin, needsSameId, newRequestId, parseMoney, say, stateBadge, sure, table, thisAtm, when, withNote } from './api.js';
 import { dayChart } from './chart.js';
 import { showProfile } from './profile.js';
 import { showStatement } from './statement.js';
@@ -55,12 +55,39 @@ function goalBar(account) {
     el('span', { class: 'sub' }, `${amountText(balance, currency)} of ${amountText(goal, currency)}`));
 }
 
+// One month, one bar per category. The longest bar is the biggest category of that currency
+let month; // nothing = this month
+async function showSpending() {
+  try {
+    const answer = await ask('GET', `/spending${month ? `?month=${month}` : ''}`);
+    month = answer.month;
+    const [year, number] = month.split('-').map(Number);
+    const move = (by) => { const day = new Date(Date.UTC(year, number - 1 + by, 1)); return day.toISOString().slice(0, 7); };
+    document.getElementById('spending-title').textContent = `Where the money went, ${new Date(year, number - 1).toLocaleString('en', { month: 'long' })} ${year}`;
+    document.getElementById('month-before').onclick = () => { month = move(-1); showSpending(); };
+    const after = document.getElementById('month-after');
+    const now = new Date();
+    after.disabled = month >= `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    after.onclick = () => { month = move(1); showSpending(); };
+    document.getElementById('spending').replaceChildren(...(answer.rows.length === 0 ? [el('p', { class: 'muted' }, 'Nothing was spent this month.')] : answer.rows.map((row) => {
+      const most = Math.max(...answer.rows.filter((r) => r.currency === row.currency).map((r) => r.amount));
+      const name = row.category === 'cash' ? 'Cash' : CATEGORIES[row.category] ?? row.category;
+      return el('div', { class: 'goal' },
+        el('div', { class: 'pair' }, el('span', {}, name), el('span', { class: 'amount' }, amountText(row.amount, row.currency))),
+        el('progress', { class: 'spent', max: most, value: row.amount, 'aria-label': `${name}: ${amountText(row.amount, row.currency)}` }));
+    })));
+  } catch (error) {
+    say(messageOf('overview'), error.message);
+  }
+}
+
 const signed = (row, currency) => el('span', { class: `amount ${OUT.includes(row.type) ? 'out' : 'in'}` },
   `${OUT.includes(row.type) ? '−' : '+'}${amountText(row.amount, currency)}`);
 
 let chartCurrency = null; // which currency the chart shows
 
 async function showOverview() {
+  showSpending();
   try {
     const [me, { today, days, latest }] = await Promise.all([ask('GET', '/me'), ask('GET', '/overview'), loadAccounts()]);
     document.getElementById('hello').textContent = `Hello, ${me.name}`;
@@ -121,6 +148,36 @@ async function showAccounts() {
       el('button', { type: 'button', class: 'small', onclick: () => showStatement(a, details, messageOf('accounts')) }, 'Statement'),
       el('button', { type: 'button', class: 'small', onclick: () => showHistory(a) }, 'History')), 'end'],
   ], 'You have no account yet. Open one with the button above.'));
+  try {
+    showLimits(await ask('GET', '/limits'));
+  } catch (error) {
+    say(messageOf('accounts'), error.message);
+  }
+}
+
+function showLimits(limits) {
+  document.getElementById('limits').replaceChildren(table(limits, [
+    ['Currency', (l) => l.currency],
+    ['Gone in the last 24 hours', (l) => el('span', { class: 'amount' }, amountText(l.gone, l.currency)), 'num'],
+    ['Limit', (l) => (l.limit === null ? el('span', { class: 'muted' }, 'none') : el('span', { class: 'amount' }, amountText(l.limit, l.currency))), 'num'],
+    ['', (l) => el('button', { type: 'button', class: 'small', onclick: () => changeLimit(l) }, 'Change'), 'end'],
+  ], 'Open an account first.'));
+}
+
+async function changeLimit({ currency, limit }) {
+  const text = await askText(`Daily limit in ${currency}`, 'How much may leave in 24 hours? Empty = no limit', limit === null ? '' : amountText(limit).replaceAll('.', ''), { inputmode: 'decimal' });
+  if (text === null) return;
+  const body = { currency, amount: text.trim() === '' ? null : parseMoney(text) };
+  if (text.trim() !== '' && !body.amount) return say(messageOf('accounts'), 'please write the amount like 500 or 500,50');
+  // Lower works at once. Higher or none: the bank asks for the password
+  if (limit !== null && (body.amount === null || body.amount > limit)) {
+    body.password = await askPassword('Raising the limit needs your password', 'Raise it');
+    if (body.password === null) return;
+  }
+  let problem;
+  await ask('POST', '/limits', body).catch((error) => { problem = error.message; });
+  await showAccounts();
+  say(messageOf('accounts'), problem ?? (body.amount === null ? `No daily limit in ${currency} any more.` : `At most ${amountText(body.amount, currency)} can leave in 24 hours.`), problem ? 'bad' : 'good');
 }
 
 async function rename(account) {
@@ -177,6 +234,19 @@ async function closeAccount(account) {
   await showAccounts();
 }
 
+// Only for money I sent to others. A change is saved at once
+function categoryChoice(account, row) {
+  const select = el('select', { class: 'small', 'aria-label': 'Category', onchange: async () => {
+    try {
+      await ask('POST', `/accounts/${account.id}/category`, { ref: row.ref, category: select.value });
+      say(messageOf('accounts'), '');
+    } catch (error) {
+      say(messageOf('accounts'), error.message);
+    }
+  } }, Object.entries(CATEGORIES).map(([value, text]) => el('option', { value, selected: value === (row.category ?? 'other') }, text)));
+  return select;
+}
+
 async function showHistory(account, before) {
   const place = details;
   try {
@@ -185,6 +255,7 @@ async function showHistory(account, before) {
       ['Date', (r) => when(r.date)],
       ['What', (r) => WHAT[r.type] ?? r.type],
       ['From / to', (r) => withNote(r.name ?? el('span', { class: 'muted' }, 'ATM'), r.note)],
+      ['Category', (r) => (r.ref ? categoryChoice(account, r) : '')],
       ['State', (r) => (r.state ? stateBadge(r.state) : '')],
       ['Amount', (r) => signed(r, account.currency), 'num'],
       ['Balance after', (r) => el('span', { class: 'amount' }, amountText(r.balance, account.currency)), 'num'],
@@ -215,6 +286,7 @@ document.getElementById('open-form').addEventListener('submit', async (event) =>
 // ---------- Send money ----------
 
 const sendForm = document.getElementById('send-form');
+sendForm.category.replaceChildren(el('option', { value: '' }, 'Like last time'), ...Object.entries(CATEGORIES).map(([value, text]) => el('option', { value }, text)));
 // One receipt number per transfer. Sent again with the password, it keeps the same number,
 // so a double click can never send the money twice
 let sendId = newRequestId();
@@ -223,6 +295,7 @@ let sendId = newRequestId();
 const monthly = () => sendForm.when.value === 'month';
 function showWhen() {
   document.getElementById('send-day').hidden = !monthly();
+  document.getElementById('send-category').hidden = monthly(); // every payment gets the last one for this receiver, or it's chosen in the history
   document.getElementById('send-password').hidden = !monthly();
   sendForm.password.value = '';
 }
@@ -281,7 +354,7 @@ sendForm.addEventListener('submit', async (event) => {
   const sender = accounts.find((a) => String(a.id) === sendForm.from.value);
   if (sender === undefined) return say(messageOf('send'), 'please choose an account');
   const body = {
-    senderId: sender.id, receiverId: Number(sendForm.to.value), amount, requestId: sendId, note: sendForm.note.value,
+    senderId: sender.id, receiverId: Number(sendForm.to.value), amount, requestId: sendId, note: sendForm.note.value, category: sendForm.category.value,
     // The balance this screen showed: if it changed meanwhile, the bank refuses (before-check)
     shownBalance: sender.balance,
   };
@@ -513,9 +586,10 @@ const NEWS = {
   'password changed': () => ['Your password was changed. Was it not you? Go to the bank at once', 'hold'],
   locked: () => ['Somebody typed your password wrong 3 times. That address has to wait 15 minutes', 'bad'],
   'order paid': (n) => [`Your standing order paid ${amountText(n.amount, n.currency)}`, 'accent'],
-  'order failed': (n) => [`Your standing order of ${amountText(n.amount, n.currency)} did not work. Is there enough money, and is the account not frozen? It is tried on 3 days`, 'bad'],
+  'order failed': (n) => [`Your standing order of ${amountText(n.amount, n.currency)} did not work. Is there enough money, is the account not frozen, and is your daily limit high enough? It is tried on 3 days`, 'bad'],
   asked: (n) => [`${n.name} asks you for ${amountText(n.amount, n.currency)}. Answer it on the Send money page`, 'accent'],
   refused: (n) => [`Your request for ${amountText(n.amount, n.currency)} was refused`, 'bad'],
+  'password reset': () => ['The bank gave you a new password, because somebody asked for it with your ID card. Was it not you? Go to the bank at once', 'hold'],
   unfrozen: () => ['The account was unfrozen with your password. Was it not you? Go to the bank at once', 'hold'],
   'order stopped': (n) => [`Your standing order of ${amountText(n.amount, n.currency)} was stopped: the receiver can't get money any more`, 'bad'],
 };
