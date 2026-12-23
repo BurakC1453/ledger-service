@@ -1,4 +1,4 @@
-import { checkThisAtm, CATEGORIES, amountText, badge, chat, exchangeRateText, ask, askPassword, askText, dayText, el, logOut, menu, needLogin, needsSameId, newRequestId, parseMoney, say, stateBadge, sure, table, thisAtm, when, withNote } from './api.js';
+import { answerLost, checkThisAtm, CATEGORIES, amountText, badge, chat, exchangeRateText, ask, askPassword, askText, dayText, el, logOut, menu, needLogin, needsSameId, newRequestId, openDeposits, parseMoney, say, stateBadge, sure, table, thisAtm, when, withNote } from './api.js';
 import { dayChart } from './chart.js';
 import { showProfile } from './profile.js';
 import { showStatement } from './statement.js';
@@ -772,7 +772,6 @@ requestForm.addEventListener('submit', async (event) => {
 // Only a computer the staff made an ATM has the machine's key. The customer still has to be logged in:
 // the machine and the customer both prove who they are, like at a real ATM
 
-let waitingCash = null; // a withdrawal: did the cash come out?
 // After a lost answer the next try keeps its number, so the same cash is never counted twice.
 // Kept here and not in showAtm: looking at another page and coming back must not make new ones
 let depositId = newRequestId();
@@ -785,14 +784,19 @@ async function showAtm() {
   if (atm === null) {
     return place.replaceChildren(el('div', { class: 'empty' },
       el('p', {}, 'This computer is not an ATM yet.'),
-      el('p', { class: 'muted' }, 'The staff can make it one: log in as staff in this browser, open ATMs and press "Use this computer".')));
+      el('p', { class: 'muted' }, 'A boss of the bank can make it one: log in as staff in this browser, open ATMs and press "Use this computer".')));
   }
   try {
     await loadAccounts();
+    await finishDeposits(atm);
+    // Asked from the bank and not remembered here, so F5 or a new login doesn't lose it
+    const [coming] = await ask('GET', '/withdrawals/waiting', undefined, { atmKey: atm.key });
+    if (coming !== undefined) return showCash(place, atm, coming);
   } catch (error) {
+    // No old form stays here: nobody should start something new while the last thing is not clear
+    place.replaceChildren(el('div', { class: 'empty' }, el('button', { type: 'button', onclick: showAtm }, 'Try again')));
     return say(messageOf('atm'), error.message);
   }
-  if (waitingCash !== null) return showCash(place, atm);
 
   const deposit = el('form', { class: 'card' },
     el('h2', {}, 'Put cash in'),
@@ -823,6 +827,26 @@ async function showAtm() {
     el('div', { class: 'two' }, deposit, withdraw));
 }
 
+// The cash was put in, but the answer got lost and the page was loaded again. The same message once more settles it
+async function finishDeposits(atm) {
+  for (const { atmId, ...body } of openDeposits.all()) {
+    if (atmId === atm.id && !accounts.some((a) => a.id === body.accountId)) continue; // another customer's: it waits for them
+    try {
+      if (atmId === atm.id) {
+        await ask('POST', '/deposits', body, { atmKey: atm.key });
+        await loadAccounts();
+        const account = accounts.find((a) => a.id === body.accountId);
+        say(messageOf('atm'), `The answer to your last deposit got lost. The ${amountText(body.amount, account.currency)} are in your account, counted once. Your balance is ${amountText(account.balance, account.currency)}.`, 'good');
+      }
+    } catch (error) {
+      if (answerLost(error) || error.status === 401) throw error; // still nobody knows, or a new login first: keep it
+      say(messageOf('atm'), `Your last deposit was not counted: ${error.message}`);
+    }
+    openDeposits.remove(body.requestId);
+    if (body.requestId === depositId) depositId = newRequestId();
+  }
+}
+
 // Gives back true when this receipt number is used up and the next try needs a new one
 async function cash(type, form, requestId) {
   const atm = thisAtm.get();
@@ -835,19 +859,21 @@ async function cash(type, form, requestId) {
   const body = { accountId: Number(form.account.value), amount, requestId };
   const passwordPart = form.querySelector('.password-part');
   if (passwordPart && !passwordPart.hidden) body.password = form.password.value;
+  if (type === 'deposit') openDeposits.add({ atmId: atm.id, ...body });
   try {
     const { balance } = await ask('POST', type === 'deposit' ? '/deposits' : '/withdrawals', body, { atmKey: atm.key });
     if (type === 'deposit') {
+      openDeposits.remove(requestId);
       say(messageOf('atm'), `${amountText(amount, account?.currency)} is in your account. Your balance is ${amountText(balance, account?.currency)}.`, 'good');
       form.reset();
       await showAtm();
     } else {
-      waitingCash = { requestId, amount, balance, currency: account?.currency };
       say(messageOf('atm'), '');
       await showAtm();
     }
     return true;
   } catch (error) {
+    if (type === 'deposit' && !answerLost(error)) openDeposits.remove(requestId);
     if (passwordPart && error.status === 403 && /password/.test(error.message)) {
       passwordPart.hidden = false;
       form.password.focus();
@@ -861,17 +887,18 @@ async function cash(type, form, requestId) {
 }
 
 // The machine opens its door. In a real ATM a sensor says this, here the person at the PC does
-function showCash(place, atm) {
-  const { amount, balance, currency } = waitingCash;
+function showCash(place, atm, { requestId, accountId, amount, currency }) {
+  const balance = accounts.find((a) => a.id === accountId)?.balance ?? 0; // the money on hold is already gone from it
   const tell = async (result) => {
     try {
-      await ask('POST', '/withdrawals/result', { requestId: waitingCash.requestId, result }, { atmKey: atm.key });
+      await ask('POST', '/withdrawals/result', { requestId, result }, { atmKey: atm.key });
+      if (requestId === withdrawId) withdrawId = newRequestId();
       say(messageOf('atm'), result === 'paid'
         ? `Take your ${amountText(amount, currency)}. Your balance is ${amountText(balance, currency)}.`
         : `Sorry, the machine jammed. The ${amountText(amount, currency)} is back in your account.`, result === 'paid' ? 'good' : 'bad');
-      waitingCash = null;
       await showAtm();
     } catch (error) {
+      if (error.status === 409) await showAtm(); // the staff was faster
       say(messageOf('atm'), error.message);
     }
   };

@@ -55,6 +55,17 @@ function giveBack(entryId, { account_id: accountId, atm_id: atmId, amount }) {
   notify(userId, 'money back', { accountId, amount });
 }
 
+// For the ATM page, oldest first. Only the last 15 minutes: later nobody stands at the machine any more,
+// and then only the staff decides, after counting it
+export function comingOut(atmId, userId) {
+  return db.prepare(`
+    SELECT request_id AS requestId, amount, currency, account_id AS accountId
+    FROM withdrawals JOIN entries ON entries.id = entry_id JOIN accounts ON accounts.id = account_id
+    WHERE state = 'waiting' AND atm_id = ? AND user_id = ? AND entries.created_date > strftime('%Y-%m-%d %H:%M:%f', 'now', '-15 minutes')
+    ORDER BY entry_id
+  `).all(atmId, userId);
+}
+
 // Everything that is on hold, oldest first
 export function waitingWithdrawals() {
   return db.prepare(`

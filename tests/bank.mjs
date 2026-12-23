@@ -131,6 +131,13 @@ export async function startBank({ servers = 1, loginLimit = 100_000, messageLimi
     return { username, password, token: answer.body.token };
   };
 
+  // A staff member who is a boss too
+  bank.boss = async (...who) => {
+    const staff = await bank.staff(...who);
+    await bank.tool('staff', 'boss', staff.username);
+    return staff;
+  };
+
   // A customer with one account and some money in it. More than 5000 comes in several deposits
   bank.customer = async (username, money = 0, currency = 'TRY', name = 'Test Customer') => {
     const joined = await bank.send('POST', '/users', { body: { username, password: PASSWORD, name } });

@@ -112,6 +112,7 @@ or a new standing order, the bank asks for the password again. A thief with your
 | see and move money | only their own | never. Staff can't have accounts | never |
 | look at a customer's account | | yes, and **the look itself is written down** | the same |
 | money on hold, investigations, messages, small loans | | yes | yes |
+| add an ATM, or give it a new key | | | with the password |
 | big loans, companies for bills, reading what the staff did | | | yes |
 
 There is one login page for everybody. The bank looks in its own table who you are. The browser never decides it.
@@ -155,7 +156,7 @@ What this does **not** prove: that there are no mistakes left. Tests only find w
 | token | the ticket you get after logging in |
 | hash, fingerprint | a calculation that only goes in one direction. The bank can compare, but not read back |
 | standing order | a payment that the bank makes by itself, once or every month |
-| case (#1 to #48) | one question about the bank, like "what if somebody clicks twice?", and its answer |
+| case (#1 to #52) | one question about the bank, like "what if somebody clicks twice?", and its answer |
 
 ---
 
@@ -315,9 +316,20 @@ The school formula for the monthly payment uses numbers with commas. Instead the
 | jammed | the money goes back, as a new line in the log |
 | nothing, because of a power cut | it stays on hold until somebody counts the machine |
 
-A browser can be turned into an ATM by the staff. Only one computer can be the same ATM: a new key stops the old one.
+**A computer as an ATM (#49).** Whoever has the key of an ATM can say "somebody put 5000 in", so a key is as good as money.
+
+| Rule | Why |
+|---|---|
+| only a boss adds an ATM or gives it a new key, and types the password for it | one staff member could make a machine and invent money with it |
+| in a bank without a boss nobody can do it on the website | here "no boss yet" must not mean "everybody". The command on the server still works |
+| only one computer can be the same ATM: a new key stops the old one | a lost key is worth nothing afterwards |
+
+**After F5 (#52).** The ATM page asks the bank what is still coming out of this machine for this customer, instead of remembering it.
+A deposit whose answer got lost is remembered in the browser and sent once more with the same receipt number, so it counts exactly once.
+After 15 minutes only the staff can decide about a withdrawal: the customer isn't at the machine any more.
 
 **Unusual deposits (#15).** A deposit is at most 5000. 20 deposits by one customer in 30 minutes open an investigation. The deposits keep working, and the customer isn't told.
+Whoever added one of these ATMs, or made a new key for it, can't close the investigation (#49): nobody checks their own work. A bank with only one staff member uses the command on the server.
 
 ## The staff
 
@@ -361,6 +373,20 @@ It hasn't been tried on a real phone yet.
 
 New features get new tables instead of new columns in the tables with the money. A table next to them can't break them.
 
+## Backups (#23, #51)
+
+| Rule | Why |
+|---|---|
+| `start.bat` makes one backup a day, and the last 14 stay | nobody remembers to do it by hand |
+| all other backups are never deleted by the bank | somebody wanted exactly that one |
+| emptying the bank makes a backup first | a wrong double-click is not the end |
+| `npm run restore` only works when the bank is closed, and it checks the backup first | a broken backup must not replace a working bank |
+| the bank of today moves to the backups, together with its helper files | SQLite keeps the newest changes in a second file. An older `bank.db` next to that file is destroyed by it |
+
+## Checking everything (#50)
+
+`npm run check` compares every balance with its log, and every loan too: how much was lent, how much came back, how many instalments. So "paid, 0 left" can't be written into the file unnoticed.
+
 ---
 
 # What the tests found
@@ -370,6 +396,9 @@ Some mistakes that attacking the bank brought to light. They are all fixed.
 | Mistake | What could have happened |
 |---|---|
 | after a lost answer the page made a new receipt number | the same cash could be counted twice |
+| "too many messages" after a lost answer made a new receipt number too | the same, one step later |
+| the instruction for going back to a backup forgot SQLite's second file | the bank would not open any more |
+| one staff member could add an ATM, invent deposits and close the investigation alone | money from nowhere, and the check said everything is fine |
 | a savings account could be closed before last month's interest was paid | the customer lost a month of interest |
 | the interest read every movement an account ever had | with 60 000 movements everybody had to wait |
 | a deposit with an old ATM key logged the customer out | the ATM looked broken |
@@ -381,7 +410,7 @@ The last one is a mistake in a test. That's why the newer rules are also taken o
 
 - **It's not made for the internet.** It only answers the computer it runs on.
 - **Whoever can edit the database file can cheat.** A changed balance is noticed. A changed balance with a matching false log line isn't.
-- **A stolen ATM key** can create money until the staff closes the machine.
+- **A stolen ATM key**, or a dishonest boss, can create money until somebody closes the machine. Up to 19 deposits in 30 minutes open no investigation.
 - **The ID card** for a new password is checked by a person, not by the program.
 - **Money on hold** stays there until somebody counts the machine.
 - **Being late with a loan** costs nothing extra.

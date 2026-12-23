@@ -1,17 +1,20 @@
 // Builds db/bank.db from db/schema.sql with Node's own SQLite, so no other program is needed.
 //   node tools/build-db.mjs              deletes the bank and builds it again (db/reset-db.bat runs this).
-//                                        If somebody is in the bank, it asks first: only a typed yes empties it
+//                                        If somebody is in the bank, it asks first: only a typed yes empties it,
+//                                        and a backup is made before
 //   node tools/build-db.mjs --if-missing builds it only if there is none yet (start.bat runs this):
 //                                        an existing bank is never touched
 
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { makeBackup } from '../src/backup.mjs';
 import { ask } from './ask.mjs';
 
 const file = process.env.BANK_DB ?? join(import.meta.dirname, '..', 'db', 'bank.db');
 const schema = readFileSync(join(import.meta.dirname, '..', 'db', 'schema.sql'), 'utf8');
 
+const UNREADABLE = 'something this program cannot read';
 // What would be lost? '' = nothing, there is no bank or nobody is in it
 function whatIsInside() {
   if (!existsSync(file)) return '';
@@ -22,7 +25,7 @@ function whatIsInside() {
     const [users, accounts, atms] = ['users', 'accounts', 'atms'].map(count);
     return users + accounts + atms === 0 ? '' : `${users} users, ${accounts} accounts and ${atms} ATMs`;
   } catch {
-    return 'something this program cannot read';
+    return UNREADABLE;
   } finally {
     old?.close();
   }
@@ -38,9 +41,16 @@ if (process.argv.includes('--if-missing') && existsSync(file)) {
 } else {
   const inside = whatIsInside();
   if (inside !== '') {
-    console.log(`This EMPTIES the bank. In it now: ${inside}. They can't be brought back.\n(To only open the bank, use start.bat.)`);
+    console.log(`This EMPTIES the bank. In it now: ${inside}.${inside === UNREADABLE ? " It can't be brought back." : ' A backup is made first.'}\n(To only open the bank, use start.bat.)`);
     const [answer] = await ask(['Type yes to delete everything: ']);
     if (answer?.trim().toLowerCase() !== 'yes') stop('Nothing was changed.');
+    if (inside !== UNREADABLE) {
+      try {
+        console.log(`Backup: ${makeBackup(file, 'before-reset')}\nTo go back to it: npm run restore`);
+      } catch (error) {
+        stop(`The backup did not work, nothing was changed: ${error.message}`);
+      }
+    }
   }
   // The file and SQLite's helper files next to it. The bank itself goes first: if it's in use, nothing is lost
   try {

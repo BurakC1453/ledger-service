@@ -39,7 +39,7 @@ import { TERMS, breakTerm, isTerm, listTerms, openTerm, payTerms, planTerm } fro
 import { transfer } from './transfer.mjs';
 import { customersOnly, openWifi, overWifi, phoneInfo, wifiHost } from './wifi.mjs';
 import { withdraw } from './withdraw.mjs';
-import { atmResult, finishWithdrawal, waitingWithdrawals } from './withdrawal-result.mjs';
+import { atmResult, comingOut, finishWithdrawal, waitingWithdrawals } from './withdrawal-result.mjs';
 
 const PORT = readLimit('PORT', 3000);
 const ORDER_SECONDS = readLimit('ORDER_SECONDS', 60); // how often standing orders are looked at
@@ -495,6 +495,12 @@ app.get('/this-atm', (req, res) => {
   res.json({ atmId: checkAtm(req.get('Atm-Key')) });
 });
 
+// The page was loaded again (or the answer got lost): what is still coming out of this machine for this customer?
+app.get('/withdrawals/waiting', (req, res) => {
+  const atmId = checkAtm(req.get('Atm-Key'));
+  res.json(comingOut(atmId, checkSession(tokenFrom(req))));
+});
+
 // The ATM tells if the cash came out. No customer login needed: it may have run out by now
 app.post('/withdrawals/result', async (req, res) => {
   const atmId = checkAtm(req.get('Atm-Key'));
@@ -606,8 +612,7 @@ app.post('/staff/withdrawals/:id', async (req, res) => {
 });
 
 app.get('/staff/investigations', (req, res) => {
-  staffOnly(req);
-  res.json(openInvestigations());
+  res.json(openInvestigations(staffOnly(req)));
 });
 
 app.post('/staff/investigations/:id/done', async (req, res) => {
@@ -633,16 +638,18 @@ app.get('/staff/atms', (req, res) => {
   res.json(listAtms());
 });
 
-// A new machine: its key is in this answer only, the bank keeps just the fingerprint
+// A new machine: for a boss, with the own password. Its key is in this answer only, the bank keeps just the fingerprint
 app.post('/staff/atms', async (req, res) => {
   const staffId = staffOnly(req);
   const { place } = req.body;
   if (typeof place !== 'string' || !/^[\p{L}0-9 .'-]{2,40}$/u.test(place)) throw new BankError('the place must be 2 to 40 letters or numbers');
+  await approve(staffId, tokenFrom(req), req.body.password);
   res.status(201).json(await addAtm(place, staffId));
 });
 
 app.post('/staff/atms/:id/key', async (req, res) => {
   const staffId = staffOnly(req);
+  await approve(staffId, tokenFrom(req), req.body.password);
   res.status(201).json(await newAtmKey(numberFrom(req.params.id), staffId));
 });
 

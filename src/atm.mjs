@@ -1,14 +1,17 @@
 import { randomBytes } from 'node:crypto';
 import { BankError } from './bank-error.mjs';
+import { checkRealBoss } from './boss.mjs';
 import { change, db } from './db.mjs';
 import { fingerprint } from './guard.mjs';
 import { checkRequestId } from './receipt.mjs';
 import { logStaff } from './staff-log.mjs';
 
-// When a machine is installed: make its own secret key and save only the fingerprint
+// When a machine is installed: make its own secret key and save only the fingerprint.
+// Whoever has a key can say "somebody put 5000 in", so only a boss gets one. staffId null = a command on the server
 export async function addAtm(place, staffId = null) {
   const key = randomBytes(32).toString('hex');
   const atmId = await change(() => {
+    if (staffId !== null) checkRealBoss(staffId);
     const { lastInsertRowid } = db.prepare('INSERT INTO atms (place, key_hash) VALUES (?, ?)').run(place, fingerprint(key));
     logStaff(staffId, 'ATM added', `ATM ${lastInsertRowid}, ${place}`.slice(0, 200));
     return lastInsertRowid;
@@ -21,6 +24,7 @@ export async function addAtm(place, staffId = null) {
 export async function newAtmKey(atmId, staffId) {
   const key = randomBytes(32).toString('hex');
   return change(() => {
+    checkRealBoss(staffId);
     const atm = db.prepare("UPDATE atms SET key_hash = ? WHERE id = ? AND status = 'active' RETURNING place").get(fingerprint(key), atmId);
     if (atm === undefined) throw new BankError('no open ATM with this number');
     logStaff(staffId, 'ATM new key', `ATM ${atmId}, ${atm.place}`.slice(0, 200));

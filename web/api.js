@@ -17,7 +17,21 @@ export const thisAtm = {
     return key === null ? null : { key, id: localStorage.getItem('atmId'), place: localStorage.getItem('atmPlace') };
   },
   save({ key, id, place }) { localStorage.setItem('atmKey', key); localStorage.setItem('atmId', id); localStorage.setItem('atmPlace', place); },
-  forget() { for (const name of ['atmKey', 'atmId', 'atmPlace']) localStorage.removeItem(name); },
+  forget() { for (const name of ['atmKey', 'atmId', 'atmPlace', 'atmDeposits']) localStorage.removeItem(name); },
+};
+
+// Deposits this machine told the bank about, but the answer never came: { atmId, accountId, amount, requestId }.
+// They survive F5 and a logout. Sent again with the same number, the bank counts each of them exactly once
+export const openDeposits = {
+  all() {
+    try {
+      return JSON.parse(localStorage.getItem('atmDeposits')) ?? [];
+    } catch {
+      return [];
+    }
+  },
+  add(deposit) { localStorage.setItem('atmDeposits', JSON.stringify([...this.all().filter((d) => d.requestId !== deposit.requestId), deposit])); },
+  remove(requestId) { localStorage.setItem('atmDeposits', JSON.stringify(this.all().filter((d) => d.requestId !== requestId))); },
 };
 
 // Asks the bank if this computer's key is still good. After the bank was emptied, or when another computer
@@ -77,9 +91,13 @@ export async function ask(method, path, body, { atmKey } = {}) {
 // Every receipt number is new. A message sent again on purpose (with the password) keeps its number
 export const newRequestId = () => crypto.randomUUID();
 
+// No clear answer: the bank may have done it, or not. "Too many messages" (429) is none either:
+// it says nothing about the same message sent before
+export const answerLost = (error) => error.status === 0 || error.status >= 500 || error.status === 429;
+
 // After an error: may the next try get a new receipt number? Not when the answer got lost (the bank may have
 // done it already, so only the same number is safe), and not when the bank only wants the password first
-export const needsSameId = (error) => error.status === 0 || error.status >= 500 || error.status === 403;
+export const needsSameId = (error) => answerLost(error) || error.status === 403;
 
 // "12,50" or "12.50" -> 1250 kuruş. Only whole numbers, never a double (golden rule 1)
 export function parseMoney(text) {

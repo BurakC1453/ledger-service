@@ -1,6 +1,6 @@
 import { BankError } from './bank-error.mjs';
 import { checkBoss, isBoss } from './boss.mjs';
-import { checkLog, nextNumber } from './check-log.mjs';
+import { checkDebt, checkLog, nextNumber } from './check-log.mjs';
 import { change, db } from './db.mjs';
 import { checkNotFrozen } from './freeze.mjs';
 import { notify } from './notifications.mjs';
@@ -106,12 +106,6 @@ export async function decideLoan(staffId, loanId, yes) {
     move(loan, 0, loan.amount, 0);
     notify(loan.user_id, 'loan', about);
   });
-}
-
-// The debt must be exactly what the log says, like every balance
-function checkDebt(loan) {
-  const { back } = db.prepare('SELECT COALESCE(SUM(amount - interest), 0) AS back FROM loan_moves WHERE loan_id = ? AND step > 0').get(loan.id);
-  if (loan.amount - back !== loan.remaining) throw new Error(`loan ${loan.id}: ${loan.remaining} are still owed, but its log says ${loan.amount - back}`);
 }
 
 function payBack(loan, amount, interest) {

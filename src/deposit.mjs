@@ -58,8 +58,25 @@ function watchDeposits(userId) {
   `).run({ userId, deposits, since });
 }
 
-// Everything the staff still has to look at, oldest first, with what happened in those 30 minutes
-export function openInvestigations() {
+// Nobody checks their own work: did this staff member set up a machine that took these deposits?
+// The staff log knows who added an ATM or gave it a new key (atm.mjs writes 'ATM 7, place'), and nobody can change it.
+// The 30 minutes after it count too: they don't open an investigation of their own
+function setUpTheAtm(staffId, investigationId) {
+  return db.prepare(`
+    SELECT 1 FROM staff_log
+    WHERE staff_id = ? AND what IN ('ATM added', 'ATM new key') AND CAST(substr(detail, 5) AS INTEGER) IN (
+      SELECT entries.atm_id FROM investigations JOIN accounts ON accounts.user_id = investigations.user_id
+      JOIN entries ON entries.account_id = accounts.id AND type = 'deposit'
+      WHERE investigations.id = ?
+        AND entries.created_date > strftime('%Y-%m-%d %H:%M:%f', investigations.created_date, '-30 minutes')
+        AND entries.created_date <= strftime('%Y-%m-%d %H:%M:%f', investigations.created_date, '+30 minutes'))
+    LIMIT 1
+  `).get(staffId, investigationId) !== undefined;
+}
+
+// Everything the staff still has to look at, oldest first, with what happened in those 30 minutes.
+// mayClose: false = this staff member set up the machine, somebody else has to look
+export function openInvestigations(staffId = null) {
   return db.prepare(`
     SELECT investigations.id, users.id AS user_id, users.username, users.name, investigations.deposits,
       investigations.created_date AS date,
@@ -77,11 +94,13 @@ export function openInvestigations() {
           AND entries.created_date <= investigations.created_date) AS atms
     FROM investigations JOIN users ON users.id = investigations.user_id
     WHERE state = 'open' ORDER BY investigations.id
-  `).all();
+  `).all().map((row) => ({ ...row, mayClose: staffId === null || !setUpTheAtm(staffId, row.id) }));
 }
 
+// staffId null = a command on the server. It always works, or a bank with one staff member could never finish
 export async function closeInvestigation(id, staffId = null) {
   await change(() => {
+    if (staffId !== null && setUpTheAtm(staffId, id)) throw new BankError('you set up this ATM, so somebody else has to close this investigation', 403);
     const closed = db.prepare(`
       UPDATE investigations SET state = 'closed', closed_date = strftime('%Y-%m-%d %H:%M:%f', 'now') WHERE id = ? AND state = 'open' RETURNING user_id
     `).get(id);

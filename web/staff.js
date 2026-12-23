@@ -395,7 +395,7 @@ async function showInvestigations() {
       ['Money', (i) => i.totals],
       ['ATMs', (i) => i.atms],
       ['', () => stateBadge('open')],
-      ['', (i) => el('button', { type: 'button', class: 'small', onclick: () => finish(i) }, 'Done'), 'end'],
+      ['', (i) => (i.mayClose ? el('button', { type: 'button', class: 'small', onclick: () => finish(i) }, 'Done') : el('span', { class: 'muted' }, 'You set up this ATM, somebody else has to close this')), 'end'],
     ], 'No open investigations.'));
   } catch (error) {
     say(messageOf('investigations'), error.message);
@@ -431,7 +431,8 @@ async function showAtms() {
   await checkThisAtm();
   showThisAtm();
   try {
-    const atms = await ask('GET', '/staff/atms');
+    const [atms, { boss }] = [await ask('GET', '/staff/atms'), await ask('GET', '/me')];
+    document.getElementById('atm-form').hidden = !boss;
     const here = thisAtm.get()?.id;
     document.getElementById('atm-list').replaceChildren(table(atms, [
       ['ATM', (a) => el('strong', {}, `ATM ${a.id}`)],
@@ -441,7 +442,7 @@ async function showAtms() {
       ['Cash out', (a) => cashLines(a.cash, 'cashOut'), 'num'],
       ['Status', (a) => el('span', {}, stateBadge(a.status), String(a.id) === here ? [' ', badge('this computer', 'accent')] : '')],
       ['', (a) => (a.status === 'active' ? el('div', { class: 'buttons right' },
-        String(a.id) === here ? '' : el('button', { type: 'button', class: 'small primary', onclick: () => useHere(a) }, 'Use this computer'),
+        String(a.id) === here || !boss ? '' : el('button', { type: 'button', class: 'small primary', onclick: () => useHere(a) }, 'Use this computer'),
         el('button', { type: 'button', class: 'small danger', onclick: () => closeAtm(a) }, 'Close (stolen or broken)')) : ''), 'end'],
     ], 'No ATMs yet.'));
   } catch (error) {
@@ -452,8 +453,10 @@ async function showAtms() {
 // This computer becomes the ATM, also when nobody kept the key from the day it was added
 async function useHere(atm) {
   if (!await sure(`Make this computer ATM ${atm.id}?`, [['Place', atm.place], 'If another machine is this ATM now, it stops working.'], 'Use this computer')) return;
+  const password = await askPassword('Your own staff password', 'Use this computer');
+  if (password === null) return;
   try {
-    const { key } = await ask('POST', `/staff/atms/${atm.id}/key`);
+    const { key } = await ask('POST', `/staff/atms/${atm.id}/key`, { password });
     thisAtm.save({ key, id: String(atm.id), place: atm.place });
     document.getElementById('new-atm').replaceChildren();
     say(messageOf('atms'), `This computer is now ATM ${atm.id}. Customers can use it on their ATM page.`, 'good');
@@ -477,10 +480,13 @@ async function closeAtm(atm) {
 
 document.getElementById('atm-form').addEventListener('submit', async (event) => {
   event.preventDefault();
-  const place = event.target.place.value.trim();
+  const form = event.target;
+  const place = form.place.value.trim();
+  const password = await askPassword('Your own staff password', 'Add the ATM');
+  if (password === null) return;
   try {
-    const { atmId, key } = await ask('POST', '/staff/atms', { place });
-    event.target.reset();
+    const { atmId, key } = await ask('POST', '/staff/atms', { place, password });
+    form.reset();
     say(messageOf('atms'), '');
     // The key is shown only now. Either this computer keeps it, or somebody puts it in a machine
     const box = document.getElementById('new-atm');
@@ -509,7 +515,7 @@ document.getElementById('check-button').addEventListener('click', async () => {
   try {
     const { checked, wrong } = await ask('GET', '/staff/check');
     place.replaceChildren(
-      el('p', { class: `message ${wrong.length === 0 ? 'good' : 'bad'}` }, `${checked} accounts checked, ${wrong.length} wrong.`),
+      el('p', { class: `message ${wrong.length === 0 ? 'good' : 'bad'}` }, `${checked} accounts checked, ${wrong.length} wrong. Every loan was checked too.`),
       ...wrong.map((line) => el('p', { class: 'message bad' }, line)));
   } catch (error) {
     say(place, error.message);

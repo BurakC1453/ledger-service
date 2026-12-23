@@ -52,7 +52,7 @@ Then open http://127.0.0.1:3000.
 **Staff**
 - find customers and accounts, answer messages, decide about loans
 - money on hold after an ATM problem, investigations of unusual deposits
-- turn a computer into an ATM, set exchange rates
+- set exchange rates; a boss can also turn a computer into an ATM
 - a boss also sees a log of everything the staff did, even who looked at which account
 
 The pages also fit a phone screen.
@@ -112,8 +112,9 @@ Some useful commands:
 
 | Command | What it does |
 |---|---|
-| `npm run check` | compares every balance with its log |
-| `npm run backup` | makes a copy of the bank, also while it's open |
+| `npm run check` | compares every balance and every loan with its log |
+| `npm run backup` | makes a copy of the bank, also while it's open. `start.bat` makes one a day by itself |
+| `npm run restore` | goes back to a backup. The bank must be closed, and the one of today is kept too |
 | `npm run staff boss <username>` | makes a staff member a boss |
 | `npm run atm add <place>` | adds an ATM and shows its key once |
 
