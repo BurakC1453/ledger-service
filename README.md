@@ -114,7 +114,7 @@ Some useful commands:
 |---|---|
 | `npm run check` | compares every balance and every loan with its log |
 | `npm run backup` | makes a copy of the bank, also while it's open. `start.bat` makes one a day by itself |
-| `npm run restore` | goes back to a backup. The bank must be closed, and the one of today is kept too |
+| `npm run restore` | goes back to a backup. The bank must be closed, the one of today is kept too, and what was locked out since then stays locked out |
 | `npm run staff boss <username>` | makes a staff member a boss |
 | `npm run atm add <place>` | adds an ATM and shows its key once |
 | `npm run atm count <number> TRY <counted> <left inside>` | compares the real cash in an ATM with what the bank expects |

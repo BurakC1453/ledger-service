@@ -17,11 +17,13 @@ export const thisAtm = {
     return key === null ? null : { key, id: localStorage.getItem('atmId'), place: localStorage.getItem('atmPlace') };
   },
   save({ key, id, place }) { localStorage.setItem('atmKey', key); localStorage.setItem('atmId', id); localStorage.setItem('atmPlace', place); },
-  forget() { for (const name of ['atmKey', 'atmId', 'atmPlace', 'atmDeposits']) localStorage.removeItem(name); },
+  // The unfinished deposits stay: the customer still has to hear if their cash was counted
+  forget() { for (const name of ['atmKey', 'atmId', 'atmPlace']) localStorage.removeItem(name); },
 };
 
 // Deposits this machine told the bank about, but the answer never came: { atmId, accountId, amount, requestId }.
-// They survive F5 and a logout. Sent again with the same number, the bank counts each of them exactly once
+// They survive F5, a logout, and this computer not being that ATM any more. Sent again with the same number,
+// the bank counts each of them exactly once
 export const openDeposits = {
   all() {
     try {

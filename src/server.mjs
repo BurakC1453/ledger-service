@@ -15,7 +15,7 @@ import { closeAccount } from './close-account.mjs';
 import { createUser } from './create-user.mjs';
 import { listLimits, setLimit } from './daily-limit.mjs';
 import { db } from './db.mjs';
-import { closeInvestigation, deposit, openInvestigations } from './deposit.mjs';
+import { closeInvestigation, deposit, openInvestigations, wasCounted } from './deposit.mjs';
 import { exchange, listExchangeRates, setRate } from './exchange.mjs';
 import { freeze, unfreeze } from './freeze.mjs';
 import { checkOwner, checkSession, endAllSessions, endSession, findSession, startSession } from './guard.mjs';
@@ -36,6 +36,7 @@ import { accountOwner, findAccounts, listAtms, numberFrom } from './staff.mjs';
 import { changeCategory, spending } from './spending.mjs';
 import { addBillOrder, addOrder, listOrders, payOrders, stopOrder } from './standing-orders.mjs';
 import { statement } from './statement.mjs';
+import { TEST_BANK_MARK } from './test-mark.mjs';
 import { TERMS, breakTerm, isTerm, listTerms, openTerm, payTerms, planTerm } from './term-deposits.mjs';
 import { transfer } from './transfer.mjs';
 import { customersOnly, openWifi, overWifi, phoneInfo, wifiHost } from './wifi.mjs';
@@ -48,6 +49,11 @@ const OUR_NAMES = ['127.0.0.1', 'localhost'];
 // Only made-up people may ever be on the Wi-Fi. Stop here, before any door opens
 if (process.env.WIFI === '1' && process.env.TEST_BANK !== '1') {
   console.error('Only the test bank may be on the Wi-Fi: set TEST_BANK=1 (phone-test-bank.bat does), or leave WIFI off.');
+  process.exit(1);
+}
+// The bank that is open has to say it itself, too
+if (process.env.WIFI === '1' && db.prepare('PRAGMA application_id').get().application_id !== TEST_BANK_MARK) {
+  console.error('Only the test bank may be on the Wi-Fi, and this bank has no mark of one. Delete the folder db\\test and start again.');
   process.exit(1);
 }
 
@@ -495,6 +501,13 @@ function cashRequest(type, moveMoney) {
 }
 
 app.post('/deposits', cashRequest('deposit', deposit));
+
+// A computer that is no ATM any more asks if a deposit with no answer was counted: /deposits/<receipt number>?atm=1
+// Only about my own accounts, for everybody else's it says no and nothing more
+app.get('/deposits/:requestId', (req, res) => {
+  const userId = checkSession(tokenFrom(req));
+  res.json({ counted: wasCounted(userId, numberFrom(req.query.atm), req.params.requestId) });
+});
 app.post('/withdrawals', cashRequest('withdrawal', withdraw));
 
 // Is this computer still an ATM? Its key may be too old, for example after the bank was emptied
@@ -608,8 +621,7 @@ app.post('/staff/messages/:id', async (req, res) => {
 
 // Money on hold: the ATM never said if the cash came out
 app.get('/staff/withdrawals', (req, res) => {
-  staffOnly(req);
-  res.json(waitingWithdrawals());
+  res.json(waitingWithdrawals(staffOnly(req)));
 });
 
 // The staff counted the machine: result = paid or jammed

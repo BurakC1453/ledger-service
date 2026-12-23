@@ -12,7 +12,7 @@ await staffCommand(async () => {
     const list = openInvestigations();
     for (const { id, user_id: userId, username, name, deposits, date, minutes, totals, atms } of list) {
       const time = minutes === 30 ? '30 minutes' : '24 hours';
-      console.log(`investigation ${id}: user ${userId} (${username}, ${name}), ${deposits} deposits in ${time}: ${totals}, ATM ${atms}, ${date.slice(0, 19)} UTC`);
+      console.log(`investigation ${id}: user ${userId} (${username}, ${name}), ${deposits} deposits from ${time} before it was opened until now: ${totals}, ATM ${atms}, ${date.slice(0, 19)} UTC`);
     }
     console.log(`${list.length} open.`);
   } else if (command === 'done' && value) {

@@ -157,7 +157,7 @@ What this does **not** prove: that there are no mistakes left. Tests only find w
 | token | the ticket you get after logging in |
 | hash, fingerprint | a calculation that only goes in one direction. The bank can compare, but not read back |
 | standing order | a payment that the bank makes by itself, once or every month |
-| case (#1 to #56) | one question about the bank, like "what if somebody clicks twice?", and its answer |
+| case (#1 to #62) | one question about the bank, like "what if somebody clicks twice?", and its answer |
 
 ---
 
@@ -285,11 +285,14 @@ Inside, a time deposit is its own locked account. The money moves with normal tr
 
 | Rule | Why |
 |---|---|
-| the bank sells for more than it buys | otherwise exchanging in circles wins every time |
+| the bank sells for 1% to 5% more than it buys (#57) | otherwise exchanging in circles wins every time |
 | always rounded down | otherwise a thousand tiny exchanges win a thousand kuruş |
 | the customer gets the rate they saw, or an error | the staff may change it while somebody reads |
 | always with the password | "1000 without a password" counts per currency, so a thief could take it once in each |
-| a rate that somebody used can move at most 20% in 24 hours | a typing mistake, or a dishonest staff member with a friend, could empty the bank |
+| the bank never buys for more than it sold for in the last 24 hours, not even if a boss wants it (#57) | a dishonest staff member with a friend could move the rate up and down and empty the bank |
+| once somebody has used a rate, only a boss can change it twice in 24 hours (#57) | one change a day is enough for normal work |
+
+An older rule allowed a rate to move 20% a day. That was enough to turn 10.000 into 61.908 in a few minutes. The new rule has a price: when the real rate jumps, the bank needs a few days to follow.
 
 The rates are typed in by the staff. Getting them from the internet would mean trusting another website.
 
@@ -330,6 +333,7 @@ A deposit whose answer got lost is remembered in the browser and sent once more 
 After 15 minutes only the staff can decide about a withdrawal: the customer isn't at the machine any more.
 
 **Unusual deposits (#15).** A deposit is at most 5000. 20 deposits by one customer in 30 minutes open an investigation, and so do 50.000 in 24 hours, even slowly (#53). The deposits keep working, and the customer isn't told.
+Another 50.000 opens the next investigation, and an open one shows everything up to now (#58). Otherwise the first one would hide what comes after it.
 Whoever added one of these ATMs, or made a new key for it, can't close the investigation (#49): nobody checks their own work. A bank with only one staff member uses the command on the server.
 
 **A full machine (#53).** One ATM takes at most 100.000 of each currency in 24 hours. A stolen key spread over many customers stops there.
@@ -342,9 +346,14 @@ Whoever added one of these ATMs, or made a new key for it, can't close the inves
 | whoever set up the ATM can't count it | nobody checks their own work |
 | the form doesn't show the expected sum | otherwise it could just be copied |
 | if somebody uses the ATM while it's being counted, the count is refused | the numbers wouldn't belong together |
+| whoever decided "it jammed" can't do the next count of that currency (#59) | they could keep the cash and count it away |
+| the list of ATMs shows no sums of cash (#59) | whoever counts could work out the expected amount and type it in |
+| "too much" is a warning, not good news, and the first count says that money can still be missing (#59) | the bank never knew how much cash was put in at the start |
 | a count is never changed or deleted, and "Please count" comes back after 7 days | |
 
-**Money on hold (#55).** The staff needs the own password to say "it came out" or "it jammed", because that answer moves money.
+**Money on hold (#55).** The staff needs the own password to say "it came out" or "it jammed", because that answer moves money. Whoever set up the ATM can't decide about it (#59).
+
+**A lost answer (#62).** If a deposit gets no answer and the computer stops being an ATM in that moment, the page asks the bank and tells the customer if the money was counted. It says "no money was moved" only when that is sure.
 
 ## The staff
 
@@ -376,7 +385,7 @@ There is no offline mode, because an old balance is worse than none.
 | the key that signed the certificate is thrown away | whoever has it could make false websites that the phone believes |
 | only on a home network, never in a cafe | the first step isn't encrypted, so a stranger on the same Wi-Fi could swap the certificate |
 
-The server refuses to open this door for any bank but the test bank (#56). It hasn't been tried on a real phone yet.
+The server refuses to open this door for any bank but the test bank (#56). A label typed by hand isn't enough: the test bank has a mark inside its own file (#61). It hasn't been tried on a real phone yet.
 
 ## New tables for an old bank (#23)
 
@@ -388,7 +397,7 @@ The server refuses to open this door for any bank but the test bank (#56). It ha
 
 New features get new tables instead of new columns in the tables with the money. A table next to them can't break them.
 
-## Backups (#23, #51)
+## Backups (#23, #51, #60)
 
 | Rule | Why |
 |---|---|
@@ -397,6 +406,18 @@ New features get new tables instead of new columns in the tables with the money.
 | emptying the bank makes a backup first | a wrong double-click is not the end |
 | `npm run restore` only works when the bank is closed, and it checks the backup first | a broken backup must not replace a working bank |
 | the bank of today moves to the backups, together with its helper files | SQLite keeps the newest changes in a second file. An older `bank.db` next to that file is destroyed by it |
+| a backup gets its name only when it is complete and checked | a power cut must not leave half a backup that looks like a good one |
+| if `bank.db` is missing but there are backups, `start.bat` stops | an empty bank would quietly take the place of the lost one |
+
+**Going back must not wake anybody up (#60).** A backup is from before. So these things from today are carried into it, and the bank says which ones:
+
+- closed ATMs, staff and customers stay closed, and somebody who isn't a boss any more doesn't become one again
+- an ATM whose key was changed needs a new key
+- new passwords, frozen accounts and lower daily limits stay
+- companies taken off the list stay off, and stopped payment orders stay stopped
+- everybody has to log in again
+
+It only works in this direction: going back never opens or unfreezes anything. If today's bank can't be read, the bank says that nothing could be compared.
 
 ## Checking everything (#50)
 
@@ -414,6 +435,8 @@ Some mistakes that attacking the bank brought to light. They are all fixed.
 | "too many messages" after a lost answer made a new receipt number too | the same, one step later |
 | the instruction for going back to a backup forgot SQLite's second file | the bank would not open any more |
 | one staff member could add an ATM, invent deposits and close the investigation alone | money from nowhere, and the check said everything is fine |
+| the first investigation of a customer hid everything that came after it | 95.000 more could be invented, and the boss who did it closed the investigation |
+| going back to a backup opened a stolen ATM again | its old key would work again |
 | a savings account could be closed before last month's interest was paid | the customer lost a month of interest |
 | the interest read every movement an account ever had | with 60 000 movements everybody had to wait |
 | a deposit with an old ATM key logged the customer out | the ATM looked broken |
@@ -428,6 +451,7 @@ The last one is a mistake in a test. That's why the newer rules are also taken o
 - **A stolen ATM key**, or a dishonest boss, can still create up to 100.000 a day per machine. It's found when somebody else counts the cash, not before.
 - **A count is only as honest as the person who counts.** Two people who cheat together aren't found.
 - **The ID card** for a new password is checked by a person, not by the program.
+- **The exchange rate can still be moved slowly**, a few percent a day. Over several weeks a dishonest staff member can help a friend win with it. Every change is in the staff log.
 - **Money on hold** stays there until somebody counts the machine.
 - **Being late with a loan** costs nothing extra.
 - **Not tested:** a real phone, Safari, a real printer, and statements in real Excel.

@@ -11,7 +11,7 @@ PRAGMA foreign_keys = ON;
 
 -- Make this number 1 higher when the tables change (also in src/db.mjs, tools/check-setup.mjs and
 -- tools/upgrade-db.mjs), and put the change into db/upgrades/<number>.sql too, so an old bank can be upgraded
-PRAGMA user_version = 20;
+PRAGMA user_version = 21;
 
 -- Tables needed (full list of rules: README, "Golden rules"):
 --   users       username (unique, ignoring case), password hash, name (what others see),
@@ -46,6 +46,7 @@ PRAGMA user_version = 20;
 --   term_deposits, companies: the same (version 18)
 --   bill_orders, guesses: the same (version 19)
 --   long_investigations, atm_counts: the same (version 20)
+--   investigation_sums: the same (version 21)
 --   number (transfers, entries, interest, exchanges and loan_moves): which movement of the whole bank it was, one line for all five.
 --               Two movements can have the same time, but never the same number
 --
@@ -598,3 +599,17 @@ CREATE TABLE atm_counts
 CREATE INDEX atm_counts_atm ON atm_counts (atm_id, currency, id);
 CREATE TRIGGER atm_counts_no_update BEFORE UPDATE ON atm_counts BEGIN SELECT RAISE(ABORT, 'logs are never changed'); END;
 CREATE TRIGGER atm_counts_no_delete BEFORE DELETE ON atm_counts BEGIN SELECT RAISE(ABORT, 'logs are never deleted'); END;
+
+-- ---------- Version 21: money after an investigation, withdrawals stay (the same as db/upgrades/21.sql) ----------
+
+-- investigation_sums: which currency a slow investigation added up, and the last entry it includes.
+-- The next one of this customer and currency only counts what came after it
+CREATE TABLE investigation_sums
+(
+    investigation_id INTEGER PRIMARY KEY REFERENCES investigations(id),
+    currency TEXT NOT NULL CHECK (currency IN ('TRY', 'USD', 'EUR')),
+    up_to INTEGER NOT NULL CHECK (typeof(up_to) = 'integer' AND up_to >= 0)
+);
+
+-- what happened to the cash is part of the log too
+CREATE TRIGGER withdrawals_no_delete BEFORE DELETE ON withdrawals BEGIN SELECT RAISE(ABORT, 'logs are never deleted'); END;

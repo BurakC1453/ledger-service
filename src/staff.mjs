@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
-import { countsOf, lastEntry, needsCount } from './atm-count.mjs';
-import { setUpThisAtm } from './atm.mjs';
+import { CURRENCIES, countsOf, needsCount, seenNow } from './atm-count.mjs';
+import { decidedOnHold, setUpThisAtm } from './atm.mjs';
 import { BankError } from './bank-error.mjs';
 import { createUser } from './create-user.mjs';
 import { change, db } from './db.mjs';
@@ -39,21 +39,16 @@ export function accountOwner(accountId) {
   return owner;
 }
 
-// cash: per currency, how much people put in and how much came out (on hold counts as out, jammed doesn't).
-// The bank doesn't know how much was inside when the machine was filled, so this is only the change
-// The last count of every currency, and mayCount: false = this staff member set up the machine
+// The last count of every currency. mayCount: false = this staff member set up the machine. cantCount: the currencies
+// they decided about money on hold in. No sums of the cash here: whoever counts could work out what should be inside
 export function listAtms(staffId) {
-  const cash = db.prepare(`
-    SELECT atm_id, currency, SUM(CASE WHEN type = 'deposit' THEN amount ELSE 0 END) AS cashIn,
-      SUM(CASE WHEN type = 'withdrawal' AND state <> 'jammed' THEN amount ELSE 0 END) AS cashOut
-    FROM entries JOIN accounts ON accounts.id = account_id LEFT JOIN withdrawals ON entry_id = entries.id
-    GROUP BY atm_id, currency ORDER BY currency DESC
-  `).all();
+  const had = db.prepare('SELECT EXISTS (SELECT 1 FROM entries JOIN accounts ON accounts.id = account_id WHERE atm_id = ? AND currency = ?) AS yes');
   return db.prepare('SELECT id, place, status, created_date AS date FROM atms ORDER BY id').all()
     .map((atm) => {
-      const moved = cash.filter((row) => row.atm_id === atm.id).map(({ currency, cashIn, cashOut }) => ({ currency, cashIn, cashOut }));
+      const moved = CURRENCIES.filter((currency) => had.get(atm.id, currency).yes === 1).map((currency) => ({ currency }));
       const counts = countsOf(atm.id);
-      return { ...atm, cash: moved, counts, lastEntry: lastEntry(atm.id), mayCount: !setUpThisAtm(staffId, atm.id), pleaseCount: needsCount(atm, moved, counts) };
+      const cantCount = CURRENCIES.filter((currency) => decidedOnHold(staffId, atm.id, currency));
+      return { ...atm, counts, seen: seenNow(atm.id), mayCount: !setUpThisAtm(staffId, atm.id), cantCount, pleaseCount: needsCount(atm, moved, counts) };
     });
 }
 

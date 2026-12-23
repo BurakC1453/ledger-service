@@ -123,7 +123,7 @@ async function newPassword(account) {
 }
 
 const DID = { 'money on hold': 'Money on hold', 'investigation closed': 'Closed an investigation', 'ATM added': 'Added an ATM', 'ATM closed': 'Closed an ATM', 'ATM new key': 'Gave an ATM a new key', 'ATM counted': 'Counted an ATM', 'staff added': 'New staff member',
-  'staff closed': 'Staff member left', 'password given': 'Gave a new password', 'exchange rate': 'Set an exchange rate', loan: 'Decided a loan', message: 'Answered a message', looked: 'Looked at', 'boss made': 'Became a boss', 'boss ended': 'Is no boss any more' };
+  'staff closed': 'Staff member left', 'password given': 'Gave a new password', 'exchange rate': 'Set an exchange rate', loan: 'Decided a loan', message: 'Answered a message', looked: 'Looked at', 'boss made': 'Became a boss', 'boss ended': 'Is no boss any more', 'bank restored': 'Went back to a backup' };
 
 async function showLog(before) {
   try {
@@ -358,9 +358,9 @@ async function showHold() {
       ['ATM', (w) => person(`ATM ${w.atm_id}`, w.place)],
       ['Account', (w) => `No. ${w.account_id}`],
       ['Amount', (w) => el('span', { class: 'amount hold' }, amountText(w.amount, w.currency)), 'num'],
-      ['', (w) => el('div', { class: 'buttons' },
+      ['', (w) => (!w.mayDecide ? el('span', { class: 'muted' }, 'You set up this ATM, somebody else has to decide') : el('div', { class: 'buttons' },
         el('button', { type: 'button', class: 'small', onclick: () => decide(w, 'paid') }, 'The cash came out'),
-        el('button', { type: 'button', class: 'small danger', onclick: () => decide(w, 'jammed') }, 'Still inside: give it back')), 'end'],
+        el('button', { type: 'button', class: 'small danger', onclick: () => decide(w, 'jammed') }, 'Still inside: give it back'))), 'end'],
     ], 'Nothing is on hold.'));
   } catch (error) {
     say(messageOf('hold'), error.message);
@@ -393,7 +393,7 @@ async function showInvestigations() {
       ['No.', (i) => el('strong', {}, i.id)],
       ['Opened', (i) => when(i.date)],
       ['Customer', (i) => person(i.name, `user ${i.user_id}`, i.username)],
-      ['Deposits', (i) => `${i.deposits} in ${i.minutes === 30 ? '30 minutes' : '24 hours'}`],
+      ['Deposits', (i) => el('span', {}, String(i.deposits), el('span', { class: 'sub' }, `from ${i.minutes === 30 ? '30 minutes' : '24 hours'} before it was opened until now`))],
       ['Money', (i) => i.totals],
       ['ATMs', (i) => i.atms],
       ['', () => stateBadge('open')],
@@ -425,20 +425,25 @@ function showThisAtm() {
       el('button', { type: 'button', class: 'link', onclick: () => { thisAtm.forget(); showAtms(); } }, 'Stop being an ATM')]));
 }
 
-// One line per currency. The bank doesn't know how much was inside when the machine was filled
-const cashLines = (cash, which) => (cash.length === 0 ? el('span', { class: 'muted' }, '–')
-  : el('span', {}, cash.map((row) => el('span', { class: 'line amount' }, amountText(row[which], row.currency)))));
+const FIRST_COUNT = 'This was the first count. If somebody filled the machine before it, money can still be missing.';
+
+// What was taken out or put in at a count, empty if the cash stayed as it was
+const movedText = ({ counted, leftInside, currency }) => (counted === leftInside ? ''
+  : ` · ${amountText(Math.abs(counted - leftInside), currency)} ${counted > leftInside ? 'taken out' : 'put in'}`);
 
 // The last count of every currency. It shows what was missing only after the count was saved
 const countLines = (atm) => el('span', {},
   atm.pleaseCount && el('span', { class: 'line' }, badge('Please count', 'hold')),
   atm.counts.map((count) => el('span', { class: 'line' }, `${when(count.date)} · ${count.staff ?? 'On the server'} · `,
-    count.difference === 0 ? 'nothing missing' : count.difference < 0 ? badge(`${amountText(-count.difference, count.currency)} missing`, 'bad') : `${amountText(count.difference, count.currency)} too much`)),
+    count.difference === 0 ? 'nothing missing' : count.difference < 0 ? badge(`${amountText(-count.difference, count.currency)} missing`, 'bad') : badge(`${amountText(count.difference, count.currency)} too much`, 'hold'),
+    movedText(count),
+    count.first && count.difference > 0 && el('span', { class: 'sub' }, FIRST_COUNT))),
   atm.counts.length === 0 && !atm.pleaseCount && el('span', { class: 'muted' }, '–'),
-  !atm.mayCount && el('span', { class: 'sub' }, 'You set up this ATM, somebody else has to count it'));
+  !atm.mayCount && el('span', { class: 'sub' }, 'You set up this ATM, somebody else has to count it'),
+  atm.mayCount && atm.cantCount.length > 0 && el('span', { class: 'sub' }, `You decided about money on hold here, somebody else has to count ${atm.cantCount.join(', ')}`));
 
 // The expected sum is not shown here: whoever counts shouldn't just copy it.
-// atm.lastEntry: if cash moved since this page was loaded, the bank refuses and we load it again
+// atm.seen: if cash moved since this page was loaded, the bank refuses and we load it again
 async function countCash(atm) {
   const currency = await askText(`Count the cash of ATM ${atm.id}`, 'Currency: TRY, USD or EUR', 'TRY', { maxlength: 3, yes: 'Continue' });
   if (currency === null) return;
@@ -456,10 +461,11 @@ async function countCash(atm) {
   let kind = 'bad';
   try {
     const code = currency.trim().toUpperCase();
-    const { difference } = await ask('POST', `/staff/atms/${atm.id}/count`, { currency: code, counted: amounts[0], leftInside: amounts[1], seen: atm.lastEntry, password });
-    kind = difference < 0 ? 'bad' : 'good';
+    const { difference, first } = await ask('POST', `/staff/atms/${atm.id}/count`, { currency: code, counted: amounts[0], leftInside: amounts[1], seen: atm.seen, password });
+    // Too much is never good news: something is not as the bank thinks
+    kind = difference < 0 ? 'bad' : difference > 0 ? 'hold' : 'good';
     const found = difference === 0 ? 'nothing missing' : `${amountText(Math.abs(difference), code)} ${difference < 0 ? 'missing' : 'too much'}`;
-    text = `ATM ${atm.id} is counted: ${found}.`;
+    text = `ATM ${atm.id} is counted: ${found}.${first && difference > 0 ? ` ${FIRST_COUNT}` : ''}`;
   } catch (error) {
     text = error.message;
   }
@@ -478,8 +484,6 @@ async function showAtms() {
       ['ATM', (a) => el('strong', {}, `ATM ${a.id}`)],
       ['Place', (a) => a.place],
       ['Since', (a) => when(a.date)],
-      ['Cash in', (a) => cashLines(a.cash, 'cashIn'), 'num'],
-      ['Cash out', (a) => cashLines(a.cash, 'cashOut'), 'num'],
       ['Last count', countLines],
       ['Status', (a) => el('span', {}, stateBadge(a.status), String(a.id) === here ? [' ', badge('this computer', 'accent')] : '')],
       ['', (a) => el('div', { class: 'buttons right' },

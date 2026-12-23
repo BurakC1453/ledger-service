@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { BankError } from './bank-error.mjs';
 
-const TABLES_VERSION = 20; // the same number as in schema.sql
+const TABLES_VERSION = 21; // the same number as in schema.sql
 const MAX_WAIT = 5000;
 const SQLITE_BUSY = 5;
 

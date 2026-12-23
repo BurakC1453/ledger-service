@@ -776,27 +776,45 @@ requestForm.addEventListener('submit', async (event) => {
 // Kept here and not in showAtm: looking at another page and coming back must not make new ones
 let depositId = newRequestId();
 let withdrawId = newRequestId();
+let unclearWithdrawal = null; // the receipt number of a withdrawal that got no clear answer
 
-async function showAtm() {
+// news: what happened just before, to say together with what finishDeposits finds out
+async function showAtm(news = []) {
   const place = document.getElementById('atm-part');
   await checkThisAtm();
   const atm = thisAtm.get();
+  const sayNews = () => news.length > 0 && say(messageOf('atm'), news.map(([text]) => text).join(' '), news.every(([, kind]) => kind === 'good') ? 'good' : 'bad');
+  // No old form stays here: nobody should start something new while the last thing is not clear
+  const tryAgain = (error) => {
+    place.replaceChildren(el('div', { class: 'empty' }, el('button', { type: 'button', onclick: () => showAtm() }, 'Try again')));
+    say(messageOf('atm'), [...news.map(([text]) => text), error.message].join(' '));
+  };
   if (atm === null) {
-    return place.replaceChildren(el('div', { class: 'empty' },
+    place.replaceChildren(el('div', { class: 'empty' },
       el('p', {}, 'This computer is not an ATM yet.'),
       el('p', { class: 'muted' }, 'A boss of the bank can make it one: log in as staff in this browser, open ATMs and press "Use this computer".')));
+    if (openDeposits.all().length === 0) return sayNews();
+    try {
+      await loadAccounts();
+      await finishDeposits(null, news);
+    } catch (error) {
+      return tryAgain(error);
+    }
+    return sayNews();
   }
   try {
     await loadAccounts();
-    await finishDeposits(atm);
+    await finishDeposits(atm, news);
     // Asked from the bank and not remembered here, so F5 or a new login doesn't lose it
     const [coming] = await ask('GET', '/withdrawals/waiting', undefined, { atmKey: atm.key });
-    if (coming !== undefined) return showCash(place, atm, coming);
+    if (coming !== undefined) {
+      showCash(place, atm, coming);
+      return sayNews();
+    }
   } catch (error) {
-    // No old form stays here: nobody should start something new while the last thing is not clear
-    place.replaceChildren(el('div', { class: 'empty' }, el('button', { type: 'button', onclick: showAtm }, 'Try again')));
-    return say(messageOf('atm'), error.message);
+    return tryAgain(error);
   }
+  sayNews();
 
   const deposit = el('form', { class: 'card' },
     el('h2', {}, 'Put cash in'),
@@ -827,20 +845,30 @@ async function showAtm() {
     el('div', { class: 'two' }, deposit, withdraw));
 }
 
-// The cash was put in, but the answer got lost and the page was loaded again. The same message once more settles it
-async function finishDeposits(atm) {
+// The cash was put in, but the answer got lost. On the same ATM the same message once more settles it. A computer that
+// is not that ATM any more can only ask if it was counted. A deposit is never forgotten without saying what happened
+async function finishDeposits(atm, news) {
   for (const { atmId, ...body } of openDeposits.all()) {
-    if (atmId === atm.id && !accounts.some((a) => a.id === body.accountId)) continue; // another customer's: it waits for them
-    try {
-      if (atmId === atm.id) {
+    const account = accounts.find((a) => a.id === body.accountId);
+    if (account === undefined) continue; // another customer's: it waits for them
+    const money = amountText(body.amount, account.currency);
+    const counted = async () => {
+      await loadAccounts();
+      const { balance } = accounts.find((a) => a.id === body.accountId);
+      news.push([`The answer to your last deposit got lost. The ${money} are in your account, counted once. Your balance is ${amountText(balance, account.currency)}.`, 'good']);
+    };
+    if (atmId === atm?.id) {
+      try {
         await ask('POST', '/deposits', body, { atmKey: atm.key });
-        await loadAccounts();
-        const account = accounts.find((a) => a.id === body.accountId);
-        say(messageOf('atm'), `The answer to your last deposit got lost. The ${amountText(body.amount, account.currency)} are in your account, counted once. Your balance is ${amountText(account.balance, account.currency)}.`, 'good');
+        await counted();
+      } catch (error) {
+        if (answerLost(error) || error.status === 401) throw error; // still nobody knows, or a new login first: keep it
+        news.push([`Your last deposit of ${money} was not counted: ${error.message}`, 'bad']);
       }
-    } catch (error) {
-      if (answerLost(error) || error.status === 401) throw error; // still nobody knows, or a new login first: keep it
-      say(messageOf('atm'), `Your last deposit was not counted: ${error.message}`);
+    } else if ((await ask('GET', `/deposits/${body.requestId}?atm=${atmId}`)).counted) {
+      await counted();
+    } else {
+      news.push([`Your last deposit of ${money} at ATM ${atmId} was not counted. Ask the staff about your cash.`, 'bad']);
     }
     openDeposits.remove(body.requestId);
     if (body.requestId === depositId) depositId = newRequestId();
@@ -859,29 +887,46 @@ async function cash(type, form, requestId) {
   const body = { accountId: Number(form.account.value), amount, requestId };
   const passwordPart = form.querySelector('.password-part');
   if (passwordPart && !passwordPart.hidden) body.password = form.password.value;
-  if (type === 'deposit') openDeposits.add({ atmId: atm.id, ...body });
+  if (type === 'deposit') {
+    // The last try got no answer and now it says something else: first find out about the last one
+    const last = openDeposits.all().find((d) => d.requestId === requestId);
+    if (last !== undefined && (last.accountId !== body.accountId || last.amount !== amount)) {
+      await showAtm();
+      return false;
+    }
+    openDeposits.add({ atmId: atm.id, ...body });
+  }
   try {
     const { balance } = await ask('POST', type === 'deposit' ? '/deposits' : '/withdrawals', body, { atmKey: atm.key });
     if (type === 'deposit') {
       openDeposits.remove(requestId);
-      say(messageOf('atm'), `${amountText(amount, account?.currency)} is in your account. Your balance is ${amountText(balance, account?.currency)}.`, 'good');
       form.reset();
-      await showAtm();
+      await showAtm([[`${amountText(amount, account?.currency)} is in your account. Your balance is ${amountText(balance, account?.currency)}.`, 'good']]);
     } else {
+      unclearWithdrawal = null;
       say(messageOf('atm'), '');
       await showAtm();
     }
     return true;
   } catch (error) {
-    if (type === 'deposit' && !answerLost(error)) openDeposits.remove(requestId);
+    // A refused key or login (401) says nothing about an earlier try: the deposit is kept and settled later
+    if (type === 'deposit' && !answerLost(error) && error.status !== 401) openDeposits.remove(requestId);
+    if (type === 'withdrawal' && answerLost(error)) unclearWithdrawal = requestId;
     if (passwordPart && error.status === 403 && /password/.test(error.message)) {
       passwordPart.hidden = false;
       form.password.focus();
     }
     if (form.password) form.password.value = '';
     const tooOld = thisAtm.get() === null; // the bank refused this computer's key
-    if (tooOld) await showAtm();
-    say(messageOf('atm'), tooOld ? 'This computer is not an ATM any more. No money was moved.' : error.message);
+    if (!tooOld) say(messageOf('atm'), error.message);
+    else if (type === 'deposit') {
+      // showAtm asks the bank if it was counted and says so
+      await showAtm([['This computer is not an ATM any more.', 'bad']]);
+    } else {
+      await showAtm([[unclearWithdrawal === requestId
+        ? 'This computer is not an ATM any more. The money of your last withdrawal may be on hold: look at your account or ask the staff.'
+        : 'This computer is not an ATM any more. No money was moved.', 'bad']]);
+    }
     return !needsSameId(error);
   }
 }

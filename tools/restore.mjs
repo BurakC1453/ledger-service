@@ -2,6 +2,7 @@
 //   npm run restore        shows the backups and asks which one
 //   npm run restore 2      number 2 of that list
 // Nothing is deleted: the bank of today moves to db/backups too, so you can also go back to it
+// Who and what is locked out today stays locked out (restore-safety.mjs)
 
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, readdirSync, renameSync, rmSync } from 'node:fs';
@@ -9,6 +10,7 @@ import { basename, dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { newBackupName } from '../src/backup.mjs';
 import { ask } from './ask.mjs';
+import { keepLockedOut } from './restore-safety.mjs';
 
 const SQLITE_BUSY = 5;
 const HELPERS = ['-wal', '-shm', '-journal']; // SQLite's files next to the bank. They belong to exactly one bank.db
@@ -41,7 +43,8 @@ if (yes?.trim().toLowerCase() !== 'yes') stop('Nothing was changed.');
 
 // 1. A copy of the backup next to the bank, and a look if it's really good
 const fresh = `${file}-restoring.db`;
-rmSync(fresh, { force: true });
+// Also the helper files of a try that was cut off: SQLite would mix them into the new copy
+for (const end of ['', ...HELPERS]) rmSync(fresh + end, { force: true });
 copyFileSync(join(folder, chosen), fresh);
 try {
   const db = new DatabaseSync(fresh, { readOnly: true });
@@ -89,9 +92,24 @@ try {
   open();
 }
 
-// 3. The backup takes its place
-renameSync(fresh, file);
+// 3. What was locked out since the backup stays locked out. This changes only the copy
+let kept;
+try {
+  kept = keepLockedOut(fresh, before ? old : null, chosen);
+} catch (error) {
+  kept = [`Nothing could be compared with the bank of today: ${error.message}\nBefore you open the bank, look at the ATMs and the staff.`];
+}
+
+// 4. The backup takes its place. If that fails, the bank of before goes back to its place
+try {
+  renameSync(fresh, file);
+} catch (error) {
+  for (const end of moved) renameSync(old + end, file + end);
+  rmSync(fresh, { force: true });
+  stop(`The backup could not take its place: ${error.message}\nThe bank of before is back, nothing was changed.`);
+}
 console.log(`The bank is back to ${chosen}.${before ? `\nThe bank of before is kept: ${basename(old)}` : ''}`);
+for (const line of kept) console.log(line);
 const db = new DatabaseSync(file, { readOnly: true });
 const { user_version: version } = db.prepare('PRAGMA user_version').get();
 db.close();

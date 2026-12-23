@@ -1,3 +1,4 @@
+import { setUpThisAtm } from './atm.mjs';
 import { BankError } from './bank-error.mjs';
 import { checkLog, nextNumber } from './check-log.mjs';
 import { change, db } from './db.mjs';
@@ -24,6 +25,10 @@ export async function finishWithdrawal(entryId, result, decidedBy, staffId = nul
       SELECT state, account_id, atm_id, amount, currency, user_id FROM withdrawals JOIN entries ON entries.id = entry_id JOIN accounts ON accounts.id = account_id WHERE entry_id = ?
     `).get(entryId);
     if (withdrawal === undefined) throw new BankError('withdrawal not found');
+    // Nobody checks their own machine. A command on the server always works, or a bank with one staff member could never decide
+    if (decidedBy === 'staff' && staffId !== null && setUpThisAtm(staffId, withdrawal.atm_id)) {
+      throw new BankError('you set up this ATM, so somebody else has to decide', 403);
+    }
     // The first answer counts. The same one again is fine, the money doesn't move again
     if (withdrawal.state === result) return result;
     if (withdrawal.state !== 'waiting') throw new BankError(`this withdrawal was already finished: ${withdrawal.state}`, 409);
@@ -66,11 +71,11 @@ export function comingOut(atmId, userId) {
   `).all(atmId, userId);
 }
 
-// Everything that is on hold, oldest first
-export function waitingWithdrawals() {
+// Everything that is on hold, oldest first. mayDecide: false = this staff member set up the machine
+export function waitingWithdrawals(staffId = null) {
   return db.prepare(`
     SELECT entry_id AS id, atms.place, atm_id, request_id, account_id, currency, amount, entries.created_date AS date
     FROM withdrawals JOIN entries ON entries.id = entry_id JOIN atms ON atms.id = atm_id JOIN accounts ON accounts.id = account_id
     WHERE state = 'waiting' ORDER BY entry_id
-  `).all();
+  `).all().map((row) => ({ ...row, mayDecide: staffId === null || !setUpThisAtm(staffId, row.atm_id) }));
 }

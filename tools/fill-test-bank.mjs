@@ -2,6 +2,7 @@
 // test-bank.bat runs this for db/test/bank.db. Never for the real bank: BANK_DB must be given, and nobody may be in it
 
 import { randomUUID } from 'node:crypto';
+import { TEST_BANK_MARK } from '../src/test-mark.mjs';
 
 const PASSWORD = '1234'; // too easy for the real bank on purpose: these people don't exist
 if (process.env.TEST_BANK !== '1' || !process.env.BANK_DB) {
@@ -14,6 +15,8 @@ if (db.prepare('SELECT 1 FROM users UNION ALL SELECT 1 FROM atms LIMIT 1').get()
   console.log('The test bank already has people in it, nothing was changed.');
   process.exit(0);
 }
+// Only a bank that was empty gets the mark of a test bank
+db.exec(`PRAGMA application_id = ${TEST_BANK_MARK}`);
 const { addAtm } = await import('../src/atm.mjs');
 const { addCompany } = await import('../src/bills.mjs');
 const { setBoss } = await import('../src/boss.mjs');

@@ -1,4 +1,5 @@
 import { BankError } from './bank-error.mjs';
+import { checkRealBoss } from './boss.mjs';
 import { checkLog, nextNumber } from './check-log.mjs';
 import { change, db } from './db.mjs';
 import { checkNotFrozen } from './freeze.mjs';
@@ -7,7 +8,9 @@ import { logStaff } from './staff-log.mjs';
 import { checkNotTerm } from './term-deposits.mjs';
 
 const ONE = 10_000; // a rate of 10 000 = 1 lira
-const MAX_CHANGE = 20; // percent: a new rate may be at most so far from every rate of the last 24 hours
+// percent: the bank sells for at least so much and at most so much more than it buys
+const MIN_SPREAD = 1;
+const MAX_SPREAD = 5;
 
 const newest = (currency) => db.prepare('SELECT id, currency, buy, sell, created_date AS date FROM exchange_rates WHERE currency = ? ORDER BY id DESC LIMIT 1').get(currency);
 
@@ -17,24 +20,35 @@ export function listExchangeRates() {
 }
 
 // The staff sets a rate. sell is always higher than buy, or people could go around in circles and win every time.
-// A typing mistake (4.21 instead of 42.1), or a dishonest staff member with a friend, can't move it far
+// And no new rate may let somebody who exchanged at an earlier rate of today come back with more than they had
 export async function setRate(staffId, currency, buy, sell) {
   if (currency !== 'USD' && currency !== 'EUR') throw new BankError('currency must be USD or EUR');
   for (const rate of [buy, sell]) if (!Number.isSafeInteger(rate) || rate <= 0 || rate > 10_000 * ONE) throw new BankError('this rate is not valid');
-  if (sell <= buy) throw new BankError('the bank must sell for more than it buys');
+  if (sell * 100 < buy * (100 + MIN_SPREAD) || sell * 100 > buy * (100 + MAX_SPREAD)) {
+    throw new BankError(`the bank must sell for at least ${MIN_SPREAD}% and at most ${MAX_SPREAD}% more than it buys`);
+  }
   await change(() => {
-    // Not only the last one, or 20% ten times in a row would be allowed.
     // As long as nobody has used a rate of this currency, a typing mistake can be corrected freely
-    const used = db.prepare('SELECT 1 FROM exchanges JOIN exchange_rates ON exchange_rates.id = rate_id WHERE currency = ? LIMIT 1').get(currency);
-    const recent = used === undefined ? [] : db.prepare(`
-      SELECT buy, sell FROM exchange_rates WHERE currency = ? AND (id = ? OR created_date > datetime('now', '-1 day'))
-    `).all(currency, newest(currency).id);
-    const tooFar = (next, before) => Math.abs(next - before) * 100 > before * MAX_CHANGE;
-    if (recent.some((old) => tooFar(buy, old.buy) || tooFar(sell, old.sell))) throw new BankError(`a rate can change at most ${MAX_CHANGE}% in 24 hours`);
+    const { firstUsed } = db.prepare('SELECT MIN(rate_id) AS firstUsed FROM exchanges JOIN exchange_rates ON exchange_rates.id = rate_id WHERE currency = ?').get(currency);
+    if (firstUsed !== null) checkAgainstToday(staffId, currency, buy, sell, firstUsed);
     db.prepare('INSERT INTO exchange_rates (currency, buy, sell, staff_id) VALUES (?, ?, ?, ?)').run(currency, buy, sell, staffId);
     const text = (rate) => `${Math.floor(rate / ONE)}.${String(rate % ONE).padStart(4, '0')}`;
     logStaff(staffId, 'exchange rate', `${currency}: buy ${text(buy)}, sell ${text(sell)}`);
   });
+}
+
+// Every rate that was IN FORCE in the last 24 hours, not only the ones made then: the newest one
+// that is older than 24 hours was still the rate until the next one came
+function checkAgainstToday(staffId, currency, buy, sell, firstUsed) {
+  const { before } = db.prepare("SELECT MAX(id) AS before FROM exchange_rates WHERE currency = ? AND created_date <= datetime('now', '-1 day')").get(currency);
+  const rates = db.prepare('SELECT buy, sell FROM exchange_rates WHERE currency = ? AND id >= ?').all(currency, Math.max(firstUsed, before ?? 0));
+  // For a boss too
+  if (rates.some((old) => buy > old.sell || sell < old.buy)) {
+    throw new BankError('the bank must not buy for more than it sold in the last 24 hours, or sell for less than it bought');
+  }
+  // Once a day is enough for the staff. More than that, a boss has to do
+  const changedToday = db.prepare("SELECT 1 FROM exchange_rates WHERE currency = ? AND created_date > datetime('now', '-1 day')").get(currency);
+  if (changedToday !== undefined) checkRealBoss(staffId);
 }
 
 // How much comes out, always rounded down, so many tiny exchanges never win a kuruş.

@@ -3,10 +3,11 @@
 //                                        If somebody is in the bank, it asks first: only a typed yes empties it,
 //                                        and a backup is made before
 //   node tools/build-db.mjs --if-missing builds it only if there is none yet (start.bat runs this):
-//                                        an existing bank is never touched
+//                                        an existing bank is never touched. No bank but backups: it builds
+//                                        nothing, or an empty bank would quietly take the place of the lost one
 
-import { existsSync, readFileSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { makeBackup } from '../src/backup.mjs';
 import { ask } from './ask.mjs';
@@ -36,8 +37,15 @@ function stop(message) {
   process.exit(1);
 }
 
+const backups = join(dirname(file), 'backups');
+const hasBackups = () => existsSync(backups) && readdirSync(backups).some((name) => /^bank-.*\.db$/.test(name));
+
 if (process.argv.includes('--if-missing') && existsSync(file)) {
   console.log('The bank is already there, nothing was changed.');
+} else if (process.argv.includes('--if-missing') && hasBackups()) {
+  stop(`There is no bank at ${file}, but there are backups next to it, so no new one is built.\n${process.env.TEST_BANK === '1'
+    ? 'For a new test bank, delete the folder db\\test and start again.'
+    : 'To go back to a backup: double-click db\\restore-backup.bat. For an empty bank: db\\reset-db.bat.'}`);
 } else {
   const inside = whatIsInside();
   if (inside !== '') {

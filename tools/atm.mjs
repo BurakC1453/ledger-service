@@ -42,6 +42,7 @@ await staffCommand(async () => {
     const { difference } = result;
     const found = difference === 0 ? 'nothing missing' : `${amountText(Math.abs(difference))} ${difference < 0 ? 'MISSING' : 'too much'}`;
     console.log(`ATM ${value}: the bank expected ${amountText(result.expected)} ${currency}, you counted ${amountText(result.counted)}: ${found}.`);
+    if (result.first && difference > 0) console.log('This was the first count. If somebody filled the machine before it, money can still be missing.');
   } else if ((command === 'paid' || command === 'jammed') && value) {
     await finishWithdrawal(Number(value), command, 'staff');
     console.log(`Withdrawal ${value}: ${command === 'paid' ? 'the cash came out' : 'the customer got the money back'}.`);

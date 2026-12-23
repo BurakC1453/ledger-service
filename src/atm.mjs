@@ -40,6 +40,17 @@ export function setUpThisAtm(staffId, atmId) {
   `).get(staffId, atmId) !== undefined;
 }
 
+// Did this staff member decide about money on hold of this ATM and currency since its last count? Then they could
+// say "jammed" for cash that came out, and count it away, so somebody else counts. The staff log knows who
+// (finishWithdrawal writes 'withdrawal 12, ...'). A count is refused while one is waiting, so "since" is exact
+export function decidedOnHold(staffId, atmId, currency) {
+  return db.prepare(`
+    SELECT 1 FROM staff_log JOIN entries ON entries.id = CAST(substr(detail, 12) AS INTEGER) JOIN accounts ON accounts.id = account_id
+    WHERE staff_id = :staffId AND what = 'money on hold' AND entries.atm_id = :atmId AND accounts.currency = :currency
+      AND entries.id > COALESCE((SELECT up_to FROM atm_counts WHERE atm_id = :atmId AND currency = :currency ORDER BY id DESC LIMIT 1), 0)
+  `).get({ staffId, atmId, currency }) !== undefined;
+}
+
 // When a machine is stolen: its key stops working, the other machines don't notice
 export async function closeAtm(atmId, staffId = null) {
   await change(() => {

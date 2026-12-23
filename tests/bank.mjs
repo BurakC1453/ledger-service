@@ -9,6 +9,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 
 export const root = process.env.BANK_ROOT ?? join(import.meta.dirname, '..');
@@ -31,6 +32,8 @@ export async function startBank({ servers = 1, loginLimit = 100_000, messageLimi
   const db = new DatabaseSync(file, { timeout: 5000 });
   db.exec(readFileSync(join(root, 'db', 'schema.sql'), 'utf8'));
 
+  // Only a bank with the mark of a test bank may be on the Wi-Fi
+  if (wifi) db.exec(`PRAGMA application_id = ${(await import(pathToFileURL(join(root, 'src', 'test-mark.mjs')))).TEST_BANK_MARK}`);
   if (fill) execFileSync(process.execPath, [join(root, 'tools', 'fill-test-bank.mjs')], { env: { ...process.env, BANK_DB: file, TEST_BANK: '1' } });
 
   const programs = [];
