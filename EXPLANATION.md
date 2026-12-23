@@ -112,6 +112,7 @@ or a new standing order, the bank asks for the password again. A thief with your
 | see and move money | only their own | never. Staff can't have accounts | never |
 | look at a customer's account | | yes, and **the look itself is written down** | the same |
 | money on hold, investigations, messages, small loans | | yes | yes |
+| count the cash in an ATM | | only if somebody else set it up, with the password | the same |
 | add an ATM, or give it a new key | | | with the password |
 | big loans, companies for bills, reading what the staff did | | | yes |
 
@@ -156,7 +157,7 @@ What this does **not** prove: that there are no mistakes left. Tests only find w
 | token | the ticket you get after logging in |
 | hash, fingerprint | a calculation that only goes in one direction. The bank can compare, but not read back |
 | standing order | a payment that the bank makes by itself, once or every month |
-| case (#1 to #52) | one question about the bank, like "what if somebody clicks twice?", and its answer |
+| case (#1 to #56) | one question about the bank, like "what if somebody clicks twice?", and its answer |
 
 ---
 
@@ -328,8 +329,22 @@ The school formula for the monthly payment uses numbers with commas. Instead the
 A deposit whose answer got lost is remembered in the browser and sent once more with the same receipt number, so it counts exactly once.
 After 15 minutes only the staff can decide about a withdrawal: the customer isn't at the machine any more.
 
-**Unusual deposits (#15).** A deposit is at most 5000. 20 deposits by one customer in 30 minutes open an investigation. The deposits keep working, and the customer isn't told.
+**Unusual deposits (#15).** A deposit is at most 5000. 20 deposits by one customer in 30 minutes open an investigation, and so do 50.000 in 24 hours, even slowly (#53). The deposits keep working, and the customer isn't told.
 Whoever added one of these ATMs, or made a new key for it, can't close the investigation (#49): nobody checks their own work. A bank with only one staff member uses the command on the server.
+
+**A full machine (#53).** One ATM takes at most 100.000 of each currency in 24 hours. A stolen key spread over many customers stops there.
+
+**Counting the cash (#54).** The program can't see if there is really money in a machine. Somebody with a key can invent a deposit, and a machine can pay out and then say "jammed". In both cases every number in the bank looks right.
+
+| Rule | Why |
+|---|---|
+| the bank knows what should be inside: what stayed after the last count, plus deposits, minus what was paid out | the difference is the cheat |
+| whoever set up the ATM can't count it | nobody checks their own work |
+| the form doesn't show the expected sum | otherwise it could just be copied |
+| if somebody uses the ATM while it's being counted, the count is refused | the numbers wouldn't belong together |
+| a count is never changed or deleted, and "Please count" comes back after 7 days | |
+
+**Money on hold (#55).** The staff needs the own password to say "it came out" or "it jammed", because that answer moves money.
 
 ## The staff
 
@@ -361,7 +376,7 @@ There is no offline mode, because an old balance is worse than none.
 | the key that signed the certificate is thrown away | whoever has it could make false websites that the phone believes |
 | only on a home network, never in a cafe | the first step isn't encrypted, so a stranger on the same Wi-Fi could swap the certificate |
 
-It hasn't been tried on a real phone yet.
+The server refuses to open this door for any bank but the test bank (#56). It hasn't been tried on a real phone yet.
 
 ## New tables for an old bank (#23)
 
@@ -410,7 +425,8 @@ The last one is a mistake in a test. That's why the newer rules are also taken o
 
 - **It's not made for the internet.** It only answers the computer it runs on.
 - **Whoever can edit the database file can cheat.** A changed balance is noticed. A changed balance with a matching false log line isn't.
-- **A stolen ATM key**, or a dishonest boss, can create money until somebody closes the machine. Up to 19 deposits in 30 minutes open no investigation.
+- **A stolen ATM key**, or a dishonest boss, can still create up to 100.000 a day per machine. It's found when somebody else counts the cash, not before.
+- **A count is only as honest as the person who counts.** Two people who cheat together aren't found.
 - **The ID card** for a new password is checked by a person, not by the program.
 - **Money on hold** stays there until somebody counts the machine.
 - **Being late with a loan** costs nothing extra.

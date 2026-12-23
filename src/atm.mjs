@@ -32,6 +32,14 @@ export async function newAtmKey(atmId, staffId) {
   });
 }
 
+// Did this staff member add this ATM, or give it a new key? Then they could invent money with it, so others check it.
+// The staff log knows (the two functions above write 'ATM 7, place'), and nobody can change it
+export function setUpThisAtm(staffId, atmId) {
+  return db.prepare(`
+    SELECT 1 FROM staff_log WHERE staff_id = ? AND what IN ('ATM added', 'ATM new key') AND CAST(substr(detail, 5) AS INTEGER) = ?
+  `).get(staffId, atmId) !== undefined;
+}
+
 // When a machine is stolen: its key stops working, the other machines don't notice
 export async function closeAtm(atmId, staffId = null) {
   await change(() => {

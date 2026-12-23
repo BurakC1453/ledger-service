@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { accountHistory } from './account-history.mjs';
 import { approve } from './approval.mjs';
 import { addAtm, checkAtm, closeAtm, findRepeat, newAtmKey } from './atm.mjs';
+import { countAtm } from './atm-count.mjs';
 import { BankError } from './bank-error.mjs';
 import { checkBoss } from './boss.mjs';
 import { addCompany, endCompany, listCompanies, payBill, staffCompanies } from './bills.mjs';
@@ -44,6 +45,12 @@ import { atmResult, comingOut, finishWithdrawal, waitingWithdrawals } from './wi
 const PORT = readLimit('PORT', 3000);
 const ORDER_SECONDS = readLimit('ORDER_SECONDS', 60); // how often standing orders are looked at
 const OUR_NAMES = ['127.0.0.1', 'localhost'];
+// Only made-up people may ever be on the Wi-Fi. Stop here, before any door opens
+if (process.env.WIFI === '1' && process.env.TEST_BANK !== '1') {
+  console.error('Only the test bank may be on the Wi-Fi: set TEST_BANK=1 (phone-test-bank.bat does), or leave WIFI off.');
+  process.exit(1);
+}
+
 const app = express();
 app.disable('x-powered-by');
 
@@ -608,7 +615,10 @@ app.get('/staff/withdrawals', (req, res) => {
 // The staff counted the machine: result = paid or jammed
 app.post('/staff/withdrawals/:id', async (req, res) => {
   const staffId = staffOnly(req);
-  res.json({ result: await finishWithdrawal(numberFrom(req.params.id), req.body.result, 'staff', staffId) });
+  const entryId = numberFrom(req.params.id);
+  // Money moves with this answer, so an open page is not enough
+  await approve(staffId, tokenFrom(req), req.body.password);
+  res.json({ result: await finishWithdrawal(entryId, req.body.result, 'staff', staffId) });
 });
 
 app.get('/staff/investigations', (req, res) => {
@@ -634,8 +644,15 @@ app.get('/staff/check', (req, res) => {
 });
 
 app.get('/staff/atms', (req, res) => {
-  staffOnly(req);
-  res.json(listAtms());
+  res.json(listAtms(staffOnly(req)));
+});
+
+// Somebody opened the machine and counted the cash. With the own password, and the answer shows what is missing
+app.post('/staff/atms/:id/count', async (req, res) => {
+  const staffId = staffOnly(req);
+  const atmId = numberFrom(req.params.id);
+  await approve(staffId, tokenFrom(req), req.body.password);
+  res.status(201).json(await countAtm(atmId, req.body, staffId));
 });
 
 // A new machine: for a boss, with the own password. Its key is in this answer only, the bank keeps just the fingerprint

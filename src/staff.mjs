@@ -1,4 +1,6 @@
 import { randomBytes } from 'node:crypto';
+import { countsOf, lastEntry, needsCount } from './atm-count.mjs';
+import { setUpThisAtm } from './atm.mjs';
 import { BankError } from './bank-error.mjs';
 import { createUser } from './create-user.mjs';
 import { change, db } from './db.mjs';
@@ -39,7 +41,8 @@ export function accountOwner(accountId) {
 
 // cash: per currency, how much people put in and how much came out (on hold counts as out, jammed doesn't).
 // The bank doesn't know how much was inside when the machine was filled, so this is only the change
-export function listAtms() {
+// The last count of every currency, and mayCount: false = this staff member set up the machine
+export function listAtms(staffId) {
   const cash = db.prepare(`
     SELECT atm_id, currency, SUM(CASE WHEN type = 'deposit' THEN amount ELSE 0 END) AS cashIn,
       SUM(CASE WHEN type = 'withdrawal' AND state <> 'jammed' THEN amount ELSE 0 END) AS cashOut
@@ -47,7 +50,11 @@ export function listAtms() {
     GROUP BY atm_id, currency ORDER BY currency DESC
   `).all();
   return db.prepare('SELECT id, place, status, created_date AS date FROM atms ORDER BY id').all()
-    .map((atm) => ({ ...atm, cash: cash.filter((row) => row.atm_id === atm.id).map(({ currency, cashIn, cashOut }) => ({ currency, cashIn, cashOut })) }));
+    .map((atm) => {
+      const moved = cash.filter((row) => row.atm_id === atm.id).map(({ currency, cashIn, cashOut }) => ({ currency, cashIn, cashOut }));
+      const counts = countsOf(atm.id);
+      return { ...atm, cash: moved, counts, lastEntry: lastEntry(atm.id), mayCount: !setUpThisAtm(staffId, atm.id), pleaseCount: needsCount(atm, moved, counts) };
+    });
 }
 
 // Staff is only made on the server: npm run staff add. The password is made up by the bank and shown once,

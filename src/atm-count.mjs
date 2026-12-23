@@ -1,0 +1,78 @@
+import { setUpThisAtm } from './atm.mjs';
+import { BankError } from './bank-error.mjs';
+import { change, db } from './db.mjs';
+import { logNumber, logStaff } from './staff-log.mjs';
+
+// Whoever has the key of an ATM can invent deposits, and a machine can pay out and then say "jammed".
+// The bank's numbers look right both times. Only counting the real cash finds it
+
+const CURRENCIES = ['TRY', 'USD', 'EUR'];
+// An ATM that nobody counted for so many days
+const COUNT_EVERY_DAYS = 7;
+
+// The newest movement of this machine, 0 = none yet. The staff page sends it back, so we notice a movement in between
+export function lastEntry(atmId) {
+  return db.prepare('SELECT COALESCE(MAX(id), 0) AS id FROM entries WHERE atm_id = ?').get(atmId).id;
+}
+
+// The last count of each currency. staff is null for a command on the server
+export function countsOf(atmId) {
+  return db.prepare(`
+    SELECT currency, atm_counts.created_date AS date, users.name AS staff, counted, expected, counted - expected AS difference, left_inside AS leftInside
+    FROM atm_counts LEFT JOIN users ON users.id = staff_id
+    WHERE atm_counts.id IN (SELECT MAX(id) FROM atm_counts WHERE atm_id = ? GROUP BY currency) ORDER BY currency DESC
+  `).all(atmId);
+}
+
+// moved: the currencies this machine ever had cash of. A closed machine that was emptied needs nothing any more
+export function needsCount(atm, moved, counts) {
+  const old = db.prepare("SELECT strftime('%Y-%m-%d %H:%M:%f', 'now', ?) AS t").get(`-${COUNT_EVERY_DAYS} days`).t;
+  return moved.some(({ currency }) => {
+    const count = counts.find((row) => row.currency === currency);
+    if (count === undefined) return true;
+    if (atm.status === 'closed' && count.leftInside === 0) return false;
+    return count.date < old;
+  });
+}
+
+// counted: what was in the machine. leftInside: what stays there. seen: the lastEntry when the form was opened.
+// staffId null = a command on the server. It always works, or a bank with one staff member could never count
+export async function countAtm(atmId, { currency, counted, leftInside, seen }, staffId = null) {
+  if (!CURRENCIES.includes(currency)) throw new BankError('the currency must be TRY, USD or EUR');
+  for (const amount of [counted, leftInside]) {
+    if (!Number.isSafeInteger(amount) || amount < 0) throw new BankError('an amount must be a whole number, 0 or above');
+  }
+
+  return change(() => {
+    if (db.prepare('SELECT 1 FROM atms WHERE id = ?').get(atmId) === undefined) throw new BankError('ATM not found');
+    if (staffId !== null && setUpThisAtm(staffId, atmId)) throw new BankError('you set up this ATM, so somebody else has to count it', 403);
+    const upTo = lastEntry(atmId);
+    if (staffId !== null && seen !== upTo) throw new BankError('somebody used this ATM meanwhile, please count again', 409);
+    // Nobody knows yet if this cash is still inside
+    const waiting = db.prepare(`
+      SELECT 1 FROM withdrawals JOIN entries ON entries.id = entry_id JOIN accounts ON accounts.id = account_id
+      WHERE state = 'waiting' AND atm_id = ? AND currency = ?
+    `).get(atmId, currency);
+    if (waiting !== undefined) throw new BankError('first say what happened to the money on hold in this ATM', 409);
+
+    const expected = expectedInside(atmId, currency);
+    db.prepare('INSERT INTO atm_counts (atm_id, currency, staff_id, expected, counted, left_inside, up_to) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(atmId, currency, staffId, expected, counted, leftInside, upTo);
+    const difference = counted - expected;
+    const found = difference === 0 ? 'nothing missing' : `${logNumber(Math.abs(difference))} ${difference < 0 ? 'missing' : 'too much'}`;
+    logStaff(staffId, 'ATM counted', `ATM ${atmId}, ${currency}: ${logNumber(counted)} inside, ${found}`);
+    return { expected, counted, difference };
+  });
+}
+
+// What stayed inside at the last count, plus what came in since, minus what was paid out.
+// A jammed withdrawal and its "money back" moved no cash
+function expectedInside(atmId, currency) {
+  const last = db.prepare('SELECT left_inside, up_to FROM atm_counts WHERE atm_id = ? AND currency = ? ORDER BY id DESC LIMIT 1').get(atmId, currency);
+  const { moved } = db.prepare(`
+    SELECT COALESCE(SUM(CASE WHEN type = 'deposit' THEN amount WHEN type = 'withdrawal' AND state = 'paid' THEN -amount ELSE 0 END), 0) AS moved
+    FROM entries JOIN accounts ON accounts.id = account_id LEFT JOIN withdrawals ON entry_id = entries.id
+    WHERE atm_id = ? AND currency = ? AND entries.id > ?
+  `).get(atmId, currency, last?.up_to ?? 0);
+  return (last?.left_inside ?? 0) + moved;
+}

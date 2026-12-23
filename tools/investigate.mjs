@@ -1,5 +1,5 @@
 // For the bank's staff, on the server only:
-//   npm run investigate          customers who made 20 deposits in 30 minutes: where did that money come from?
+//   npm run investigate          customers who made 20 deposits in 30 minutes or put in 50 000 in 24 hours: where did that money come from?
 //   npm run investigate done 3   investigation 3 is finished
 
 import { closeInvestigation, openInvestigations } from '../src/deposit.mjs';
@@ -10,8 +10,9 @@ await staffCommand(async () => {
 
   if (command === undefined) {
     const list = openInvestigations();
-    for (const { id, user_id: userId, username, name, deposits, date, totals, atms } of list) {
-      console.log(`investigation ${id}: user ${userId} (${username}, ${name}), ${deposits} deposits in 30 minutes: ${totals}, ATM ${atms}, ${date.slice(0, 19)} UTC`);
+    for (const { id, user_id: userId, username, name, deposits, date, minutes, totals, atms } of list) {
+      const time = minutes === 30 ? '30 minutes' : '24 hours';
+      console.log(`investigation ${id}: user ${userId} (${username}, ${name}), ${deposits} deposits in ${time}: ${totals}, ATM ${atms}, ${date.slice(0, 19)} UTC`);
     }
     console.log(`${list.length} open.`);
   } else if (command === 'done' && value) {

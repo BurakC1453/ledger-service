@@ -10,8 +10,10 @@ export function logStaff(staffId, what, detail, userId = null) {
   db.prepare('INSERT INTO staff_log (staff_id, what, user_id, detail) VALUES (?, ?, ?, ?)').run(staffId, what, userId, detail);
 }
 
-// 12345 -> "123.45 TRY", for the log
-export const logMoney = (kurus, currency) => `${Math.floor(kurus / 100)}.${String(kurus % 100).padStart(2, '0')} ${currency}`;
+// 12345 -> "123.45", for the log. Only for amounts that are not below 0
+export const logNumber = (kurus) => `${Math.floor(kurus / 100)}.${String(kurus % 100).padStart(2, '0')}`;
+// 12345 -> "123.45 TRY"
+export const logMoney = (kurus, currency) => `${logNumber(kurus)} ${currency}`;
 
 // Somebody at the bank reads a customer's history. Nothing changes, but it must not happen in secret:
 // a staff member could look at what a neighbour earns.

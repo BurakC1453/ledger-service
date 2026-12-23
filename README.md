@@ -51,7 +51,7 @@ Then open http://127.0.0.1:3000.
 
 **Staff**
 - find customers and accounts, answer messages, decide about loans
-- money on hold after an ATM problem, investigations of unusual deposits
+- money on hold after an ATM problem, investigations of unusual deposits, counting the cash in an ATM
 - set exchange rates; a boss can also turn a computer into an ATM
 - a boss also sees a log of everything the staff did, even who looked at which account
 
@@ -117,6 +117,7 @@ Some useful commands:
 | `npm run restore` | goes back to a backup. The bank must be closed, and the one of today is kept too |
 | `npm run staff boss <username>` | makes a staff member a boss |
 | `npm run atm add <place>` | adds an ATM and shows its key once |
+| `npm run atm count <number> TRY <counted> <left inside>` | compares the real cash in an ATM with what the bank expects |
 
 ## What it can't do
 
