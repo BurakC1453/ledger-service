@@ -200,6 +200,21 @@ pageTest('the staff counts an ATM in one form, and a typing mistake loses nothin
   await page.until(`${spoken}.includes('nothing missing')`);
   assert.deepEqual({ ...bank.db.prepare('SELECT counted, left_inside FROM atm_counts').get() }, { counted: 190_050, left_inside: 50_000 });
 
+  // The bank is slow, and somebody presses Escape: the window stays until the answer is here. Otherwise nobody would hear that money is missing
+  await page.press('Count the cash');
+  await page.until("document.querySelector('dialog[open]') !== null");
+  for (const [name, text] of [['counted', '400'], ['leftInside', '400'], ['password', can.password]]) await page.type(`dialog [name=${name}]`, text);
+  bank.db.exec('BEGIN IMMEDIATE'); // everybody else has to wait
+  await page.press('Save the count', 'dialog');
+  for (let i = 0; i < 3; i++) await page.key('Escape', 27);
+  await sleep(300);
+  assert.equal(await page.run("document.querySelector('dialog[open]') !== null"), true);
+  bank.db.exec('ROLLBACK');
+  await page.until(`document.querySelector('dialog') === null && ${spoken}.includes('100,00')`);
+  bank.db.exec('DROP TRIGGER IF EXISTS atm_counts_no_delete; DELETE FROM atm_counts WHERE id > 1');
+  await page.run('location.reload()');
+  await sleep(500);
+
   // Somebody uses the machine while the form is open: the count is refused and the page is loaded again
   await page.press('Count the cash');
   await page.until("document.querySelector('dialog[open]') !== null");

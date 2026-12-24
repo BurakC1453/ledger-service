@@ -124,6 +124,7 @@ function compare(copy, today, backupName, instead) {
   const frozen = keepFrozen(copy, today, people);
   const companies = endCompanies(copy, today, people);
   const orders = stopOrders(copy, today, people);
+  const loans = endLoans(copy, today, people);
   const limits = keepLimits(copy, today, people);
   // Without any boss row the old rule holds: everybody on the staff may do a boss's work
   const noBoss = has(copy, 'bosses') && rows(copy, 'bosses').length === 0 && rows(today, 'bosses').length > 0;
@@ -133,7 +134,7 @@ function compare(copy, today, backupName, instead) {
   const actions = actionsOnlyToday(copy, today);
   const where = instead ?? 'the bank of before';
   if (instead !== undefined) log(copy, `${backupName}: compared with ${instead}, not with the bank of today`);
-  log(copy, `${backupName}: ${closed.length} closed, ${passwords} new passwords, ${atmKeys.length} ATM keys, ${notBoss.length} no boss, ${frozen.accounts.length} frozen, ${companies.length} companies, ${orders} orders, ${limits} limits, ${lost} movements lost, ${actions} staff actions lost`);
+  log(copy, `${backupName}: ${closed.length} closed, ${passwords} new passwords, ${atmKeys.length} ATM keys, ${notBoss.length} no boss, ${frozen.accounts.length} frozen, ${companies.length} companies, ${orders} orders, ${loans} loans, ${limits} limits, ${lost} movements lost, ${actions} staff actions lost`);
 
   return [
     instead !== undefined && `There was no good bank of today. The newest backup was used to see who is locked out: ${instead}`,
@@ -142,6 +143,7 @@ function compare(copy, today, backupName, instead) {
     frozen.accounts.length > 0 && `Frozen again: account ${frozen.accounts.join(', ')}`,
     companies.length > 0 && `Off the list of companies again: account ${companies.join(', ')}`,
     orders > 0 && `Stopped payment orders stay stopped: ${orders}`,
+    loans > 0 && `Loans that were cancelled or refused stay that way: ${loans}`,
     limits > 0 && `Lower daily limits stay: ${limits}`,
     noBoss && 'This backup is from before the bank had a boss: every staff member can do most of a boss\'s work until you choose one (npm run staff boss <username>).',
     passwords > 0 && `New passwords stay: ${passwords} ${passwords === 1 ? 'person' : 'people'}`,
@@ -222,18 +224,31 @@ function endCompanies(copy, today, people) {
     });
 }
 
-// Or the bank would pay again what the customer stopped. A one-time order also closes when it was paid, and that payment
-// is not in the backup, so it has to be paid again: only one whose day hasn't come yet was surely stopped
+// Or the bank would pay what the customer stopped. A one-time order also closes when it was paid, and that payment is
+// not in the backup, so it has to be paid again. The bank of today knows which of the two it was: the receipt number of the payment
 function stopOrders(copy, today, people) {
   const known = new Set(people.map(([user]) => user.id));
   const before = new Map(rows(copy, 'standing_orders').map((order) => [order.id, order]));
   const once = new Set(rows(today, 'one_time_orders').map((row) => row.order_id));
-  const { day } = today.prepare("SELECT date('now', 'localtime') AS day").get();
+  const payment = today.prepare('SELECT 1 FROM transfers WHERE sender_account_id = ? AND request_id = ?');
   return rows(today, 'standing_orders').filter((now) => {
     const order = before.get(now.id);
     if (now.status !== 'closed' || order?.status !== 'active' || !known.has(order.user_id) || order.user_id !== now.user_id || order.request_id !== now.request_id) return false;
-    if (once.has(now.id) && now.next_date <= day) return false;
+    if (once.has(now.id) && payment.get(now.sender_account_id, `order:${now.id}:${now.next_date}`) !== undefined) return false;
     return copy.prepare("UPDATE standing_orders SET status = 'closed' WHERE id = ?").run(now.id).changes === 1;
+  }).length;
+}
+
+// A loan the customer cancelled or the staff refused must not wait for a yes again. When it was decided comes along too:
+// after a no the customer waits a day before asking again
+function endLoans(copy, today, people) {
+  const known = new Set(people.map(([user]) => user.id));
+  const before = new Map(rows(copy, 'loans').map((loan) => [loan.id, loan]));
+  return rows(today, 'loans').filter((now) => {
+    const loan = before.get(now.id);
+    if (!['cancelled', 'refused'].includes(now.state) || loan?.state !== 'waiting') return false;
+    if (!known.has(loan.user_id) || loan.user_id !== now.user_id || loan.created_date !== now.created_date) return false;
+    return copy.prepare('UPDATE loans SET state = ?, decided_date = ? WHERE id = ?').run(now.state, now.decided_date, now.id).changes === 1;
   }).length;
 }
 

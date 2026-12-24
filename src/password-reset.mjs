@@ -42,6 +42,12 @@ export function gavePassword(staffId, userId) {
   `).get({ userId, staffId }) !== undefined;
 }
 
+// Who gave this customer the last new password in those 30 days, and when
+export const lastReset = (userId) => db.prepare(`
+  SELECT users.name AS passwordFrom, password_resets.created_date AS passwordDate FROM password_resets JOIN users ON users.id = staff_id
+  WHERE user_id = ? AND password_resets.created_date > datetime('now', '-${LEND_DAYS} days') ORDER BY password_resets.id DESC LIMIT 1
+`).get(userId);
+
 // The password from the staff was not used in time
 export function hasRunOut(userId) {
   const { changed, late } = db.prepare(`

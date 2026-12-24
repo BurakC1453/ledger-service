@@ -5,6 +5,7 @@ import { approve } from './approval.mjs';
 import { addAtm, checkAtm, closeAtm, findRepeat, newAtmKey } from './atm.mjs';
 import { countAtm } from './atm-count.mjs';
 import { BankError } from './bank-error.mjs';
+import { DAMAGED, isDamaged } from './damaged.mjs';
 import { checkBoss } from './boss.mjs';
 import { addCompany, endCompany, listCompanies, payBill, staffCompanies } from './bills.mjs';
 import { listBudgets, setBudget } from './budgets.mjs';
@@ -703,6 +704,7 @@ app.use((error, req, res, next) => {
   if (error instanceof BankError) return res.status(error.status).json({ error: error.message });
   if (error.status >= 400 && error.status < 500) return res.status(error.status).json({ error: 'the message is not valid' });
   console.error(error);
+  if (isDamaged(error)) return res.status(500).json({ error: DAMAGED });
   res.status(500).json({ error: 'something went wrong, please try again later' });
 });
 

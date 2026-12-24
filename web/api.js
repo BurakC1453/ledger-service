@@ -186,18 +186,24 @@ export function say(place, text, kind = 'bad') {
   place.replaceChildren(text ? el('p', { class: `message ${kind}` }, text) : '');
 }
 
-// A window in the middle of the screen. fill(answer) gives its content, answer(value) closes it.
+// A window in the middle of the screen. fill(answer, state) gives its content, answer(value) closes it.
+// state.busy = true: the bank is working on it. Then nobody can close the window, or they would never hear what happened
 // Escape and the back gesture of a phone give cancelled. Afterwards the focus is back on the button that opened it
 function dialog(title, cancelled, fill) {
   return new Promise((resolve) => {
+    const state = { busy: false };
     const answer = (value) => {
       if (box.open) box.close();
       box.remove();
       resolve(value);
     };
     const box = el('dialog', { class: 'card', 'aria-label': title });
-    box.append(...fill(answer));
-    box.addEventListener('close', () => answer(cancelled));
+    box.append(...fill(answer, state));
+    box.addEventListener('cancel', (event) => { if (state.busy) event.preventDefault(); }); // Escape
+    box.addEventListener('close', () => {
+      if (state.busy) box.showModal(); // pressing Escape again and again closes it anyway
+      else answer(cancelled);
+    });
     document.body.append(box);
     box.showModal();
     box.querySelector('input')?.select();
@@ -214,21 +220,23 @@ export const sure = (title, lines = [], yes = 'Yes', danger = false) => dialog(t
 
 // Asks for several things at once. fields: [[label, input or select], ...]. null = Cancel.
 // send(values): gives back undefined when it's done, or what is wrong. Then the window stays open with everything that was typed
-export const askForm = (title, fields, yes, send = () => undefined) => dialog(title, null, (answer) => {
+export const askForm = (title, fields, yes, send = () => undefined) => dialog(title, null, (answer, state) => {
   const problem = el('div', { role: 'status' });
   const button = el('button', { type: 'submit', class: 'primary' }, yes);
+  const cancel = el('button', { type: 'button', onclick: () => answer(null) }, 'Cancel');
   const submit = async (event) => {
     event.preventDefault();
     const values = fields.map(([, input]) => input.value);
-    button.disabled = true; // a double click is one answer
+    if (state.busy) return; // a double click is one answer
+    state.busy = button.disabled = cancel.disabled = true;
     const wrong = await send(values);
-    button.disabled = false;
+    state.busy = button.disabled = cancel.disabled = false;
     if (wrong === undefined) answer(values);
     else say(problem, wrong);
   };
   return [el('form', { onsubmit: submit },
     el('h2', {}, title), problem, fields.map(([label, input]) => el('label', {}, label, input)),
-    el('div', { class: 'buttons' }, el('button', { type: 'button', onclick: () => answer(null) }, 'Cancel'), button))];
+    el('div', { class: 'buttons' }, cancel, button))];
 });
 
 // Asks for one line of text. null = Cancel. more: { type: 'password', yes: 'Unfreeze' } for other questions

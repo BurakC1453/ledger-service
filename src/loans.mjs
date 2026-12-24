@@ -4,7 +4,7 @@ import { checkDebt, checkLog, nextNumber } from './check-log.mjs';
 import { change, db } from './db.mjs';
 import { checkNotFrozen } from './freeze.mjs';
 import { notify } from './notifications.mjs';
-import { checkNoReset, gavePassword } from './password-reset.mjs';
+import { checkNoReset, gavePassword, lastReset } from './password-reset.mjs';
 import { logMoney, logStaff } from './staff-log.mjs';
 import { nextDate } from './standing-orders.mjs';
 import { checkNotTerm } from './term-deposits.mjs';
@@ -200,6 +200,7 @@ export function listLoans(userId) {
 // With what helps to decide: how much lira they have, since when they are here, and how earlier loans went
 // mayLend: false = with what they lent in the last 30 days it's too much for this staff member, a boss has to say yes.
 // gavePassword: true = they gave this customer a new password, somebody else has to say yes
+// passwordFrom, passwordDate: who gave the customer a new password in that time. Everybody sees it: whoever says yes should ask first
 export function staffLoans(staffId) {
   const boss = isRealBoss(staffId);
   const lent = lentBy(staffId);
@@ -210,5 +211,5 @@ export function staffLoans(staffId) {
       (SELECT COUNT(*) FROM loans AS old WHERE old.user_id = users.id AND old.state = 'paid') AS paidBefore
     FROM loans JOIN users ON users.id = loans.user_id WHERE loans.state IN ('waiting', 'active')
     ORDER BY loans.state = 'waiting' DESC, late DESC, CASE WHEN loans.state = 'waiting' THEN loans.id END, next_date, loans.id LIMIT 200
-  `).all().map((loan) => ({ ...loan, late: loan.late === 1, mayLend: boss || lent + loan.amount <= STAFF_MAX, gavePassword: loan.state === 'waiting' && gavePassword(staffId, loan.userId) }));
+  `).all().map((loan) => ({ ...loan, late: loan.late === 1, mayLend: boss || lent + loan.amount <= STAFF_MAX, gavePassword: loan.state === 'waiting' && gavePassword(staffId, loan.userId), ...(loan.state === 'waiting' ? lastReset(loan.userId) : undefined) }));
 }

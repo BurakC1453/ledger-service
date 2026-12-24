@@ -200,7 +200,8 @@ async function showLoans() {
     const loans = await ask('GET', '/staff/loans');
     const who = ['Customer', (l) => person(l.name, `user ${l.userId}`, l.username)];
     document.getElementById('loans-waiting').replaceChildren(table(loans.filter((l) => l.state === 'waiting'), [
-      who,
+      ['Customer', (l) => el('span', {}, person(l.name, `user ${l.userId}`, l.username),
+        l.passwordFrom && el('span', { class: 'sub hold' }, `New password from ${l.passwordFrom} on ${when(l.passwordDate)}. Did the customer really ask for this loan?`))],
       ['Asked', (l) => when(l.date)],
       ['Customer since', (l) => when(l.since)],
       ['Loans paid back', (l) => l.paidBefore, 'num'],
@@ -570,7 +571,7 @@ document.getElementById('check-button').addEventListener('click', async () => {
   try {
     const { checked, wrong } = await ask('GET', '/staff/check');
     place.replaceChildren(
-      el('p', { class: `message ${wrong.length === 0 ? 'good' : 'bad'}` }, `${checked} accounts checked, ${wrong.length} wrong. Every loan, exchange and withdrawal was checked too.`),
+      el('p', { class: `message ${wrong.length === 0 ? 'good' : 'bad'}` }, `${checked} accounts checked, ${wrong.length} wrong. Every loan, exchange, withdrawal and time deposit was checked too.`),
       ...wrong.map((line) => el('p', { class: 'message bad' }, line)));
   } catch (error) {
     say(place, error.message);

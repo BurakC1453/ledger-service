@@ -10,6 +10,8 @@ import { moveMoney } from './transfer.mjs';
 // Months -> interest per year, in hundredths of a percent. Less than a loan costs (loans.mjs, 36% a year),
 // or people borrow money only to put it here. In lira only
 export const TERMS = { currency: 'TRY', min: 100_000, rates: { 3: 2400, 6: 2700, 12: 3000 } };
+// If a rate above changes: the old one goes in here, or the check says that every older deposit is wrong. For example { 3: [2400] }
+const OLD_RATES = {};
 const MAX_OPEN = 5;
 const PER_DAY = 5; // every one is a new account, so nobody can make thousands of them
 
@@ -41,6 +43,26 @@ function dayAfterMonths(day, months) {
   let end = day;
   for (let i = 0; i < months; i++) end = nextDate(Number(day.slice(8)), end);
   return end;
+}
+
+// Does the deposit still say what the customer agreed to? Its own row is the only place with the rate and the days, and no
+// log would notice another rate: the bank would write down the wrong interest itself. So it's compared with the transfer that filled it
+export function checkTerm(term) {
+  const wrong = (reason) => { throw new Error(`time deposit ${term.account_id}: ${reason}`); };
+  const [filled, ...more] = db.prepare(`
+    SELECT amount, sender_account_id AS sender, date(created_date, 'localtime') AS day, abs(julianday(date(created_date, 'localtime')) - julianday(?)) AS away
+    FROM transfers WHERE receiver_account_id = ?
+  `).all(term.start_day, term.account_id);
+  if (filled === undefined || more.length > 0) wrong('the money must come in once');
+  if (filled.amount !== term.amount || filled.sender !== term.from_account_id) wrong(`it is ${term.amount} from account ${term.from_account_id}, but ${filled.amount} came from account ${filled.sender}`);
+  // One day more or less: the clock of this computer may be in another time zone now
+  if (filled.away > 1) wrong(`it starts on ${term.start_day}, but the money came on ${filled.day}`);
+  const end = dayAfterMonths(term.start_day, term.months);
+  if (end !== term.end_day) wrong(`${term.months} months end on ${end}, but it says ${term.end_day}`);
+  if (![TERMS.rates[term.months], ...(OLD_RATES[term.months] ?? [])].includes(term.rate)) wrong(`the bank never gave a rate of ${term.rate} for ${term.months} months`);
+  const { paid } = db.prepare('SELECT COALESCE(SUM(amount), 0) AS paid FROM interest WHERE account_id = ?').get(term.account_id);
+  const right = term.state === 'paid' ? interestOf(term) : 0;
+  if (paid !== right) wrong(`it is ${term.state} and got ${paid} interest, but ${right} is right`);
 }
 
 // The same message again: the first answer again. The receipt number belongs to the transfer that filled the deposit
@@ -128,6 +150,7 @@ function payOne(id) {
   const term = find(id);
   if (term === undefined || term.end_day > today()) return;
   checkLog(id, term.balance);
+  checkTerm(term);
   const interest = interestOf(term);
   const after = term.balance + interest;
   if (!Number.isSafeInteger(after)) throw new Error('the balance would be too high');

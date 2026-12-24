@@ -12,6 +12,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { checkServerIdentity } from 'node:tls';
 import { pathToFileURL } from 'node:url';
+import { FILLING_MARK } from '../src/test-mark.mjs';
 import { MAX_DEPOSIT, PASSWORD, root, startBank } from './bank.mjs';
 
 // Runs one attack against its own fresh bank
@@ -3435,8 +3436,28 @@ const lock = (bank, who, more = {}) => act(bank, who, '/terms', { fromId: who.ac
 const termOf = (bank, id) => ({ ...bank.db.prepare('SELECT * FROM term_deposits WHERE account_id = ?').get(id) });
 const terms = async (bank, who) => (await get(bank, '/terms', who.token)).body.terms;
 const accountRow = (bank, id) => ({ ...bank.db.prepare('SELECT balance, status FROM accounts WHERE id = ?').get(id) });
-// Exactly 100 days, and the last one is so many days from today
-const endsIn = (bank, id, days) => bank.db.prepare("UPDATE term_deposits SET start_day = date('now', 'localtime', ?), end_day = date('now', 'localtime', ?) WHERE account_id = ?").run(`${days - 100} days`, `${days} days`, id);
+// Moves the deposit into the past, together with the money that filled it, so that it ends about so many days from today.
+// 30 November + 3 months is not 30 February, so not every day can be the last one: days above 0 = then or a bit later, others = then or a bit earlier
+function endsIn(bank, id, days) {
+  const { months } = termOf(bank, id);
+  const plus = (day, n) => {
+    const [year, month, date] = day.split('-').map(Number);
+    return new Date(Date.UTC(year, month - 1 + n, Math.min(date, new Date(Date.UTC(year, month + n, 0)).getUTCDate()))).toISOString().slice(0, 10);
+  };
+  for (let away = days; ; away += days > 0 ? 1 : -1) {
+    const end = localDay(away);
+    for (let back = 0; back < 4; back++) {
+      const start = new Date(Date.parse(plus(end, -months)) + back * 86_400_000).toISOString().slice(0, 10);
+      if (plus(start, months) !== end) continue;
+      const { sql } = bank.db.prepare("SELECT sql FROM sqlite_schema WHERE name = 'transfers_no_update'").get();
+      bank.db.exec(`BEGIN IMMEDIATE; DROP TRIGGER transfers_no_update;
+        UPDATE transfers SET created_date = strftime('%Y-%m-%d %H:%M:%f', '${start} 12:00', 'utc') WHERE receiver_account_id = ${id};
+        UPDATE term_deposits SET start_day = '${start}', end_day = '${end}' WHERE account_id = ${id}; ${sql}; COMMIT`);
+      return;
+    }
+  }
+}
+const earns = ({ amount, rate, start_day: start, end_day: end }) => Math.floor(amount * rate * Math.round((Date.parse(end) - Date.parse(start)) / 86_400_000) / 3_650_000);
 
 attack('a time deposit pays its interest once, on the last day and not before, with 3 servers', { servers: 3, orderSeconds: 1 }, async (bank) => {
   const ali = await bank.customer('ali', 500_000);
@@ -3454,11 +3475,13 @@ attack('a time deposit pays its interest once, on the last day and not before, w
   endsIn(bank, ids[2], -9); // the bank was off for 9 days: they don't earn anything more
   await until(() => bank.balance(ali) > 400_000);
   await wait(2500); // every server looks again
-  // 1000 lira x 27% x 100 days / 365 = 73.97 and 1000 x 30% x 100 / 365 = 82.19, rounded down
-  assert.equal(bank.balance(ali), 200_000 + 100_000 + 7397 + 100_000 + 8219);
+  // 1000 lira x 27% x 182 days / 365 = 134.63 and 1000 x 30% = 300, a day more or less in other months
+  const [six, year] = [earns(termOf(bank, ids[1])), earns(termOf(bank, ids[2]))];
+  assert.ok(six > 13_300 && six < 13_700 && [30_000, 30_082].includes(year), `${six} ${year}`);
+  assert.equal(bank.balance(ali), 200_000 + 100_000 + six + 100_000 + year);
   assert.deepEqual(ids.map((id) => [termOf(bank, id).state, accountRow(bank, id)]), [['active', { balance: 100_000, status: 'active' }], ['paid', { balance: 0, status: 'closed' }], ['paid', { balance: 0, status: 'closed' }]]);
-  assert.deepEqual(interestRows(bank, ids[1]).map(({ amount, rate }) => [amount, rate]), [[7397, 2700]]);
-  assert.deepEqual((await news(bank, ali)).rows.filter((row) => row.type === 'term paid').map((row) => [row.accountId, row.amount]).sort((a, b) => a[1] - b[1]), [[ali.accountId, 107_397], [ali.accountId, 108_219]]);
+  assert.deepEqual(interestRows(bank, ids[1]).map(({ amount, rate }) => [amount, rate]), [[six, 2700]]);
+  assert.deepEqual((await news(bank, ali)).rows.filter((row) => row.type === 'term paid').map((row) => [row.accountId, row.amount]).sort((a, b) => a[1] - b[1]), [[ali.accountId, 100_000 + six], [ali.accountId, 100_000 + year]]);
   assert.deepEqual(bank.wrongAccounts(), []);
 });
 
@@ -4855,11 +4878,11 @@ attack('going back to a backup keeps everything that was locked out since then',
   assert.deepEqual(read(places.file, 'SELECT user_id FROM bosses WHERE until IS NULL'), []);
   assert.deepEqual(read(places.file, 'SELECT account_id FROM frozen_accounts'), [{ account_id: ali.accountId }]);
   assert.deepEqual(read(places.file, 'SELECT * FROM sessions'), []);
-  assert.deepEqual(places.logged(), [{ staff_id: null, detail: 'bank-2026-12-22_10-00-00-daily.db: 2 closed, 2 new passwords, 1 ATM keys, 2 no boss, 1 frozen, 0 companies, 0 orders, 0 limits, 2 movements lost, 5 staff actions lost' }]);
+  assert.deepEqual(places.logged(), [{ staff_id: null, detail: 'bank-2026-12-22_10-00-00-daily.db: 2 closed, 2 new passwords, 1 ATM keys, 2 no boss, 1 frozen, 0 companies, 0 orders, 0 loans, 0 limits, 2 movements lost, 5 staff actions lost' }]);
   assert.match(await bank.tool('check', { BANK_DB: places.file }), /0 wrong/);
 });
 
-attack('going back keeps removed companies, stopped orders and lower limits', async (bank) => {
+attack('going back keeps removed companies, stopped orders and lower limits', { orderSeconds: 1 }, async (bank) => {
   const zeynep = await bank.staff('zeynep', 'Zeynep Boss');
   const ali = await bank.customer('ali', 100_000);
   const power = await bank.customer('power');
@@ -4876,8 +4899,10 @@ attack('going back keeps removed companies, stopped orders and lower limits', as
 
   await act(bank, zeynep, `/staff/companies/${power.accountId}/end`);
   for (const id of [monthly, stopped]) assert.equal((await act(bank, ali, `/orders/${id}/stop`)).status, 200);
-  // Paid is closed too, but on its day. The backup doesn't have that payment
-  bank.db.prepare("UPDATE standing_orders SET status = 'closed', next_date = date('now', 'localtime') WHERE id = ?").run(paid);
+  // Its day came. Paid is closed too, but there is a payment, and the backup doesn't have it. The other one was stopped, also when its day is over now
+  bank.db.prepare("UPDATE standing_orders SET next_date = date('now', 'localtime') WHERE id IN (?, ?)").run(paid, stopped);
+  await until(() => bank.db.prepare('SELECT status FROM standing_orders WHERE id = ?').get(paid).status === 'closed');
+  assert.equal(bank.db.prepare("SELECT COUNT(*) AS n FROM transfers WHERE request_id LIKE 'order:%'").get().n, 1);
   await limit(300);
   await limit(900, 'USD');
   await limit(50, 'EUR');
@@ -5200,6 +5225,9 @@ attack('only filling an empty bank marks it, and a backup and an upgrade keep th
   run(old, `PRAGMA application_id = ${mark}`);
   await bank.tool('upgrade-db', { BANK_DB: old });
   assert.equal(markOf(old), mark);
+  // The computer went off while it was filled: people, but not all of them
+  run(file, `PRAGMA application_id = ${FILLING_MARK}`);
+  assert.match((await refusal(bank.tool('fill-test-bank', env))).stderr, /cut off/);
   // A bank with people in it is never marked
   await bank.customer('ali', 1000);
   await bank.tool('fill-test-bank', { BANK_DB: bank.file, TEST_BANK: '1' });
@@ -5376,6 +5404,9 @@ attack('whoever gave a customer a new password cannot lend them money for 30 day
   assert.equal(await row(can), false);
   const eve = await bank.staff('eve', 'Eve Ak');
   assert.deepEqual([await row(can), await row(eve)], [true, false]);
+  // Eve may say yes, so she has to see it
+  const [shown] = (await get(bank, '/staff/loans', eve.token)).body;
+  assert.deepEqual([shown.passwordFrom, shown.passwordDate], ['Can Demir', bank.db.prepare('SELECT created_date FROM password_resets').get().created_date]);
   assert.deepEqual(await said(decide(bank, can, loanId)), [403, 'you gave this customer a new password in the last 30 days, so somebody else has to say yes']);
   assert.equal(bank.balance(ali), 0);
   // Somebody who left doesn't count as somebody else
@@ -5384,6 +5415,7 @@ attack('whoever gave a customer a new password cannot lend them money for 30 day
   await bank.staff('eda', 'Eda Ak');
   assert.equal((await decide(bank, can, loanId)).status, 403);
   bank.db.exec("UPDATE password_resets SET created_date = datetime('now', '-31 days')");
+  assert.equal('passwordFrom' in (await get(bank, '/staff/loans', can.token)).body[0], false);
   assert.equal((await decide(bank, can, loanId)).status, 200);
 });
 
@@ -5688,4 +5720,79 @@ attack('the cheating boss of the test bank can be caught in the steps of the REA
   // The other work that waits: money on hold, only for Can, and the bad count of the first machine
   assert.deepEqual([(await onHold(bank, can)).map((row) => row.mayDecide), (await onHold(bank, zeynep)).map((row) => row.mayDecide)], [[true], [false]]);
   assert.deepEqual(atms.find((atm) => atm.id !== second).counts.map((c) => c.difference), [-20_000]);
+});
+
+// ---------- Case 71: going back wakes up nothing the customer ended ----------
+
+attack('a cancelled or refused loan does not wait for a yes again after going back', async (bank) => {
+  const can = await bank.staff('can', 'Can Demir');
+  const [ali, ayse, veli, john] = [await bank.customer('ali'), await bank.customer('ayse'), await bank.customer('veli'), await bank.customer('john')];
+  const ids = {};
+  for (const [name, who] of Object.entries({ cancelled: ali, refused: ayse, given: veli, waits: john })) ids[name] = (await askLoan(bank, who)).body.loanId;
+  const places = restoring(bank);
+  places.then();
+  assert.equal((await act(bank, ali, `/loans/${ids.cancelled}/cancel`)).status, 200);
+  assert.equal((await decide(bank, can, ids.refused, false)).status, 200);
+  assert.equal((await decide(bank, can, ids.given, true)).status, 200);
+  places.today();
+  assert.match(await places.go(), /Loans that were cancelled or refused stay that way: 2\r?\n/);
+  const states = Object.fromEntries(read(places.file, 'SELECT id, state, decided_date FROM loans').map((row) => [row.id, row]));
+  // The loan that was given is lost with its money, so that customer waits again
+  assert.deepEqual(['cancelled', 'refused', 'given', 'waits'].map((name) => states[ids[name]].state), ['cancelled', 'refused', 'waiting', 'waiting']);
+  assert.notEqual(states[ids.refused].decided_date, null, 'the day of waiting after a no is forgotten');
+  assert.match(places.logged()[0].detail, /, 2 loans, /);
+});
+
+// ---------- Case 72: the check looks at time deposits, and never stops halfway ----------
+
+attack('a time deposit whose own row was changed is found, and pays nothing', { orderSeconds: 1 }, async (bank) => {
+  const can = await bank.staff('can', 'Can Demir');
+  const ali = await bank.customer('ali', 500_000);
+  const { accountId: id } = (await lock(bank, ali)).body;
+  const broken = (await lock(bank, ali)).body.accountId;
+  await act(bank, ali, `/terms/${broken}/end`, { password: PASSWORD });
+  const check = async () => (await get(bank, '/staff/check', can.token)).body.wrong;
+  assert.deepEqual(await check(), []);
+  const good = termOf(bank, id);
+  for (const [change, reason] of [
+    ['rate = 9000', /never gave a rate of 9000 for 3 months/], ['rate = 3000', /never gave a rate of 3000/], ['months = 12', /12 months end on/], ["end_day = date(end_day, '+1 day')", /3 months end on/],
+    ["start_day = date(start_day, '-12 months'), end_day = date(end_day, '-12 months')", /but the money came on/], ['amount = amount + 1', /but 100000 came from/], ["state = 'paid'", /got 0 interest/],
+  ]) {
+    bank.db.exec(`UPDATE term_deposits SET ${change} WHERE account_id = ${id}`);
+    const wrong = await check();
+    assert.equal(wrong.length, 1, `${change}: ${wrong}`);
+    assert.match(wrong[0], reason);
+    assert.ok(wrong[0].startsWith(`time deposit ${id}: `));
+    bank.db.prepare('UPDATE term_deposits SET amount = ?, months = ?, rate = ?, start_day = ?, end_day = ?, state = ? WHERE account_id = ?').run(good.amount, good.months, good.rate, good.start_day, good.end_day, good.state, id);
+  }
+  // The last day comes, with a rate the bank never gave: no money moves until somebody has looked
+  bank.db.exec(`UPDATE term_deposits SET rate = 900000 WHERE account_id = ${id}`);
+  endsIn(bank, id, 0);
+  await until(() => bank.errors.includes('never gave a rate'));
+  assert.deepEqual([termOf(bank, id).state, bank.balance(ali), interestRows(bank, id)], ['active', 400_000, []]);
+  bank.db.exec(`UPDATE term_deposits SET rate = 2400 WHERE account_id = ${id}`);
+  await until(() => termOf(bank, id).state === 'paid');
+  assert.deepEqual(await check(), []);
+});
+
+attack('a number that is too big does not stop the check, and the other mistakes are found too', async (bank) => {
+  const can = await bank.staff('can', 'Can Demir');
+  const [ali, ayse] = [await bank.customer('ali', 1000), await bank.customer('ayse', 1000)];
+  bank.db.exec(`UPDATE accounts SET balance = 9007199254740993 WHERE id = ${ali.accountId}; UPDATE accounts SET balance = 5 WHERE id = ${ayse.accountId}`);
+  const { status, body } = await get(bank, '/staff/check', can.token);
+  assert.deepEqual([status, body.wrong], [200, [`account ${ali.accountId}: a number in it is too big to be real`, `account ${ayse.accountId}: the balance is 5, but its log says 1000`]]);
+  assert.match((await refusal(bank.tool('check'))).stdout, /too big to be real[\s\S]*2 wrong/);
+});
+
+attack('a file that is damaged in the middle says so in the check, and not in SQLite\'s words', async (bank) => {
+  for (let i = 0; i < 30; i++) await bank.customer(`many${i}`, 1000);
+  const file = join(bank.dir, 'damaged.db');
+  bank.db.prepare('VACUUM INTO ?').run(file);
+  const content = readFileSync(file);
+  const [{ rootpage }] = read(file, "SELECT rootpage FROM sqlite_schema WHERE name = 'accounts'");
+  content.fill(7, (rootpage - 1) * 4096, rootpage * 4096);
+  writeFileSync(file, content);
+  const { stderr, code } = await refusal(bank.tool('check', { BANK_DB: file, TEST_BANK: '' }));
+  assert.match(stderr, /^The bank is damaged\. Nothing was changed\. Go back to a backup/);
+  assert.equal(code, 2);
 });

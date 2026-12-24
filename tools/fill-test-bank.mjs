@@ -2,7 +2,7 @@
 // test-bank.bat runs this for db/test/bank.db. Never for the real bank: BANK_DB must be given, and nobody may be in it
 
 import { randomUUID } from 'node:crypto';
-import { TEST_BANK_MARK } from '../src/test-mark.mjs';
+import { FILLING_MARK, TEST_BANK_MARK } from '../src/test-mark.mjs';
 
 const PASSWORD = '1234'; // too easy for the real bank on purpose: these people don't exist
 if (process.env.TEST_BANK !== '1' || !process.env.BANK_DB) {
@@ -11,12 +11,16 @@ if (process.env.TEST_BANK !== '1' || !process.env.BANK_DB) {
 }
 
 const { change, db } = await import('../src/db.mjs');
+if (db.prepare('PRAGMA application_id').get().application_id === FILLING_MARK) {
+  console.error('Filling the test bank was cut off, so it is not complete.');
+  process.exit(1); // start.ps1 says what to do
+}
 if (db.prepare('SELECT 1 FROM users UNION ALL SELECT 1 FROM atms LIMIT 1').get() !== undefined) {
   console.log('The test bank already has people in it, nothing was changed.');
   process.exit(0);
 }
-// Only a bank that was empty gets the mark of a test bank
-db.exec(`PRAGMA application_id = ${TEST_BANK_MARK}`);
+// Only a bank that was empty gets the mark of a test bank, and only when everything is in it (at the end)
+db.exec(`PRAGMA application_id = ${FILLING_MARK}`);
 const { addAtm } = await import('../src/atm.mjs');
 const { countAtm, seenNow } = await import('../src/atm-count.mjs');
 const { addCompany } = await import('../src/bills.mjs');
@@ -110,4 +114,5 @@ for (let i = 0; i < 11; i++) await deposit(kerem, keremLira, 500_000, secondAtm,
 
 const { checked, wrong } = checkAllAccounts();
 if (wrong.length > 0) throw new Error(`the test bank is wrong: ${wrong.join(', ')}`);
+db.exec(`PRAGMA application_id = ${TEST_BANK_MARK}`);
 console.log(`The test bank is ready: ${checked} accounts. Customers ali, ayse, mehmet, kerem, and the company elektrik. Staff zeynep (a boss) and can. Every password is ${PASSWORD}`);
