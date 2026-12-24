@@ -3,7 +3,7 @@ import { BankError } from './bank-error.mjs';
 import { checkLog, nextNumber } from './check-log.mjs';
 import { change, db } from './db.mjs';
 import { checkRequestId } from './receipt.mjs';
-import { logStaff } from './staff-log.mjs';
+import { logMoney, logStaff } from './staff-log.mjs';
 import { checkNotTerm } from './term-deposits.mjs';
 
 // One deposit is at most 5000.00, in kuruş (or cents, each currency on its own).
@@ -136,6 +136,18 @@ function setUpTheAtm(staffId, investigationId) {
   `).all(investigationId).some(({ atmId }) => setUpThisAtm(staffId, atmId));
 }
 
+// '11 deposits, 55000.00 TRY': what an investigation was about
+function investigatedDeposits(investigationId) {
+  const sums = db.prepare(`
+    SELECT accounts.currency, COUNT(*) AS deposits, SUM(entries.amount) AS total FROM investigations
+    JOIN accounts ON accounts.user_id = investigations.user_id
+    JOIN entries ON entries.account_id = accounts.id AND type = 'deposit' AND entries.created_date > ${WINDOW_START}
+    WHERE investigations.id = ? GROUP BY accounts.currency
+  `).all(investigationId);
+  const deposits = sums.reduce((n, sum) => n + sum.deposits, 0);
+  return [`${deposits} ${deposits === 1 ? 'deposit' : 'deposits'}`, ...sums.map((sum) => logMoney(sum.total, sum.currency))].join(', ');
+}
+
 // The newest deposit of this customer. The staff page sends it back when somebody closes the investigation,
 // so money that came in after they looked is not closed with it
 const seenDeposit = (userId) => db.prepare(`
@@ -177,6 +189,7 @@ export async function closeInvestigation(id, staffId = null, seen = undefined) {
     `).get(id);
     if (closed === undefined) throw new BankError('no open investigation with this number');
     if (staffId !== null && seen !== seenDeposit(closed.user_id)) throw new BankError('more money came in meanwhile, please look at it again', 409);
-    logStaff(staffId, 'investigation closed', `investigation ${id}`, closed.user_id);
+    // With the numbers, so whoever checks this sees what was closed. No name
+    logStaff(staffId, 'investigation closed', `investigation ${id}: ${investigatedDeposits(id)}`, closed.user_id);
   });
 }

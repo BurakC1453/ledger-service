@@ -31,6 +31,6 @@ export async function setBoss(username, boss) {
     if (now === boss) throw new BankError(boss ? 'this staff member is already a boss' : 'this staff member is not a boss');
     if (boss) db.prepare('INSERT INTO bosses (user_id) VALUES (?) ON CONFLICT (user_id) DO UPDATE SET since = CURRENT_TIMESTAMP, until = NULL').run(user.id);
     else db.prepare('UPDATE bosses SET until = CURRENT_TIMESTAMP WHERE user_id = ?').run(user.id);
-    logStaff(null, boss ? 'boss made' : 'boss ended', `${user.name} (${user.username})`);
+    logStaff(null, boss ? 'boss made' : 'boss ended', `${user.name} (${user.username})`, user.id);
   });
 }

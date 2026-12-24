@@ -17,12 +17,12 @@ async function showOverview() {
   showRates();
   showLog();
   showBooks();
-  showChecks();
   showAlarms();
+  const checks = showChecks();
   try {
     const bank = await ask('GET', '/staff/overview');
     // Work first: what waits for the staff. A click opens that page
-    const work = (label, count, section) => el('button', { type: 'button', class: `tile ${count > 0 ? 'todo' : ''}`, onclick: () => (section === 'overview' ? document.getElementById('checks-part').scrollIntoView() : open(section)) },
+    const work = (label, count, section) => el('button', { type: 'button', class: `tile ${count > 0 ? 'todo' : ''}`, onclick: () => (section === 'overview' ? jumpTo('checks-part') : open(section)) },
       el('span', { class: 'label' }, label), el('span', { class: 'value' }, count), el('span', { class: 'note' }, count > 0 ? 'waiting for you' : 'nothing to do'));
     // A damaged bank: nothing on this page can be believed, only that it is damaged
     if (bank.customers === undefined) {
@@ -32,7 +32,7 @@ async function showOverview() {
     }
     document.getElementById('work').replaceChildren(
       work('Money on hold', bank.waiting, 'hold'),
-      work('Four eyes', bank.toLook, 'overview'),
+      work('Check each other', bank.toLook, 'overview'),
       work('Messages', bank.messages, 'messages'),
       work('Loans', bank.loans, 'loans'),
       work('Open investigations', bank.investigations, 'investigations'),
@@ -47,9 +47,10 @@ async function showOverview() {
   } catch (error) {
     say(messageOf('overview'), error.message);
   }
+  await checks;
 }
 
-// What is wrong with the last night, undefined = nothing. The worst first
+// What is wrong with the daily check, undefined = nothing. The worst first
 function nightProblem(night) {
   if (night.damaged) return 'The bank is damaged. Close it and go back to a backup';
   if (night.failed) return 'It did not work. Look at the black window';
@@ -70,7 +71,7 @@ function nightNote(night) {
 function nightTile(night) {
   const problem = nightProblem(night);
   return el('button', { type: 'button', class: `tile ${problem ? 'todo' : ''}`, id: 'night', onclick: () => jumpTo('alarms-part') },
-    el('span', { class: 'label' }, 'Last night'), el('span', { class: 'value' }, problem ? 'Look at this' : 'All right'), el('span', { class: 'note plain' }, problem ?? nightNote(night)));
+    el('span', { class: 'label' }, 'Daily check'), el('span', { class: 'value' }, problem ? 'Look at this' : 'All right'), el('span', { class: 'note plain' }, problem ?? nightNote(night)));
 }
 
 // A tile takes the eyes and the keyboard to the card it is about
@@ -145,28 +146,35 @@ async function showBooks() {
   }
 }
 
-// ---------- Four eyes ----------
+// ---------- Check each other ----------
 
 async function showChecks() {
   try {
-    const { toLook, waiting, mine, alone, notRight } = await ask('GET', '/staff/checks');
+    const { toLook, waiting, mine, alone, notRight, right } = await ask('GET', '/staff/checks');
     const who = (r) => r.staff ?? el('span', { class: 'muted' }, 'On the server');
     const what = (r) => el('span', {}, DID[r.what] ?? r.what, el('span', { class: 'sub' }, r.detail));
+    // Look first, then answer. The customer page writes down that it was looked at
+    const customer = (r) => r.customerId !== null && el('button', { type: 'button', class: 'small', onclick: () => showCustomer(r.customerId) }, 'Customer');
+    const answer = (r, fine) => el('button', { type: 'button', class: fine ? 'small' : 'small danger', onclick: () => answerCheck(r, fine) }, fine ? 'It is right' : 'Not right');
     document.getElementById('check-list').replaceChildren(
       notRight.length === 0 ? '' : table(notRight, [
-        ['Not right', what], ['Who', who], ['Date', (r) => when(r.date)], ['', (r) => badge(`${r.saidBy} says: not right`, 'bad')],
+        ['Not right', what], ['Who', who], ['Date', (r) => when(r.date)],
+        ['', (r) => el('span', {}, badge(`${r.saidBy} says: not right`, 'bad'), r.rightBy && el('span', { class: 'sub' }, `${r.rightBy} had said it is right`))],
       ], ''),
       table(toLook, [
         ['What', what], ['Who', who],
         ['Date', (r) => el('span', {}, when(r.date), r.late && el('span', { class: 'sub hold' }, 'waiting for more than 7 days'))],
-        ['', (r) => el('div', { class: 'buttons right' },
-          el('button', { type: 'button', class: 'small', onclick: () => answerCheck(r, true) }, 'It is right'),
-          el('button', { type: 'button', class: 'small danger', onclick: () => answerCheck(r, false) }, 'Not right')), 'end'],
-      ], 'Nothing to look at.'),
+        ['', (r) => el('div', { class: 'buttons right' }, answer(r, true), answer(r, false), customer(r)), 'end'],
+      ], 'Nothing to look at.', 'to-look'),
       waiting > toLook.length ? el('p', { class: 'muted' }, `${waiting - toLook.length} more after these.`) : '',
       mine.n === 0 ? '' : el('p', { class: 'muted' }, alone
         ? `Nobody else works here, so nobody has looked at ${mine.n} ${mine.n === 1 ? 'thing' : 'things'} you did.`
-        : `${mine.n} ${mine.n === 1 ? 'thing' : 'things'} you did ${mine.n === 1 ? 'waits' : 'wait'} for somebody else, the oldest since ${when(mine.oldest)}.`));
+        : `${mine.n} ${mine.n === 1 ? 'thing' : 'things'} you did ${mine.n === 1 ? 'waits' : 'wait'} for somebody else, the oldest since ${when(mine.oldest)}.`),
+      right.length === 0 ? '' : table(right, [
+        ['Called right', what], ['Who', who], ['Date', (r) => when(r.date)],
+        ['Right, said', (r) => el('span', {}, r.saidBy, el('span', { class: 'sub' }, when(r.saidDate)))],
+        ['', (r) => el('div', { class: 'buttons right' }, r.mayDoubt && answer(r, false), customer(r)), 'end'],
+      ], ''));
   } catch (error) {
     say(messageOf('overview'), error.message);
   }
@@ -178,7 +186,9 @@ async function answerCheck(row, fine) {
   let problem;
   await ask('POST', `/staff/checks/${row.id}`, { fine }).catch((error) => { problem = error.message; });
   await showOverview();
-  say(messageOf('overview'), problem ?? 'Saved.', problem === undefined ? 'good' : 'bad');
+  // The answer is said inside the card, and the keyboard goes on with the next line
+  say(document.getElementById('check-message'), problem ?? 'Saved.', problem === undefined ? 'good' : 'bad');
+  (document.querySelector('#check-list .to-look button') ?? document.querySelector('#checks-part h2')).focus();
 }
 
 // ---------- Accounts and who is who ----------

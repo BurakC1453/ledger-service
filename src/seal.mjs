@@ -91,13 +91,17 @@ export function checkSeals() {
   return [...wrong, ...checkLogSeals(nights), ...compareWithBackups()];
 }
 
-// Every seal of one bank: 'night 2026-12-24' or 'the staff log, night 2026-12-24' -> seal. A backup from before the other seals has only the nights
+// Every seal of one bank: 'night' or 'the staff log, night' -> day -> seal. A backup from before the other seals has only the nights
 function sealsIn(bank) {
   const has = (table) => bank.prepare("SELECT 1 FROM sqlite_schema WHERE name = ?").get(table) !== undefined;
   const seals = new Map();
-  if (has('nights')) for (const { day, seal } of bank.prepare('SELECT day, seal FROM nights ORDER BY day').all()) seals.set(`night ${day}`, seal);
+  const add = (kind, { day, seal }) => {
+    if (!seals.has(kind)) seals.set(kind, new Map());
+    seals.get(kind).set(day, seal);
+  };
+  if (has('nights')) for (const row of bank.prepare('SELECT day, seal FROM nights').all()) add('night', row);
   if (has('night_logs')) {
-    for (const { day, log, seal } of bank.prepare('SELECT day, log, seal FROM night_logs ORDER BY day').all()) seals.set(`${OTHER_LOGS[log]?.name}, night ${day}`, seal);
+    for (const row of bank.prepare('SELECT day, log, seal FROM night_logs').all()) add(`${OTHER_LOGS[row.log]?.name}, night`, row);
   }
   return seals;
 }
@@ -107,13 +111,19 @@ function sealsIn(bank) {
 function compareWithBackups() {
   const folder = backupFolder(file);
   const today = sealsIn(db);
-  const wrong = new Set();
-  for (const name of (existsSync(folder) ? readdirSync(folder) : []).filter(isDaily).sort()) {
+  const nights = new Set(today.get('night')?.keys());
+  const differs = new Map(); // kind -> the days whose seal is not the one in some backup
+  for (const name of (existsSync(folder) ? readdirSync(folder) : []).filter(isDaily)) {
     let copy;
     try {
       copy = new DatabaseSync(join(folder, name), { readOnly: true });
-      for (const [what, seal] of sealsIn(copy)) {
-        if (today.get(what) !== seal) wrong.add(`${what}: its seal is not the one in the backups. Somebody changed the bank and made new seals`);
+      for (const [kind, seals] of sealsIn(copy)) {
+        for (const [day, seal] of seals) {
+          nights.add(day);
+          if (today.get(kind)?.get(day) === seal) continue;
+          if (!differs.has(kind)) differs.set(kind, new Set());
+          differs.get(kind).add(day);
+        }
       }
     } catch {
       // This backup can't be read. It says nothing about the bank of today, and going back to it says so
@@ -121,5 +131,21 @@ function compareWithBackups() {
       copy?.close();
     }
   }
-  return [...wrong];
+  const inOrder = [...nights].sort();
+  return [...differs].flatMap(([kind, days]) => oneTextForEachRun(kind, days, inOrder));
+}
+
+// Every seal has the one before in it, so one changed line breaks all the nights after it. Nights next to each other are one
+// mistake. Where it ends is said: when a later crime makes the run longer, the text is new, and so is the alarm
+function oneTextForEachRun(kind, days, inOrder) {
+  const runs = [];
+  let run;
+  for (const day of inOrder) {
+    if (!days.has(day)) run = undefined;
+    else if (run === undefined) runs.push(run = { first: day, last: day });
+    else run.last = day;
+  }
+  return runs.map(({ first, last }) => (first === last
+    ? `${kind} ${first}: its seal is not the one in the backups. Somebody changed the bank and made new seals`
+    : `${kind} ${first} to ${last}: the seals are not the ones in the backups. Somebody changed the bank and made new seals`));
 }

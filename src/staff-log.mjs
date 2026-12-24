@@ -33,7 +33,7 @@ export function staffLog(bookmark) {
   if (bookmark !== undefined && (typeof bookmark !== 'string' || !/^[0-9]{1,15}$/.test(bookmark))) throw new BankError('this bookmark is not valid');
   const rows = db.prepare(`
     SELECT staff_log.id, staff.name AS staff, staff.username AS staffUsername, what, customer.id AS userId, customer.name, customer.username, detail, staff_log.created_date AS date
-    FROM staff_log LEFT JOIN users AS staff ON staff.id = staff_id LEFT JOIN users AS customer ON customer.id = user_id
+    FROM staff_log LEFT JOIN users AS staff ON staff.id = staff_id LEFT JOIN users AS customer ON customer.id = user_id AND customer.role = 'customer'
     WHERE staff_log.id < ? ORDER BY staff_log.id DESC LIMIT ${PAGE_SIZE + 1}
   `).all(bookmark === undefined ? Number.MAX_SAFE_INTEGER : Number(bookmark));
   const shown = rows.slice(0, PAGE_SIZE);

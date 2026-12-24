@@ -55,7 +55,7 @@ export function listAtms(staffId) {
 // Staff is only made on the server: npm run staff add. The password is made up by the bank and shown once,
 // or chosen with npm run staff add-own. A chosen one follows the same rules as a customer's password
 export async function addStaff(username, name, password = randomBytes(12).toString('base64url')) {
-  const userId = await createUser(username, password, name, 'staff', () => logStaff(null, 'staff added', `${name} (${username})`));
+  const userId = await createUser(username, password, name, 'staff', (id) => logStaff(null, 'staff added', `${name} (${username})`, id));
   return { userId, password };
 }
 
@@ -66,6 +66,6 @@ export async function closeStaff(username) {
     if (result === undefined) throw new BankError('no active staff member with this username');
     db.prepare('DELETE FROM sessions WHERE user_id = ?').run(result.id);
     db.prepare('UPDATE bosses SET until = CURRENT_TIMESTAMP WHERE user_id = ? AND until IS NULL').run(result.id);
-    logStaff(null, 'staff closed', `${result.name} (${result.username})`);
+    logStaff(null, 'staff closed', `${result.name} (${result.username})`, result.id);
   });
 }

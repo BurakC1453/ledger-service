@@ -564,7 +564,7 @@ app.post('/staff/alarms/:id', async (req, res) => {
   res.status(201).json({ message: 'answered' });
 });
 
-// Four eyes: what the others did, and is it right?
+// Check each other: what the others did, and is it right?
 app.get('/staff/checks', (req, res) => {
   res.json(staffChecks(staffOnly(req)));
 });

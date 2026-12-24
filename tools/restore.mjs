@@ -114,11 +114,11 @@ try {
 console.log(`The bank is back to ${chosen}.${before ? `\nThe bank of before is kept: ${basename(old)}` : ''}`);
 for (const line of kept) console.log(line);
 
-// 5. The daily backups that are newer than the chosen one have nights this bank does not have (or will close again, with other seals).
+// 5. The daily backups that are not older than the chosen one (also from the same second) have nights this bank does not have (or will close again, with other seals).
 // The check compares every daily backup, so they get another name. They stay, and can still be chosen here
 const time = (name) => name.slice('bank-'.length, 'bank-2026-12-22_10-00-00'.length);
 let renamed = true;
-for (const name of files.filter((other) => isDaily(other) && time(other) > time(chosen))) {
+for (const name of files.filter((other) => isDaily(other) && other !== chosen && time(other) >= time(chosen))) {
   const plain = name.replace(/-daily(-\d+)?\.db$/, '-daily-before');
   let other = `${plain}.db`;
   for (let i = 2; existsSync(join(folder, other)); i++) other = `${plain}-${i}.db`;

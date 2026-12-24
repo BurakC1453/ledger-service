@@ -49,7 +49,7 @@ export async function setRateOnServer(username, currency, buy, sell) {
     if (staff === undefined) throw new BankError('no active staff member with this username');
     const old = newest(currency);
     db.prepare('INSERT INTO exchange_rates (currency, buy, sell, staff_id) VALUES (?, ?, ?, ?)').run(currency, buy, sell, staff.id);
-    logStaff(null, 'exchange rate', `${currency}: buy ${rateText(buy)}, sell ${rateText(sell)}, decided by ${username}`);
+    logStaff(null, 'exchange rate', `${currency}: buy ${rateText(buy)}, sell ${rateText(sell)}, decided by ${username}`, staff.id);
     return old?.id;
   });
 }

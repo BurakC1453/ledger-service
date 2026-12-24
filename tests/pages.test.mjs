@@ -284,7 +284,7 @@ pageTest('one staff member says that what a boss did is not right, and the boss 
   await page.run("[...[...document.querySelectorAll('#check-list tbody tr')].find((r) => r.innerText.includes('Ulus')).querySelectorAll('button')].find((b) => b.textContent === 'Not right').click()");
   await page.press('Not right', 'dialog');
   await page.until("document.querySelector('#check-list').innerText.includes('Can Demir says: not right')");
-  await page.until("document.querySelector('#overview .message-place').innerText === 'Saved.'");
+  await page.until("document.querySelector('#check-message').innerText === 'Saved.'");
   for (const [username, expected] of [['zeynep', "document.querySelector('#check-list').innerText.includes('Can Demir says: not right')"], ['ali', "document.querySelector('#upcoming').innerText.includes('Kira')"]]) {
     const other = await openPage(bank.url);
     try {
@@ -321,4 +321,30 @@ pageTest('the night tile opens the mistakes, and an answer is saved there', asyn
   }
   await page.until(`${tile}.innerText.includes('wrong, already answered') && !${tile}.classList.contains('todo')`);
   await page.until("document.querySelector('#alarm-list').innerText.includes('a typing mistake')");
+});
+
+pageTest('after an answer the card says so and the keyboard goes on with the next line', async (bank, page) => {
+  const zeynep = await bank.boss();
+  const can = await bank.staff('can', 'Can Demir');
+  const ali = await bank.customer('ali', 1000);
+  await bank.send('POST', `/staff/users/${ali.userId}/password`, { token: zeynep.token, body: { password: zeynep.password } });
+  await logIn(page, 'can', can.password);
+  const rows = "document.querySelectorAll('#check-list .to-look tbody tr')";
+  await page.until(`${rows}.length === 3 && document.querySelector('#work').innerText.toUpperCase().includes('CHECK EACH OTHER') && !document.body.innerText.includes('Four eyes') && !document.body.innerText.includes('Last night')`);
+  await page.size(1280, 400);
+  await page.run("[...document.querySelectorAll('#work button')].find((b) => b.innerText.toUpperCase().includes('CHECK EACH OTHER')).click()");
+  await page.until("document.activeElement.textContent === 'Check each other' && document.activeElement.getBoundingClientRect().top >= document.querySelector('.topbar').getBoundingClientRect().bottom");
+  for (let left = 3; left > 0; left--) {
+    await page.until(`${rows}.length === ${left} && document.querySelector('dialog') === null`);
+    await page.run(`${rows}[0].querySelector('button').click()`);
+    await page.press('It is right', 'dialog');
+    await page.until(`document.querySelector('#check-message').innerText === 'Saved.' && document.querySelector('#check-message').getAttribute('role') === 'status' && ${left === 1
+      ? "document.activeElement === document.querySelector('#checks-part h2')"
+      : `${rows}.length === ${left - 1} && document.activeElement === ${rows}[0].querySelector('button')`}`);
+  }
+  // The customer page from a line of the list, and it is written down
+  await page.run("[...document.querySelectorAll('#check-list button')].find((b) => b.textContent === 'Customer').click()");
+  await page.until(`document.body.innerText.includes('user ${ali.userId}')`);
+  await sleep(300);
+  assert.equal(bank.db.prepare("SELECT COUNT(*) AS n FROM staff_log WHERE what = 'looked' AND user_id = ?").get(ali.userId).n, 1);
 });
