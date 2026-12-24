@@ -1,10 +1,10 @@
 import { BankError } from './bank-error.mjs';
-import { checkBoss, isBoss } from './boss.mjs';
+import { checkRealBoss, isRealBoss } from './boss.mjs';
 import { checkDebt, checkLog, nextNumber } from './check-log.mjs';
 import { change, db } from './db.mjs';
 import { checkNotFrozen } from './freeze.mjs';
 import { notify } from './notifications.mjs';
-import { checkNoReset } from './password-reset.mjs';
+import { checkNoReset, gavePassword } from './password-reset.mjs';
 import { logMoney, logStaff } from './staff-log.mjs';
 import { nextDate } from './standing-orders.mjs';
 import { checkNotTerm } from './term-deposits.mjs';
@@ -14,6 +14,8 @@ import { checkNotTerm } from './term-deposits.mjs';
 export const LOAN = { currency: 'TRY', rate: 300, min: 100_000, max: 10_000_000, months: [3, 6, 12, 24] };
 const WAIT_HOURS = 24; // after a refusal
 const STAFF_MAX = 2_500_000; // 25 000.00: above it only a boss says yes. Anybody may say no
+// All loans one staff member said yes to in so many days count together, or many small ones to invented customers make a big one
+const STAFF_DAYS = 30;
 
 const today = () => db.prepare("SELECT date('now', 'localtime') AS day").get().day;
 // Whole kuruş, rounded down: for the customer. At most 100 000.00 x 300, that fits easily into a normal number
@@ -85,13 +87,18 @@ function move(loan, step, amount, interest) {
     .run(nextNumber(), loan.id, loan.account_id, step, amount, interest, balance, after);
 }
 
+const lentBy = (staffId) => db.prepare(`
+  SELECT COALESCE(SUM(amount), 0) AS lent FROM loans WHERE staff_id = ? AND state IN ('active', 'paid') AND decided_date > datetime('now', '-${STAFF_DAYS} days')
+`).get(staffId).lent;
+
 // The staff says yes or no, once. Their name stays with the loan
 export async function decideLoan(staffId, loanId, yes) {
   if (typeof yes !== 'boolean') throw new BankError('the answer must be yes or no');
   await change(() => {
     const loan = db.prepare("SELECT * FROM loans WHERE id = ? AND state = 'waiting'").get(loanId);
     if (loan === undefined) throw new BankError('this loan is not waiting any more', 409);
-    if (yes && loan.amount > STAFF_MAX) checkBoss(staffId);
+    if (yes && gavePassword(staffId, loan.user_id)) throw new BankError('you gave this customer a new password in the last 30 days, so somebody else has to say yes', 403);
+    if (yes && lentBy(staffId) + loan.amount > STAFF_MAX) checkRealBoss(staffId);
     const about = { accountId: loan.account_id, amount: loan.amount };
     logStaff(staffId, 'loan', `loan ${loanId}, ${logMoney(loan.amount, LOAN.currency)} for ${loan.months} months: ${yes ? 'yes' : 'no'}`, loan.user_id);
     if (!yes) {
@@ -191,9 +198,11 @@ export function listLoans(userId) {
 
 // For the staff: who waits (longest first), then who is late, then everybody else who still owes something.
 // With what helps to decide: how much lira they have, since when they are here, and how earlier loans went
-// mayLend: false = it's too big for this staff member, a boss has to say yes
+// mayLend: false = with what they lent in the last 30 days it's too much for this staff member, a boss has to say yes.
+// gavePassword: true = they gave this customer a new password, somebody else has to say yes
 export function staffLoans(staffId) {
-  const boss = isBoss(staffId);
+  const boss = isRealBoss(staffId);
+  const lent = lentBy(staffId);
   return db.prepare(`
     SELECT loans.id, users.id AS userId, users.name, users.username, users.created_date AS since, account_id AS accountId, amount, months, instalment,
       loans.state, remaining, paid, next_date AS nextDate, late, loans.created_date AS date,
@@ -201,5 +210,5 @@ export function staffLoans(staffId) {
       (SELECT COUNT(*) FROM loans AS old WHERE old.user_id = users.id AND old.state = 'paid') AS paidBefore
     FROM loans JOIN users ON users.id = loans.user_id WHERE loans.state IN ('waiting', 'active')
     ORDER BY loans.state = 'waiting' DESC, late DESC, CASE WHEN loans.state = 'waiting' THEN loans.id END, next_date, loans.id LIMIT 200
-  `).all().map((loan) => ({ ...loan, late: loan.late === 1, mayLend: boss || loan.amount <= STAFF_MAX }));
+  `).all().map((loan) => ({ ...loan, late: loan.late === 1, mayLend: boss || lent + loan.amount <= STAFF_MAX, gavePassword: loan.state === 'waiting' && gavePassword(staffId, loan.userId) }));
 }

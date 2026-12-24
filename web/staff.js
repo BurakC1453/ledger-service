@@ -208,7 +208,7 @@ async function showLoans() {
       ['Wants', (l) => el('strong', {}, amountText(l.amount, 'TRY')), 'num'],
       ['Every month', (l) => `${l.months} x ${amountText(l.instalment, 'TRY')}`, 'num'],
       ['', (l) => el('div', { class: 'buttons' }, el('button', { type: 'button', class: 'small', onclick: () => decideLoan(l, false) }, 'No'),
-        l.mayLend ? el('button', { type: 'button', class: 'small primary', onclick: () => decideLoan(l, true) }, 'Yes') : badge('A boss says yes', 'hold')), 'end'],
+        l.gavePassword ? badge('You gave them a password, somebody else says yes', 'hold') : l.mayLend ? el('button', { type: 'button', class: 'small primary', onclick: () => decideLoan(l, true) }, 'Yes') : badge('A boss says yes', 'hold')), 'end'],
     ], 'Nobody is waiting.'));
     document.getElementById('loans-open').replaceChildren(table(loans.filter((l) => l.state === 'active'), [
       who,
@@ -415,9 +415,9 @@ async function showInvestigations() {
 }
 
 async function finish(investigation) {
-  if (!await sure('Investigation finished?', [['No.', investigation.id], ['Customer', investigation.name]], 'Finished')) return;
+  if (!await sure('Investigation finished?', [['No.', investigation.id], ['Customer', investigation.name], ['Deposits', investigation.deposits], ['Money', investigation.totals ?? '–']], 'Finished')) return;
   try {
-    await ask('POST', `/staff/investigations/${investigation.id}/done`);
+    await ask('POST', `/staff/investigations/${investigation.id}/done`, { seen: investigation.seen });
     say(messageOf('investigations'), `Investigation ${investigation.id} is closed.`, 'good');
   } catch (error) {
     say(messageOf('investigations'), error.message);

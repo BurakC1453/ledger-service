@@ -645,7 +645,7 @@ app.get('/staff/investigations', (req, res) => {
 
 app.post('/staff/investigations/:id/done', async (req, res) => {
   const staffId = staffOnly(req);
-  await closeInvestigation(numberFrom(req.params.id), staffId);
+  await closeInvestigation(numberFrom(req.params.id), staffId, req.body.seen);
   res.json({ message: 'closed' });
 });
 

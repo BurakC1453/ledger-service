@@ -32,6 +32,16 @@ export function checkNoReset(userId) {
   if (reset !== undefined) throw new BankError(`the bank gave you a new password, so no money can leave for ${HOURS} hours`);
 }
 
+// Whoever gives a customer a new password can log in as them. So for 30 days the same person doesn't lend them money too.
+// In a bank with one staff member nobody else could, and there it's allowed
+const LEND_DAYS = 30;
+export function gavePassword(staffId, userId) {
+  return db.prepare(`
+    SELECT 1 FROM password_resets WHERE user_id = :userId AND staff_id = :staffId AND created_date > datetime('now', '-${LEND_DAYS} days')
+      AND EXISTS (SELECT 1 FROM users WHERE role = 'staff' AND status = 'active' AND id <> :staffId)
+  `).get({ userId, staffId }) !== undefined;
+}
+
 // The password from the staff was not used in time
 export function hasRunOut(userId) {
   const { changed, late } = db.prepare(`

@@ -15,12 +15,14 @@ function lastEntry(atmId) {
   return db.prepare('SELECT COALESCE(MAX(id), 0) AS id FROM entries WHERE atm_id = ?').get(atmId).id;
 }
 
-// The newest movement, and which withdrawals are waiting: '57' or '57:12,13'. The staff page sends it back, so we notice
-// a change in between. A waiting withdrawal that is finished makes no new movement, that's why they are in it too
+// The newest movement, the newest count and which withdrawals are waiting: '57-3' or '57-3:12,13'. The staff page sends it back,
+// so we notice a change in between. A count and a waiting withdrawal that is finished make no new movement, that's why they are
+// in it too: two people who count the same cash would otherwise save it twice, and the second time it looks like too much
 export function seenNow(atmId) {
   const waiting = db.prepare("SELECT entry_id AS id FROM withdrawals JOIN entries ON entries.id = entry_id WHERE state = 'waiting' AND atm_id = ? ORDER BY entry_id")
     .all(atmId).map((row) => row.id);
-  return `${lastEntry(atmId)}${waiting.length === 0 ? '' : `:${waiting}`}`;
+  const { id: lastCount } = db.prepare('SELECT COALESCE(MAX(id), 0) AS id FROM atm_counts WHERE atm_id = ?').get(atmId);
+  return `${lastEntry(atmId)}-${lastCount}${waiting.length === 0 ? '' : `:${waiting}`}`;
 }
 
 // The last count of each currency. staff is null for a command on the server. first: no count before it
@@ -59,7 +61,7 @@ export async function countAtm(atmId, { currency, counted, leftInside, seen }, s
       throw new BankError('you decided about money on hold in this ATM, so somebody else has to count it', 403);
     }
     const upTo = lastEntry(atmId);
-    if (staffId !== null && seen !== seenNow(atmId)) throw new BankError('somebody used this ATM meanwhile, please count again', 409);
+    if (staffId !== null && seen !== seenNow(atmId)) throw new BankError('somebody used or counted this ATM meanwhile, please look at the last count and count again', 409);
     // Nobody knows yet if this cash is still inside
     const waiting = db.prepare(`
       SELECT 1 FROM withdrawals JOIN entries ON entries.id = entry_id JOIN accounts ON accounts.id = account_id

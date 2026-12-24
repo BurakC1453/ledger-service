@@ -13,9 +13,11 @@ export function checkBoss(staffId) {
   if (!isBoss(staffId)) throw new BankError('only a boss can do this', 403);
 }
 
-// For work that can create money (an ATM). Here "no boss yet" doesn't mean everybody: until there is one, only the server can do it
+export const isRealBoss = (staffId) => db.prepare('SELECT 1 FROM bosses WHERE user_id = ? AND until IS NULL').get(staffId) !== undefined;
+
+// For work that can create money (an ATM, a first exchange rate, much lent money). Here "no boss yet" doesn't mean everybody: until there is one, only the server can do it
 export function checkRealBoss(staffId) {
-  if (db.prepare('SELECT 1 FROM bosses WHERE user_id = ? AND until IS NULL').get(staffId) !== undefined) return;
+  if (isRealBoss(staffId)) return;
   if (db.prepare('SELECT 1 FROM bosses WHERE until IS NULL').get() !== undefined) throw new BankError('only a boss can do this', 403);
   throw new BankError('only a boss can do this, and this bank has none. On the server: npm run staff boss <username>', 403);
 }

@@ -1316,7 +1316,7 @@ attack('the staff does on the website what the commands do on the server', async
   for (let i = 0; i < 20; i++) await bank.cash('deposits', ayse, 1);
   const [investigation] = await ask('GET', '/staff/investigations');
   assert.equal(investigation.username, 'ayse');
-  await ask('POST', `/staff/investigations/${investigation.id}/done`);
+  await ask('POST', `/staff/investigations/${investigation.id}/done`, { seen: investigation.seen });
   assert.deepEqual(await ask('GET', '/staff/investigations'), []);
 
   assert.deepEqual(await ask('GET', '/staff/check'), { checked: 2, wrong: [] });
@@ -3015,8 +3015,9 @@ attack('everything the staff does is saved with their name, once', { servers: 4 
   await ask(can, 'POST', `/staff/withdrawals/${first.id}`, { result: 'paid', password: can.password }); // refused: already decided
   await bank.result('W2', 'paid'); // the machine itself: not the staff
   for (let i = 0; i < 19; i++) await bank.cash('deposits', ali, 100);
-  await ask(zeynep, 'POST', '/staff/investigations/1/done');
-  await ask(zeynep, 'POST', '/staff/investigations/1/done');
+  const [{ seen }] = (await ask(zeynep, 'GET', '/staff/investigations')).body;
+  await ask(zeynep, 'POST', '/staff/investigations/1/done', { seen });
+  await ask(zeynep, 'POST', '/staff/investigations/1/done', { seen });
   await newRate(bank, zeynep, 'USD', 420_000, 430_050);
   await newRate(bank, zeynep, 'USD', 5, 4); // refused
   await act(bank, ali, '/messages', { text: 'secret question' });
@@ -3417,7 +3418,7 @@ attack('the staff sees one customer on one page, and that look is saved', async 
   const { id: lastSeen } = (await get(bank, `/staff/messages/${ali.userId}`, zeynep.token)).body.at(-1);
   await bank.send('POST', `/staff/messages/${ali.userId}`, { token: zeynep.token, body: { text: 'hi', lastSeen } });
   bank.db.prepare("UPDATE wrong_logins SET locked_until = datetime('now', '-1 minutes') WHERE user_id = ?").run(ali.userId);
-  await bank.send('POST', '/staff/investigations/1/done', { token: zeynep.token, body: {} });
+  await finishCase(bank, zeynep, 1);
   const later = (await page(ali.userId)).body;
   assert.deepEqual([later.locked, later.waitsSince, later.investigations], [false, null, 0]);
   const other = (await page(ayse.userId)).body;
@@ -3941,7 +3942,10 @@ attack("Ali's own logins on new devices and typing mistakes at home never count 
 
 const newAtm = (bank, staff, body = {}) => bank.send('POST', '/staff/atms', { token: staff.token, body: { place: 'My room', password: staff.password, ...body } });
 const newAtmKey = (bank, staff, id, body = {}) => bank.send('POST', `/staff/atms/${id}/key`, { token: staff.token, body: { password: staff.password, ...body } });
-const finishCase = (bank, staff, id) => bank.send('POST', `/staff/investigations/${id}/done`, { token: staff.token, body: {} });
+// seen: what the staff page shows at this moment
+const finishCase = async (bank, staff, id, seen) => bank.send('POST', `/staff/investigations/${id}/done`, {
+  token: staff.token, body: { seen: seen ?? (await get(bank, '/staff/investigations', staff.token)).body.find((row) => row.id === id)?.seen },
+});
 
 attack('only a boss with the password gets the key of an ATM, also in a bank without a boss', async (bank) => {
   const can = await bank.staff('can', 'Can Demir');
@@ -4319,9 +4323,11 @@ attack('a slow investigation shows the machines of the last 24 hours, and their 
 const countIt = (bank, staff, id, body = {}) => bank.send('POST', `/staff/atms/${id}/count`, { token: staff.token, body: { currency: 'TRY', counted: 0, leftInside: 0, seen: seenOf(bank, id), password: staff.password, ...body } });
 const seenOf = (bank, id) => {
   const waiting = bank.db.prepare("SELECT entry_id FROM withdrawals JOIN entries ON entries.id = entry_id WHERE state = 'waiting' AND atm_id = ? ORDER BY entry_id").all(id).map((row) => row.entry_id);
-  return `${lastOf(bank, id)}${waiting.length === 0 ? '' : `:${waiting}`}`;
+  const lastCount = bank.db.prepare('SELECT COALESCE(MAX(id), 0) AS id FROM atm_counts WHERE atm_id = ?').get(id).id;
+  return `${lastOf(bank, id)}-${lastCount}${waiting.length === 0 ? '' : `:${waiting}`}`;
 };
 const lastOf = (bank, id) => bank.db.prepare('SELECT COALESCE(MAX(id), 0) AS id FROM entries WHERE atm_id = ?').get(id).id;
+const MEANWHILE = 'somebody used or counted this ATM meanwhile, please look at the last count and count again';
 const counts = (bank) => bank.db.prepare('SELECT COUNT(*) AS n FROM atm_counts').get().n;
 const atmRow = async (bank, staff, id) => (await get(bank, '/staff/atms', staff.token)).body.find((atm) => atm.id === id);
 const found = async (answer) => { const { status, body } = await answer; return status === 201 ? [body.expected, body.counted, body.difference] : [status, body.error]; };
@@ -4349,7 +4355,7 @@ attack('money invented with a key is found as missing, and a jammed lie is found
   assert.match(bank.db.prepare("SELECT detail FROM staff_log ORDER BY id DESC LIMIT 1").get().detail, /801\.00 inside, 1\.00 too much/);
   const row = await atmRow(bank, can, id);
   assert.deepEqual(row.counts.map((c) => [c.currency, c.staff, c.counted, c.expected, c.difference]), [['TRY', 'Can Demir', 80_100, 80_000, 100]]);
-  assert.equal(row.seen, String(lastOf(bank, id)));
+  assert.equal(row.seen, seenOf(bank, id));
   assert.throws(() => bank.db.exec('UPDATE atm_counts SET counted = 1'), /never changed/);
   assert.throws(() => bank.db.exec('DELETE FROM atm_counts'), /never deleted/);
 });
@@ -4432,7 +4438,7 @@ attack('cash that moved while somebody was counting is noticed', async (bank) =>
   const ali = await bank.customer('ali', 1000);
   const { seen } = await atmRow(bank, can, id);
   await bank.cash('deposits', ali, 500); // while the form is open
-  const meanwhile = [409, 'somebody used this ATM meanwhile, please count again'];
+  const meanwhile = [409, MEANWHILE];
   assert.deepEqual(await found(countIt(bank, can, id, { seen, counted: 1500 })), meanwhile);
   assert.deepEqual(await found(countIt(bank, can, id, { seen: undefined, counted: 1500 })), meanwhile);
   assert.equal(counts(bank), 0);
@@ -4726,10 +4732,10 @@ attack('a withdrawal that was waiting and is finished while somebody counts is n
   await bank.cash('withdrawals', ali, 10_000, 'W-1');
   await bank.cash('withdrawals', ali, 5, 'W-2');
   const { seen } = await atmRow(bank, can, id);
-  assert.match(seen, /^\d+:\d+,\d+$/);
+  assert.match(seen, /^\d+-0:\d+,\d+$/);
   await bank.result('W-1', 'paid');
   await bank.result('W-2', 'paid');
-  assert.deepEqual(await found(countIt(bank, can, id, { seen, counted: 100_000, leftInside: 100_000 })), [409, 'somebody used this ATM meanwhile, please count again']);
+  assert.deepEqual(await found(countIt(bank, can, id, { seen, counted: 100_000, leftInside: 100_000 })), [409, MEANWHILE]);
   assert.equal(counts(bank), 0);
 });
 
@@ -5307,4 +5313,112 @@ attack('a typing mistake that was used is corrected on the server in one step', 
   assert.equal((await swap(bank, friend, friend.accountId, dollars, 100_000)).body.received, 2331);
   assert.equal(bank.db.prepare('SELECT staff_id, detail FROM staff_log ORDER BY id DESC LIMIT 1').get().detail, 'USD: buy 42.1000, sell 42.9000, decided by can');
   assert.deepEqual(bank.wrongAccounts(), []);
+});
+
+// ---------- Case 64: one staff member can't lend to themselves ----------
+
+// Asked by a customer who joined just for this
+const wantsLoan = async (bank, name, amount) => (await askLoan(bank, await bank.customer(name), { amount, months: 12 })).body.loanId;
+const TOO_MUCH = 'only a boss can do this, and this bank has none. On the server: npm run staff boss <username>';
+
+attack('many small loans to invented customers count together, for 30 days', { servers: 4 }, async (bank) => {
+  const can = await bank.staff('can', 'Can Demir');
+  const [first, second, third, fourth] = [await wantsLoan(bank, 'fake1', 1_500_000), await wantsLoan(bank, 'fake2', 1_000_000), await wantsLoan(bank, 'fake3', 100_000), await wantsLoan(bank, 'fake4', 100_000)];
+  // Exactly 25 000 together is fine, one more loan is not
+  assert.equal((await decide(bank, can, first)).status, 200);
+  assert.equal((await decide(bank, can, second)).status, 200);
+  const shown = async (staff) => (await get(bank, '/staff/loans', staff.token)).body.filter((loan) => loan.state === 'waiting').map((loan) => loan.mayLend);
+  assert.deepEqual(await shown(can), [false, false]);
+  assert.deepEqual(await said(decide(bank, can, third)), [403, TOO_MUCH]);
+  assert.equal((await decide(bank, can, third, false)).status, 200, 'saying no is always allowed');
+  // Somebody else has their own 25 000
+  const eve = await bank.staff('eve', 'Eve Ak');
+  assert.deepEqual(await shown(eve), [true]);
+  // Paid back early doesn't make room for the next one
+  bank.db.prepare("UPDATE loans SET state = 'paid', remaining = 0 WHERE id = ?").run(first);
+  assert.equal((await decide(bank, can, fourth)).status, 403);
+  bank.db.exec("UPDATE loans SET decided_date = datetime('now', '-29 days') WHERE state IN ('active', 'paid')");
+  assert.equal((await decide(bank, can, fourth)).status, 403);
+  bank.db.exec("UPDATE loans SET decided_date = datetime('now', '-31 days') WHERE state IN ('active', 'paid')");
+  assert.equal((await decide(bank, can, fourth)).status, 200);
+});
+
+attack('six yeses at the same moment are not more than one after the other', { servers: 4 }, async (bank) => {
+  const can = await bank.staff('can', 'Can Demir');
+  const ids = [];
+  for (let i = 0; i < 6; i++) ids.push(await wantsLoan(bank, `fake${i}`, 1_000_000));
+  assert.equal(count(await Promise.all(ids.map((id) => decide(bank, can, id))), 200), 2);
+  assert.equal(bank.total(), 2_000_000);
+});
+
+attack('above 25 000 needs a real boss, also in a bank that never had one', async (bank) => {
+  const can = await bank.staff('can', 'Can Demir');
+  const big = await wantsLoan(bank, 'ali', 2_500_001);
+  assert.deepEqual(await said(decide(bank, can, big)), [403, TOO_MUCH]);
+  await bank.tool('staff', 'boss', 'can');
+  assert.equal((await decide(bank, can, big)).status, 200);
+  assert.equal((await decide(bank, can, await wantsLoan(bank, 'veli', 10_000_000))).status, 200, 'a boss has no sum');
+});
+
+attack('whoever gave a customer a new password cannot lend them money for 30 days', async (bank) => {
+  const can = await bank.boss('can', 'Can Demir');
+  const ali = await bank.customer('ali');
+  const { password } = (await giveNew(bank, can, ali.userId)).body;
+  ali.token = (await bank.login('ali', password)).body.token;
+  await changePassword(bank, ali.token, password, NEW_PASSWORD);
+  bank.db.exec("UPDATE password_resets SET created_date = datetime('now', '-29 days')");
+  const { loanId } = (await askLoan(bank, ali, { password: NEW_PASSWORD })).body;
+  const row = async (staff) => (await get(bank, '/staff/loans', staff.token)).body[0].gavePassword;
+  // Nobody else works here: they may, or this bank could never lend him anything
+  assert.equal(await row(can), false);
+  const eve = await bank.staff('eve', 'Eve Ak');
+  assert.deepEqual([await row(can), await row(eve)], [true, false]);
+  assert.deepEqual(await said(decide(bank, can, loanId)), [403, 'you gave this customer a new password in the last 30 days, so somebody else has to say yes']);
+  assert.equal(bank.balance(ali), 0);
+  // Somebody who left doesn't count as somebody else
+  await bank.tool('staff', 'close', 'eve');
+  assert.equal(await row(can), false);
+  await bank.staff('eda', 'Eda Ak');
+  assert.equal((await decide(bank, can, loanId)).status, 403);
+  bank.db.exec("UPDATE password_resets SET created_date = datetime('now', '-31 days')");
+  assert.equal((await decide(bank, can, loanId)).status, 200);
+});
+
+// ---------- Case 65: the same work twice, and money that came in while somebody looked ----------
+
+attack('two people who count the same cash save it once, also at the same moment', { servers: 4 }, async (bank) => {
+  const can = await bank.staff('can', 'Can Demir');
+  const eve = await bank.staff('eve', 'Eve Ak');
+  await bank.customer('ali', 190_000);
+  const id = bank.atm.id;
+  const { seen } = await atmRow(bank, can, id);
+  const counting = [can, eve, can, eve].map((who) => found(countIt(bank, who, id, { seen, counted: 190_000, leftInside: 50_000 })));
+  const answers = (await Promise.all(counting)).sort((a, b) => a.length - b.length);
+  assert.deepEqual(answers, [[409, MEANWHILE], [409, MEANWHILE], [409, MEANWHILE], [190_000, 190_000, 0]]);
+  assert.equal(counts(bank), 1);
+  // Another machine's count changes nothing here, and a new look is fine
+  const other = bank.addAtm();
+  const now = (await atmRow(bank, eve, id)).seen;
+  assert.equal((await countIt(bank, can, other.id)).status, 201);
+  assert.deepEqual(await found(countIt(bank, eve, id, { seen: now, counted: 50_000, leftInside: 50_000 })), [50_000, 50_000, 0]);
+});
+
+attack('an investigation is not closed over money that came in after the look', async (bank) => {
+  const can = await bank.staff('can', 'Can Demir');
+  const ali = await bank.customer('ali');
+  const ayse = await bank.customer('ayse');
+  for (let i = 0; i < 20; i++) await bank.cash('deposits', ali, 100);
+  const [{ id, seen }] = await openOnes(bank, can);
+  await bank.cash('deposits', ali, 400_000);
+  const again = [409, 'more money came in meanwhile, please look at it again'];
+  assert.deepEqual(await said(finishCase(bank, can, id, seen)), again);
+  assert.deepEqual(await said(finishCase(bank, can, id, 'x')), again);
+  assert.deepEqual(await said(bank.send('POST', `/staff/investigations/${id}/done`, { token: can.token, body: {} })), again);
+  assert.equal((await openOnes(bank, can)).length, 1);
+  assert.equal(bank.db.prepare("SELECT COUNT(*) AS n FROM staff_log WHERE what = 'investigation closed'").get().n, 0);
+  // Somebody else's deposit and his own withdrawal are not new money of his
+  const [{ seen: fresh }] = await openOnes(bank, can);
+  await bank.cash('deposits', ayse, 100);
+  await bank.cash('withdrawals', ali, 100);
+  assert.equal((await finishCase(bank, can, id, fresh)).status, 200);
 });

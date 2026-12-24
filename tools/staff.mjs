@@ -1,7 +1,7 @@
 // For the bank's boss, on the server only:
 //   npm run staff add zeynep Zeynep Kaya    a new staff member, the password is shown once
 //   npm run staff add-own zeynep Zeynep Kaya   the same, but you choose the password: it asks for it
-//   npm run staff boss zeynep               Zeynep may read the staff log and lend more than 25 000 lira
+//   npm run staff boss zeynep               Zeynep may read the staff log, add ATMs and lend more than 25 000 lira
 //   npm run staff no-boss zeynep            not any more
 //   npm run staff close zeynep              Zeynep left the bank: closed, and logged out everywhere
 // Staff logs in on the same page as everybody else. Joining on the website always makes a customer

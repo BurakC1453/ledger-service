@@ -136,6 +136,12 @@ function setUpTheAtm(staffId, investigationId) {
   `).all(investigationId).some(({ atmId }) => setUpThisAtm(staffId, atmId));
 }
 
+// The newest deposit of this customer. The staff page sends it back when somebody closes the investigation,
+// so money that came in after they looked is not closed with it
+const seenDeposit = (userId) => db.prepare(`
+  SELECT COALESCE(MAX(entries.id), 0) AS id FROM accounts JOIN entries ON entries.account_id = accounts.id AND type = 'deposit' WHERE accounts.user_id = ?
+`).get(userId).id;
+
 // Everything the staff still has to look at, oldest first, with what happened from 30 minutes or 24 hours before it (minutes says which) until now.
 // mayClose: false = this staff member set up the machine, somebody else has to look
 export function openInvestigations(staffId = null) {
@@ -158,17 +164,19 @@ export function openInvestigations(staffId = null) {
           AND entries.created_date > ${WINDOW_START}) AS atms
     FROM investigations JOIN users ON users.id = investigations.user_id
     WHERE state = 'open' ORDER BY investigations.id
-  `).all().map((row) => ({ ...row, mayClose: staffId === null || !setUpTheAtm(staffId, row.id) }));
+  `).all().map((row) => ({ ...row, seen: seenDeposit(row.user_id), mayClose: staffId === null || !setUpTheAtm(staffId, row.id) }));
 }
 
-// staffId null = a command on the server. It always works, or a bank with one staff member could never finish
-export async function closeInvestigation(id, staffId = null) {
+// seen: from openInvestigations, when the person looked. staffId null = a command on the server, without seen.
+// It always works, or a bank with one staff member could never finish
+export async function closeInvestigation(id, staffId = null, seen = undefined) {
   await change(() => {
     if (staffId !== null && setUpTheAtm(staffId, id)) throw new BankError('you set up this ATM, so somebody else has to close this investigation', 403);
     const closed = db.prepare(`
       UPDATE investigations SET state = 'closed', closed_date = strftime('%Y-%m-%d %H:%M:%f', 'now') WHERE id = ? AND state = 'open' RETURNING user_id
     `).get(id);
     if (closed === undefined) throw new BankError('no open investigation with this number');
+    if (staffId !== null && seen !== seenDeposit(closed.user_id)) throw new BankError('more money came in meanwhile, please look at it again', 409);
     logStaff(staffId, 'investigation closed', `investigation ${id}`, closed.user_id);
   });
 }
