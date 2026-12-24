@@ -19,7 +19,7 @@ If a word is new, there is a small dictionary at the end of this part.
 | I want to... | Double-click | Address | Login |
 |---|---|---|---|
 | try everything with made-up people | `test-bank.bat` | http://127.0.0.1:3001 | `ali` (customer) or `zeynep` (staff, boss), password `1234` |
-| start with an empty bank | `start.bat` | http://127.0.0.1:3000 | join as a customer. The first staff login: `npm run staff add <username> <name>` |
+| start with an empty bank | `start.bat` | http://127.0.0.1:3000 | join as a customer. The first staff login: `npm run staff add <username> <name>`, and `npm run staff boss <username>` makes them a boss |
 
 The browser opens by itself. A black window stays open: that window **is** the bank. Close it, and the bank is closed.
 Nothing is lost, all the money is in a file. If the bank was made with an older version, `start.bat` makes a backup first and then adds the new tables.
@@ -162,7 +162,7 @@ What this does **not** prove: that there are no mistakes left. Tests only find w
 | token | the ticket you get after logging in |
 | hash, fingerprint | a calculation that only goes in one direction. The bank can compare, but not read back |
 | standing order | a payment that the bank makes by itself, once or every month |
-| case (#1 to #62) | one question about the bank, like "what if somebody clicks twice?", and its answer |
+| case (#1 to #70) | one question about the bank, like "what if somebody clicks twice?", and its answer |
 
 ---
 
@@ -450,6 +450,48 @@ It also counts what is lost: movements of money, and lines of the staff log.
 
 It also looks at every exchange (did the customer get exactly what the rate gives?) and at every withdrawal (jammed means that the money came back, once and to the same account) (#68).
 All of it reads the bank of one single moment. Otherwise a payment in between would look like a mistake.
+
+## A crime to solve (#70)
+
+The test bank is not honest. The boss set up a second ATM, and a friend "put in" 55.000 lira there. Only 5.000 of it are real. How to prove it, step by step, is in `README.md`.
+This is why it shows so well what the bank can do and what it can't:
+
+| Who looks | What they find | Why |
+|---|---|---|
+| the check | nothing | it compares numbers with numbers, and all of them fit together |
+| the limit for deposits | an open investigation | 50.000 in 24 hours is unusual. It says "look here", not "this is a thief" |
+| somebody who counts the cash | 50.000 are missing | the cash is the only thing that isn't in the computer |
+| the boss, counting the own machine | refused | nobody checks their own work |
+
+There is ordinary work in it too: a count with 200 lira missing, a withdrawal on hold after a power cut, a loan and a message that wait for an answer.
+
+## All limits in one place
+
+Every number is made up, and every one can be changed in its file. The tests know the old numbers, so some of them will complain. That's their job.
+
+| Limit | Number | File in `src/` |
+|---|---|---|
+| wrong passwords from one address | 3, then 15 minutes of waiting | `login.mjs` |
+| wrong passwords from new places | 30 in 24 hours | `login.mjs` |
+| logins from one address | 20 a minute | `login.mjs` |
+| a login ends | after 5 quiet minutes, or 8 hours | `guard.mjs` |
+| money that leaves without the password | 1.000 in 24 hours, per currency | `approval.mjs` |
+| receivers that don't exist | 10 wrong ones a minute | `transfer.mjs` |
+| accounts of one customer | 10 | `open-account.mjs` |
+| time deposits | 5 open ones, and 5 new ones in 24 hours | `term-deposits.mjs` |
+| standing orders | 20 | `standing-orders.mjs` |
+| asking for money | 10 in 24 hours, each ends after 14 days | `money-requests.mjs` |
+| messages to the bank | 20 in 24 hours | `messages.mjs` |
+| a statement | one year, 1.000 movements | `statement.mjs` |
+| one deposit | 5.000 | `deposit.mjs` |
+| an investigation opens | 20 deposits in 30 minutes, or 50.000 in 24 hours | `deposit.mjs` |
+| what one ATM takes | 100.000 in 24 hours, per currency | `deposit.mjs` |
+| "Please count" | after 7 days | `atm-count.mjs` |
+| asking for a loan again after a "no" | 24 hours | `loans.mjs` |
+| loans one staff member says yes to | 25.000 in 30 days | `loans.mjs` |
+| no loan from whoever gave the password | 30 days | `password-reset.mjs` |
+| no money leaves after a new password from the staff | 24 hours | `password-reset.mjs` |
+| the bank sells for more than it buys | 1% to 5% | `exchange.mjs` |
 
 ---
 
