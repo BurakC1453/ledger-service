@@ -280,12 +280,13 @@ pageTest('nothing is cut off, on a big screen, a small one and a phone', { fill:
 pageTest('one staff member says that what a boss did is not right, and the boss sees it too', { fill: true }, async (bank, page) => {
   await logIn(page, 'can', '1234');
   await page.until("document.querySelector('#check-list').innerText.includes('Ulus')");
-  await page.until("document.querySelector('#books').innerText.includes('The bank owes')");
+  // Can counts the machines, so only the boss sees the books
+  await page.until("document.querySelector('#books').innerText === 'Only a boss sees the bank\\'s own books.'");
   await page.run("[...[...document.querySelectorAll('#check-list tbody tr')].find((r) => r.innerText.includes('Ulus')).querySelectorAll('button')].find((b) => b.textContent === 'Not right').click()");
   await page.press('Not right', 'dialog');
   await page.until("document.querySelector('#check-list').innerText.includes('Can Demir says: not right')");
   await page.until("document.querySelector('#check-message').innerText === 'Saved.'");
-  for (const [username, expected] of [['zeynep', "document.querySelector('#check-list').innerText.includes('Can Demir says: not right')"], ['ali', "document.querySelector('#upcoming').innerText.includes('Kira')"]]) {
+  for (const [username, expected] of [['zeynep', "document.querySelector('#check-list').innerText.includes('Can Demir says: not right') && document.querySelector('#books').innerText.includes('The bank owes')"], ['ali', "document.querySelector('#upcoming').innerText.includes('Kira')"]]) {
     const other = await openPage(bank.url);
     try {
       await logIn(other, username, '1234');

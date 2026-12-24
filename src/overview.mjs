@@ -1,5 +1,6 @@
 import { accountHistory } from './account-history.mjs';
-import { books, togetherInLira } from './books.mjs';
+import { BankError } from './bank-error.mjs';
+import { books, seesBooks, togetherInLira } from './books.mjs';
 import { isDamaged, isTooBig } from './damaged.mjs';
 import { atOneMoment, db } from './db.mjs';
 import { listExchangeRates } from './exchange.mjs';
@@ -70,7 +71,8 @@ export function recipients(userId) {
 const BOOKS_BROKEN = 'The books can\'t be added up: a number in them is too big to be real. Press "Check every account".';
 
 // The bank's own books, with what changed since the last night
-export const bankBooks = () => atOneMoment(() => {
+export const bankBooks = (staffId) => atOneMoment(() => {
+  if (!seesBooks(staffId)) throw new BankError('only a boss sees the bank\'s own books', 403);
   const { day, books: before } = lastNight();
   try {
     const list = books();
@@ -120,7 +122,9 @@ function wholeBank(staffId) {
     accounts: count("accounts WHERE status = 'active'"),
     atms: count("atms WHERE status = 'active'"),
     toLook: countFor(staffId),
-    night: lastNight(),
+    // The books of a night give the same numbers away as the books of now
+    seesBooks: seesBooks(staffId),
+    night: seesBooks(staffId) ? lastNight() : { ...lastNight(), books: [] },
     waiting: count("withdrawals WHERE state = 'waiting'"),
     messages: count('(SELECT MAX(id) AS id FROM messages GROUP BY user_id) JOIN messages USING (id) WHERE staff_id IS NULL'),
     loans: count("loans WHERE state = 'waiting'"),

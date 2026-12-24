@@ -142,6 +142,7 @@ async function showBooks() {
     books.length > 1 && together !== null ? el('p', { class: 'muted' }, `All together: ${money(together, 'TRY')}, if everything was exchanged back into lira at the rates of now.`) : '',
     ...books.filter((book) => !book.fits).map((book) => el('p', { class: 'hold' }, `The ${book.currency} book does not fit: a balance or a loan was changed by hand. Check every account.`)));
   } catch (error) {
+    if (error.status === 403) return document.getElementById('books').replaceChildren(el('p', { class: 'muted' }, 'Only a boss sees the bank\'s own books.'));
     say(messageOf('overview'), error.message);
   }
 }
@@ -604,7 +605,7 @@ const countLines = (atm) => el('span', {},
     movedText(count),
     count.first && count.difference > 0 && el('span', { class: 'sub' }, FIRST_COUNT))),
   atm.counts.length === 0 && !atm.pleaseCount && el('span', { class: 'muted' }, '–'),
-  !atm.mayCount && el('span', { class: 'sub' }, `You set up this ATM, somebody else has to count it. On the server: npm run atm count ${atm.id} TRY <counted> <left inside>`),
+  !atm.mayCount && el('span', { class: 'sub' }, `${atm.seesBooks ? 'You see the bank\'s books' : 'You set up this ATM'}, somebody else has to count it. On the server: npm run atm count ${atm.id} TRY <counted> <left inside>`),
   atm.mayCount && atm.cantCount.length > 0 && el('span', { class: 'sub' }, `You decided about money on hold here, somebody else has to count ${atm.cantCount.join(', ')}. On the server: npm run atm count ${atm.id} ${atm.cantCount[0]} <counted> <left inside>`));
 
 // The expected sum is not shown here: whoever counts shouldn't just copy it.

@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { CURRENCIES, countsOf, needsCount, seenNow } from './atm-count.mjs';
 import { decidedOnHold, setUpThisAtm } from './atm.mjs';
 import { BankError } from './bank-error.mjs';
+import { isRealBoss } from './boss.mjs';
 import { createUser } from './create-user.mjs';
 import { change, db } from './db.mjs';
 import { logStaff } from './staff-log.mjs';
@@ -39,7 +40,7 @@ export function accountOwner(accountId) {
   return owner;
 }
 
-// The last count of every currency. mayCount: false = this staff member set up the machine. cantCount: the currencies
+// The last count of every currency. mayCount: false = this staff member set up the machine, or is a boss. cantCount: the currencies
 // they decided about money on hold in. No sums of the cash here: whoever counts could work out what should be inside
 export function listAtms(staffId) {
   const had = db.prepare('SELECT EXISTS (SELECT 1 FROM entries JOIN accounts ON accounts.id = account_id WHERE atm_id = ? AND currency = ?) AS yes');
@@ -48,7 +49,7 @@ export function listAtms(staffId) {
       const moved = CURRENCIES.filter((currency) => had.get(atm.id, currency).yes === 1).map((currency) => ({ currency }));
       const counts = countsOf(atm.id);
       const cantCount = CURRENCIES.filter((currency) => decidedOnHold(staffId, atm.id, currency));
-      return { ...atm, counts, seen: seenNow(atm.id), mayCount: !setUpThisAtm(staffId, atm.id), cantCount, pleaseCount: needsCount(atm, moved, counts) };
+      return { ...atm, counts, seen: seenNow(atm.id), mayCount: !setUpThisAtm(staffId, atm.id) && !isRealBoss(staffId), seesBooks: isRealBoss(staffId), cantCount, pleaseCount: needsCount(atm, moved, counts) };
     });
 }
 

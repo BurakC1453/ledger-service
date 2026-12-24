@@ -2498,8 +2498,10 @@ function fromThePast(bank, accountId, moves) {
   for (const [local, change] of moves) {
     const { balance } = bank.db.prepare('SELECT balance FROM accounts WHERE id = ?').get(accountId);
     const { number } = bank.db.prepare('SELECT 1 + MAX((SELECT COALESCE(MAX(number), 0) FROM entries), (SELECT COALESCE(MAX(number), 0) FROM transfers), (SELECT COALESCE(MAX(number), 0) FROM interest)) AS number').get();
-    bank.db.prepare(`INSERT INTO entries (number, account_id, atm_id, request_id, type, amount, balance_before, balance_after, created_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%d %H:%M:%f', ?, 'utc'))`)
+    const { lastInsertRowid: id } = bank.db.prepare(`INSERT INTO entries (number, account_id, atm_id, request_id, type, amount, balance_before, balance_after, created_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%d %H:%M:%f', ?, 'utc'))`)
       .run(number, accountId, bank.atm.id, randomUUID(), change > 0 ? 'deposit' : 'withdrawal', Math.abs(change), balance, balance + change, local);
+    // The cash came out, or the bank's own books don't fit
+    if (change < 0) bank.db.prepare("INSERT INTO withdrawals (entry_id, state, decided_by, decided_date) VALUES (?, 'paid', 'atm', CURRENT_TIMESTAMP)").run(id);
     bank.db.prepare('UPDATE accounts SET balance = ? WHERE id = ?').run(balance + change, accountId);
   }
 }
@@ -4430,13 +4432,17 @@ attack('whoever set up an ATM cannot count it, somebody else can', async (bank) 
   const can = await bank.staff('can', 'Can Demir');
   for (let i = 0; i < 9; i++) bank.addAtm(); // ATM 11 must not be mixed up with ATM 1
   const { atmId } = (await newAtm(bank, zeynep)).body;
+  // A boss counts nothing (case 80), but whoever set it up doesn't either after being a boss
+  await bank.tool('staff', 'no-boss', 'zeynep');
   const refused = (id) => [403, `you set up this ATM, so somebody else has to count it. On the server: npm run atm count ${id} TRY <counted> <left inside>`];
   assert.deepEqual(await found(countIt(bank, zeynep, atmId)), refused(atmId));
   assert.deepEqual([(await atmRow(bank, zeynep, atmId)).mayCount, (await atmRow(bank, zeynep, 1)).mayCount, (await atmRow(bank, can, atmId)).mayCount], [false, true, true]);
   assert.equal((await countIt(bank, can, atmId)).status, 201);
   // A new key counts like a new machine
   assert.equal((await countIt(bank, zeynep, bank.atm.id)).status, 201);
-  await newAtmKey(bank, zeynep, bank.atm.id);
+  await bank.tool('staff', 'boss', 'zeynep');
+  assert.equal((await newAtmKey(bank, zeynep, bank.atm.id)).status, 201);
+  await bank.tool('staff', 'no-boss', 'zeynep');
   assert.deepEqual(await found(countIt(bank, zeynep, bank.atm.id)), refused(bank.atm.id));
   assert.equal(counts(bank), 2);
   // The command on the server always works, or a bank with one staff member could never count
@@ -5852,13 +5858,13 @@ attack('the books of the bank fit after everything that can happen to money', { 
 });
 
 attack('missing cash is a loss in the books, and the cash of a new machine is not a win', async (bank) => {
-  await bank.boss('can', 'Can Demir');
+  const can = await bank.boss('can', 'Can Demir');
   const eve = await bank.staff('eve', 'Eve Ak');
   await bank.customer('ali', 100_000);
   const count = async (counted, leftInside) => {
     const { seen } = await atmRow(bank, eve, bank.atm.id);
     assert.equal((await countIt(bank, eve, bank.atm.id, { seen, counted, leftInside })).status, 201);
-    const { TRY } = await booksNow(bank, eve);
+    const { TRY } = await booksNow(bank, can);
     return [TRY.start, TRY.counted, TRY.own, TRY.cash, TRY.fits];
   };
   assert.deepEqual(await count(130_000, 130_000), [30_000, 0, 30_000, 130_000, true]);
@@ -5869,7 +5875,7 @@ attack('missing cash is a loss in the books, and the cash of a new machine is no
   assert.deepEqual(await count(45_000, 45_000), [30_000, -5000, 25_000, 125_000, true]);
   // A balance changed by hand: the check of the account finds it, and the books don't fit any more
   bank.db.exec('UPDATE accounts SET balance = balance + 7');
-  assert.equal((await booksNow(bank, eve)).TRY.fits, false);
+  assert.equal((await booksNow(bank, can)).TRY.fits, false);
 });
 
 // ---------- Case 74: the night ----------
@@ -6199,7 +6205,7 @@ attack('a night that does not work still leaves the backup of today, one and not
 });
 
 attack('a number that is too big stops neither the night nor the first page of the staff', async (bank) => {
-  const can = await bank.staff('can', 'Can Demir');
+  const can = await bank.boss('can', 'Can Demir');
   const [ali, ayse] = [await bank.customer('ali', 1000), await bank.customer('ayse', 1000)];
   const overview = () => get(bank, '/staff/overview', can.token);
   assert.equal((await overview()).body.totals.length, 1);
@@ -6245,7 +6251,7 @@ attack('a book that does not fit is said by the check, the command and the night
 });
 
 attack('the books are read at one moment, so payments never look like a mistake', { servers: 4 }, async (bank) => {
-  const can = await bank.staff('can', 'Can Demir');
+  const can = await bank.boss('can', 'Can Demir');
   const people = [];
   for (let i = 0; i < 6; i++) people.push(await bank.customer(`payer${i}`, 100_000));
   let done = false;
@@ -6711,8 +6717,8 @@ attack('nights after nights with other seals are one mistake, and a later crime 
   // One deposit of ali gets 5.00 bigger, with every number after it, and all seals are made again
   const crime = async (nth) => {
     const { id } = bank.db.prepare('SELECT id FROM entries ORDER BY id LIMIT 1 OFFSET ?').get(nth);
-    bank.db.exec(`DROP TRIGGER IF EXISTS entries_no_update; UPDATE entries SET amount = amount + 500 WHERE id = ${id};
-      UPDATE entries SET balance_after = balance_after + 500 WHERE id >= ${id}; UPDATE accounts SET balance = balance + 500 WHERE id = ${ali.accountId}`);
+    bank.db.exec(`DROP TRIGGER IF EXISTS entries_no_update; UPDATE entries SET amount = amount + 500, balance_after = balance_after + 500 WHERE id = ${id};
+      UPDATE entries SET balance_before = balance_before + 500, balance_after = balance_after + 500 WHERE id > ${id}; UPDATE accounts SET balance = balance + 500 WHERE id = ${ali.accountId}`);
     await sealAgain(bank);
   };
   const seals = async () => (await wrongNow(bank, can)).filter((line) => line.includes('seal'));
@@ -6754,4 +6760,52 @@ attack('a night that fits between two others is not taken into their run', async
   bank.db.exec(`DROP TRIGGER IF EXISTS nights_no_update; UPDATE nights SET seal = 'x' || substr(seal, 2) WHERE day IN ('${localDay(-4)}', '${localDay()}')`);
   const found = (await wrongNow(bank, can)).filter((line) => line.includes('in the backups'));
   assert.deepEqual(found, [-4, 0].map((day) => `night ${localDay(day)}: its seal is not the one in the backups. Somebody changed the bank and made new seals`));
+});
+
+// ---------- Case 80: whoever counts the cash can't look up what should be in the machine ----------
+
+const booksFor = (bank, staff) => get(bank, '/staff/books', staff.token);
+const countAs = (bank, staff, atm) => bank.send('POST', `/staff/atms/${atm.id}/count`, { token: staff.token, body: { currency: 'TRY', counted: 0, leftInside: 0, seen: atm.seen, password: staff.password } });
+const atmsOf = async (bank, staff) => (await get(bank, '/staff/atms', staff.token)).body;
+const sees = async (bank, staff) => {
+  const { status } = await booksFor(bank, staff);
+  const { body } = await get(bank, '/staff/overview', staff.token);
+  assert.equal(body.seesBooks, status === 200);
+  assert.equal(body.night.books.length > 0, status === 200);
+  return status === 200;
+};
+
+attack('a boss sees the books and does not count, everybody else counts and does not see them', async (bank) => {
+  const zeynep = await bank.boss();
+  const can = await bank.staff('can', 'Can Demir');
+  await bank.customer('ali', 1000);
+  await bank.tool('night');
+  assert.deepEqual([await sees(bank, zeynep), await sees(bank, can)], [true, false]);
+  assert.deepEqual(await said(booksFor(bank, can)), [403, "only a boss sees the bank's own books"]);
+  const [hers] = await atmsOf(bank, zeynep);
+  assert.equal(hers.mayCount, false);
+  assert.deepEqual(await said(countAs(bank, zeynep, hers)), [403, `a boss sees the bank's books, so somebody else has to count it. On the server: npm run atm count ${hers.id} TRY <counted> <left inside>`]);
+  const [theirs] = await atmsOf(bank, can);
+  assert.equal(theirs.mayCount, true);
+  assert.equal((await countAs(bank, can, theirs)).status, 201);
+  // The command on the server always works
+  await bank.tool('atm', 'count', String(hers.id), 'TRY', '0', '0');
+  // Not a boss any more: the bank had one, so only a boss
+  await bank.tool('staff', 'no-boss', 'zeynep');
+  assert.deepEqual([await sees(bank, zeynep), await sees(bank, can)], [false, false]);
+});
+
+attack('without a boss ever, only somebody who cannot count any machine sees the books', async (bank) => {
+  const can = await bank.staff('can', 'Can Demir');
+  const eve = await bank.staff('eve', 'Eve Ak');
+  await bank.customer('ali', 1000);
+  await bank.tool('night');
+  assert.deepEqual([await sees(bank, can), await sees(bank, eve)], [false, false]);
+  // As if can had given the machine of the bank its key: can counts nothing now
+  bank.db.prepare("INSERT INTO staff_log (staff_id, what, detail) VALUES ((SELECT id FROM users WHERE username = 'can'), 'ATM new key', ?)").run(`ATM ${bank.atm.id}, x`);
+  assert.deepEqual([await sees(bank, can), await sees(bank, eve)], [true, false]);
+  await bank.tool('atm', 'add', 'Ev');
+  assert.equal(await sees(bank, can), false);
+  for (const { id } of bank.db.prepare('SELECT id FROM atms').all()) await bank.tool('atm', 'close', String(id));
+  assert.deepEqual([await sees(bank, can), await sees(bank, eve)], [true, true]);
 });

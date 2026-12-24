@@ -1,3 +1,5 @@
+import { setUpThisAtm } from './atm.mjs';
+import { isRealBoss } from './boss.mjs';
 import { tooBig } from './damaged.mjs';
 import { db } from './db.mjs';
 import { exchanged } from './exchange.mjs';
@@ -7,6 +9,15 @@ import { exchanged } from './exchange.mjs';
 // Lira and dollars can't be added, so every currency has its own book. An exchange goes through two of them: one gets it, the other gives it
 
 const CURRENCIES = ['TRY', 'USD', 'EUR'];
+
+// The books say what should be in the machines, so whoever counts a machine must not read them: they could take what is
+// missing from the books out of their pocket, or take out what is too much. A real boss reads them and doesn't count.
+// A bank that never had a boss: only somebody who can't count any machine, because they set up all of them
+export function seesBooks(staffId) {
+  if (isRealBoss(staffId)) return true;
+  if (db.prepare('SELECT 1 FROM bosses').get() !== undefined) return false;
+  return db.prepare("SELECT id FROM atms WHERE status = 'active'").all().every((atm) => setUpThisAtm(staffId, atm.id));
+}
 
 export function books() {
   return CURRENCIES.map(bookOf).filter((book) => book.has !== 0 || book.owes !== 0 || book.own !== 0);

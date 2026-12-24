@@ -548,8 +548,7 @@ app.get('/staff/overview', (req, res) => {
 
 // The bank's own books: what it has, what it owes, what is left
 app.get('/staff/books', (req, res) => {
-  staffOnly(req);
-  res.json(bankBooks());
+  res.json(bankBooks(staffOnly(req)));
 });
 
 // What the nights found wrong. One answer for each, with the staff member's own password

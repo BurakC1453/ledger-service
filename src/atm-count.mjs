@@ -1,5 +1,6 @@
 import { decidedOnHold, setUpThisAtm } from './atm.mjs';
 import { BankError } from './bank-error.mjs';
+import { isRealBoss } from './boss.mjs';
 import { change, db } from './db.mjs';
 import { logNumber, logStaff } from './staff-log.mjs';
 
@@ -58,6 +59,7 @@ export async function countAtm(atmId, { currency, counted, leftInside, seen }, s
     if (db.prepare('SELECT 1 FROM atms WHERE id = ?').get(atmId) === undefined) throw new BankError('ATM not found');
     const onServer = `On the server: npm run atm count ${atmId} ${currency} <counted> <left inside>`;
     if (staffId !== null && setUpThisAtm(staffId, atmId)) throw new BankError(`you set up this ATM, so somebody else has to count it. ${onServer}`, 403);
+    if (staffId !== null && isRealBoss(staffId)) throw new BankError(`a boss sees the bank's books, so somebody else has to count it. ${onServer}`, 403);
     if (staffId !== null && decidedOnHold(staffId, atmId, currency)) {
       throw new BankError(`you decided about money on hold in this ATM, so somebody else has to count it. ${onServer}`, 403);
     }
