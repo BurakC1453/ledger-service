@@ -1,6 +1,7 @@
 import { accountHistory } from './account-history.mjs';
 import { books, togetherInLira } from './books.mjs';
-import { db } from './db.mjs';
+import { isDamaged, isTooBig } from './damaged.mjs';
+import { atOneMoment, db } from './db.mjs';
 import { listExchangeRates } from './exchange.mjs';
 import { lastNight } from './night.mjs';
 import { countFor } from './staff-checks.mjs';
@@ -66,19 +67,52 @@ export function recipients(userId) {
   `).all({ userId });
 }
 
+const BOOKS_BROKEN = 'The books can\'t be added up: a number in them is too big to be real. Press "Check every account".';
+
 // The bank's own books, with what changed since the last night
-export function bankBooks() {
+export const bankBooks = () => atOneMoment(() => {
   const { day, books: before } = lastNight();
-  const list = books();
-  return {
-    since: day,
-    together: togetherInLira(list, listExchangeRates()),
-    books: list.map((book) => ({ ...book, change: day === null ? null : book.own - (before.find((row) => row.currency === book.currency)?.own ?? 0) })),
-  };
+  try {
+    const list = books();
+    return {
+      since: day,
+      together: togetherInLira(list, listExchangeRates()),
+      books: list.map((book) => ({ ...book, change: day === null ? null : book.own - (before.find((row) => row.currency === book.currency)?.own ?? 0) })),
+    };
+  } catch (error) {
+    if (!isTooBig(error)) throw error;
+    return { books: [], broken: BOOKS_BROKEN };
+  }
+});
+
+// The sums of money. A number that is too big must not take the whole first page away
+function moneySums() {
+  try {
+    return {
+      lent: db.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(remaining), 0) AS amount, COALESCE(SUM(late), 0) AS late FROM loans WHERE state = 'active'").get(),
+      totals: db.prepare(`SELECT currency, SUM(status = 'active') AS accounts, SUM(balance) AS balance,
+        (SELECT COALESCE(SUM(amount), 0) FROM interest JOIN accounts AS paid ON paid.id = account_id WHERE paid.currency = accounts.currency) AS interest
+        FROM accounts GROUP BY currency ORDER BY currency <> 'TRY', currency`).all(),
+    };
+  } catch (error) {
+    if (!isTooBig(error)) throw error;
+    return { lent: null, totals: [], broken: true };
+  }
 }
 
-// The staff's first page: the whole bank at a glance
+// The staff's first page. In a damaged file some of it can't be read: then at least the page says that it is damaged
 export function staffOverview(staffId) {
+  try {
+    return atOneMoment(() => wholeBank(staffId));
+  } catch (error) {
+    if (!isDamaged(error)) throw error;
+    const night = { day: null, isToday: false, backup: null, books: [], failed: true, damaged: true };
+    return { today: today(), night, totals: [], lent: null, days: [] };
+  }
+}
+
+// The whole bank at a glance
+function wholeBank(staffId) {
   const count = (sql) => db.prepare(`SELECT COUNT(*) AS n FROM ${sql}`).get().n;
   return {
     today: today(),
@@ -90,11 +124,8 @@ export function staffOverview(staffId) {
     waiting: count("withdrawals WHERE state = 'waiting'"),
     messages: count('(SELECT MAX(id) AS id FROM messages GROUP BY user_id) JOIN messages USING (id) WHERE staff_id IS NULL'),
     loans: count("loans WHERE state = 'waiting'"),
-    lent: db.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(remaining), 0) AS amount, COALESCE(SUM(late), 0) AS late FROM loans WHERE state = 'active'").get(),
+    ...moneySums(),
     investigations: count("investigations WHERE state = 'open'"),
-    totals: db.prepare(`SELECT currency, SUM(status = 'active') AS accounts, SUM(balance) AS balance,
-      (SELECT COALESCE(SUM(amount), 0) FROM interest JOIN accounts AS paid ON paid.id = account_id WHERE paid.currency = accounts.currency) AS interest
-      FROM accounts GROUP BY currency ORDER BY currency <> 'TRY', currency`).all(),
     days: db.prepare(`
       SELECT date(date, 'localtime') AS day, COUNT(*) AS movements FROM (
         SELECT created_date AS date FROM entries UNION ALL SELECT created_date FROM transfers UNION ALL SELECT created_date FROM interest UNION ALL SELECT created_date FROM exchanges

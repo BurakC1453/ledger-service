@@ -4,7 +4,7 @@ import { X509Certificate, createHash, randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync, writeSync } from 'node:fs';
 import { request as secureRequest } from 'node:https';
 import { connect } from 'node:net';
 import { join } from 'node:path';
@@ -1457,14 +1457,14 @@ attack('building the bank on a new computer never touches a bank that is already
   // An old bank is reported, not deleted
   bank.db.exec('PRAGMA user_version = 7');
   const old = await bank.tool('check-setup').then(() => undefined, (error) => error);
-  assert.match(old.stdout, /NO {4}the bank has old tables \(version 7, needs 23\)[\s\S]*reset-db\.bat/);
+  assert.match(old.stdout, /NO {4}the bank has old tables \(version 7, needs 24\)[\s\S]*reset-db\.bat/);
   assert.equal(bank.balance(ali), 1000);
 });
 
 attack('a new bank is built with Node alone, with every table of schema.sql', async (bank) => {
   const fresh = join(bank.dir, 'fresh.db');
   const made = await bank.tool('build-db', '--if-missing', { BANK_DB: fresh });
-  assert.match(made, /An empty bank was built \(tables version 23\)/);
+  assert.match(made, /An empty bank was built \(tables version 24\)/);
   const tables = (file) => {
     const db = new DatabaseSync(file, { readOnly: true });
     const rows = db.prepare("SELECT type, name, sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY name").all().map((row) => ({ ...row }));
@@ -1829,8 +1829,8 @@ const shape = (db) => db.prepare("SELECT type, name, sql FROM sqlite_schema WHER
 
 // schema.sql as it was at that version
 function schemaOf(version) {
-  let text = schemaText().replace('user_version = 23', `user_version = ${version}`);
-  for (let newer = version + 1; newer <= 23; newer++) {
+  let text = schemaText().replace('user_version = 24', `user_version = ${version}`);
+  for (let newer = version + 1; newer <= 24; newer++) {
     assert.ok(text.includes(upgradeText(newer)), `schema.sql and upgrades/${newer}.sql are not the same`);
     text = text.replace(upgradeText(newer), '');
   }
@@ -1860,9 +1860,9 @@ attack('an old bank gets the new tables: nothing is lost, and there is a backup'
   assert.equal(before[0].length, 2);
   db.close();
   const check = await refusal(bank.tool('check-setup', { BANK_DB: file }));
-  assert.match(check.stdout, /old tables \(version 8, needs 23\)[\s\S]*nothing is lost/);
+  assert.match(check.stdout, /old tables \(version 8, needs 24\)[\s\S]*nothing is lost/);
 
-  assert.match(await bank.tool('upgrade-db', { BANK_DB: file }), /Upgraded to version 23/);
+  assert.match(await bank.tool('upgrade-db', { BANK_DB: file }), /Upgraded to version 24/);
   const after = new DatabaseSync(file, { readOnly: true });
   assert.deepEqual(contents(after), before);
   assert.deepEqual(shape(after), shape(bank.db), 'an upgraded bank is not the same as a new one');
@@ -1895,7 +1895,7 @@ attack('an upgrade that changes old data is undone', async (bank) => {
   const { db, file } = await oldBank(bank);
   // A copy of the upgrade program, with a mistake in it: everybody gets 1 kuruş
   for (const folder of ['tools', 'src', 'db', 'db/upgrades']) mkdirSync(join(bank.dir, 'copy', folder), { recursive: true });
-  for (const name of ['tools/upgrade-db.mjs', 'src/backup.mjs', 'src/damaged.mjs', 'db/upgrades/9.sql', 'db/upgrades/10.sql', 'db/upgrades/11.sql', 'db/upgrades/12.sql', 'db/upgrades/13.sql', 'db/upgrades/14.sql', 'db/upgrades/15.sql', 'db/upgrades/16.sql', 'db/upgrades/17.sql', 'db/upgrades/18.sql', 'db/upgrades/19.sql', 'db/upgrades/20.sql', 'db/upgrades/21.sql', 'db/upgrades/22.sql', 'db/upgrades/23.sql']) copyFileSync(join(root, name), join(bank.dir, 'copy', name));
+  for (const name of ['tools/upgrade-db.mjs', 'src/backup.mjs', 'src/damaged.mjs', 'db/upgrades/9.sql', 'db/upgrades/10.sql', 'db/upgrades/11.sql', 'db/upgrades/12.sql', 'db/upgrades/13.sql', 'db/upgrades/14.sql', 'db/upgrades/15.sql', 'db/upgrades/16.sql', 'db/upgrades/17.sql', 'db/upgrades/18.sql', 'db/upgrades/19.sql', 'db/upgrades/20.sql', 'db/upgrades/21.sql', 'db/upgrades/22.sql', 'db/upgrades/23.sql', 'db/upgrades/24.sql']) copyFileSync(join(root, name), join(bank.dir, 'copy', name));
   writeFileSync(join(bank.dir, 'copy', 'db', 'upgrades', '10.sql'), `${upgradeText(10)}\nUPDATE accounts SET balance = balance + 1;`);
   const [before, shapeBefore] = [contents(db), shape(db)];
   const program = spawn(process.execPath, [join(bank.dir, 'copy', 'tools', 'upgrade-db.mjs')], { env: { ...process.env, BANK_DB: file } });
@@ -1915,7 +1915,7 @@ attack('an upgrade that fails in the middle leaves the bank exactly as it was', 
   assert.match((await refusal(bank.tool('upgrade-db', { BANK_DB: file }))).stderr, /did not work, the bank is as it was/);
   assert.deepEqual([contents(db), shape(db), db.prepare('PRAGMA user_version').get().user_version], [before, shapeBefore, 8]);
   // Tables it doesn't know: hands off
-  for (const version of [7, 24]) {
+  for (const version of [7, 25]) {
     db.exec(`PRAGMA user_version = ${version}`);
     assert.match((await refusal(bank.tool('upgrade-db', { BANK_DB: file }))).stderr, /Nothing was changed/);
     assert.deepEqual(shape(db), shapeBefore);
@@ -4049,16 +4049,19 @@ attack('the check finds every loan that does not fit its log', { orderSeconds: 1
   const check = async () => (await get(bank, '/staff/check', zeynep.token)).body;
   assert.deepEqual(await check(), { checked: 2, wrong: [] });
 
+  const unfit = 'the TRY book: it does not fit, a balance or a loan was changed by hand';
   const good = row();
-  for (const [change, reason] of [
-    ["state = 'paid', remaining = 0", /still owed, but its log/], ['remaining = remaining - 1', /still owed, but its log/],
-    ['amount = amount + 1, remaining = remaining + 1', /is a loan of/], ['paid = 0', /0 instalments/], ["state = 'cancelled'", /it is cancelled/],
+  // What changes the money that is lent breaks the bank's own books too (#77)
+  for (const [change, reason, books] of [
+    ["state = 'paid', remaining = 0", /still owed, but its log/, 1], ['remaining = remaining - 1', /still owed, but its log/, 1],
+    ['amount = amount + 1, remaining = remaining + 1', /is a loan of/, 1], ['paid = 0', /0 instalments/, 0], ["state = 'cancelled'", /it is cancelled/, 1],
   ]) {
     bank.db.exec(`UPDATE loans SET ${change} WHERE id = ${loanId}`);
     const { wrong } = await check();
-    assert.equal(wrong.length, 1, change);
+    assert.equal(wrong.length, 1 + books, `${change}: ${wrong}`);
     assert.match(wrong[0], reason, change);
-    assert.match((await refusal(bank.tool('check'))).stdout, /1 wrong/);
+    if (books === 1) assert.equal(wrong[1], unfit);
+    assert.match((await refusal(bank.tool('check'))).stdout, new RegExp(`${1 + books} wrong`));
     bank.db.prepare('UPDATE loans SET amount = ?, remaining = ?, paid = ?, state = ? WHERE id = ?').run(good.amount, good.remaining, good.paid, good.state, loanId);
   }
   assert.deepEqual((await check()).wrong, []);
@@ -4151,7 +4154,7 @@ attack('a broken bank can be replaced, a broken backup cannot be used, and an op
 });
 
 attack('one backup a day, the last 14 stay, and nobody deletes the others', async (bank) => {
-  const daily = () => bank.tool('backup', '--daily');
+  const daily = () => bank.tool('night');
   const list = () => (existsSync(join(bank.dir, 'backups')) ? readdirSync(join(bank.dir, 'backups')) : []).sort();
   await daily();
   assert.deepEqual(list(), [], 'an empty bank needs no backup');
@@ -5132,7 +5135,7 @@ attack('a backup gets its name only when it is complete', async (bank) => {
   utimesSync(join(folder, young), new Date(Date.now() - 23 * 3_600_000), new Date(Date.now() - 23 * 3_600_000));
   const { stdout } = await refusal(bank.tool('restore'));
   assert.match(stdout, /^$/);
-  assert.match(await bank.tool('backup', '--daily'), /Today's backup/);
+  assert.match(await bank.tool('night'), /Today's backup/);
   const after = list();
   assert.ok(!after.includes(old), 'an old half backup stays forever');
   assert.ok(after.includes(young));
@@ -5594,7 +5597,7 @@ attack('a damaged bank says what to do, in every program that opens it first', a
   for (const [content, setupKnows] of [['this was a bank once '.repeat(500), true], ['', true], [half, false]]) {
     writeFileSync(file, content);
     if (content !== '') {
-      const backup = await refusal(bank.tool('backup', '--daily', { BANK_DB: file, TEST_BANK: '' }));
+      const backup = await refusal(bank.tool('night', { BANK_DB: file, TEST_BANK: '' }));
       assert.match(backup.stderr, words);
       assert.equal(backup.code, 2); // start.ps1 stops at 2
     }
@@ -5669,9 +5672,10 @@ attack('the check finds a jammed withdrawal whose money never came back, and one
   const [paid, jammed] = [idOfReceipt('W-paid'), idOfReceipt('W-jam')];
   bank.db.exec('DROP TRIGGER withdrawals_once');
   bank.db.exec(`UPDATE withdrawals SET state = 'jammed' WHERE entry_id = ${paid}`);
-  assert.deepEqual(await check(), [`withdrawal ${paid}: it jammed, but the money never came back`]);
+  // The money left the account and, says this line, not the machine: then the book does not fit either (#77)
+  assert.deepEqual(await check(), [`withdrawal ${paid}: it jammed, but the money never came back`, 'the TRY book: it does not fit, a balance or a loan was changed by hand']);
   bank.db.exec(`UPDATE withdrawals SET state = 'paid' WHERE entry_id IN (${paid}, ${jammed})`);
-  assert.deepEqual(await check(), [`withdrawal ${jammed}: it is paid with 100 from account ${ali.accountId}, but 100 came back to account ${ali.accountId}`]);
+  assert.deepEqual(await check(), [`withdrawal ${jammed}: it is paid with 100 from account ${ali.accountId}, but 100 came back to account ${ali.accountId}`, 'the TRY book: it does not fit, a balance or a loan was changed by hand']);
   bank.db.exec(`UPDATE withdrawals SET state = 'jammed' WHERE entry_id = ${jammed}`);
   assert.deepEqual(await check(), []);
   // The money came back to somebody else, and both logs still add up
@@ -5780,8 +5784,8 @@ attack('a number that is too big does not stop the check, and the other mistakes
   const [ali, ayse] = [await bank.customer('ali', 1000), await bank.customer('ayse', 1000)];
   bank.db.exec(`UPDATE accounts SET balance = 9007199254740993 WHERE id = ${ali.accountId}; UPDATE accounts SET balance = 5 WHERE id = ${ayse.accountId}`);
   const { status, body } = await get(bank, '/staff/check', can.token);
-  assert.deepEqual([status, body.wrong], [200, [`account ${ali.accountId}: a number in it is too big to be real`, `account ${ayse.accountId}: the balance is 5, but its log says 1000`]]);
-  assert.match((await refusal(bank.tool('check'))).stdout, /too big to be real[\s\S]*2 wrong/);
+  assert.deepEqual([status, body.wrong], [200, [`account ${ali.accountId}: a number in it is too big to be real`, `account ${ayse.accountId}: the balance is 5, but its log says 1000`, 'the books: a number in them is too big to be real']]);
+  assert.match((await refusal(bank.tool('check'))).stdout, /too big to be real[\s\S]*3 wrong/);
 });
 
 attack('a file that is damaged in the middle says so in the check, and not in SQLite\'s words', async (bank) => {
@@ -5928,11 +5932,11 @@ attack('an empty bank has no night, and a power cut while the backup is made doe
   mkdirSync(join(bank.dir, 'backups'));
   writeFileSync(lockFile, '');
   const daily = () => readdirSync(join(bank.dir, 'backups')).filter((name) => name.endsWith('-daily.db'));
-  await bank.tool('backup', '--daily'); // somebody else is making it right now
+  await bank.tool('night'); // somebody else is making its backup right now
   assert.deepEqual(daily(), []);
   const old = new Date(Date.now() - 11 * 60_000);
   utimesSync(lockFile, old, old);
-  await many(3, () => bank.tool('backup', '--daily'));
+  await many(3, () => bank.tool('night'));
   assert.equal(daily().length, 1);
   assert.equal(existsSync(lockFile), false);
 });
@@ -6130,4 +6134,217 @@ attack('the next 31 days show exactly what the bank will do, and where money is 
   assert.ok((await coming()).rows.filter((row) => row.way === 'out').every((row) => !row.enough));
   assert.deepEqual((await coming(ayse)).rows, []);
   assert.equal((await bank.send('GET', '/upcoming')).status, 401);
+});
+
+// ---------- Case 77: the night always happens, and says so when it doesn't ----------
+
+const backupsOf = (bank) => (existsSync(join(bank.dir, 'backups')) ? readdirSync(join(bank.dir, 'backups')).sort() : []);
+const dailiesOf = (bank) => backupsOf(bank).filter((name) => name.endsWith('-daily.db'));
+const sealsIn = (file) => read(file, 'SELECT day, seal FROM nights ORDER BY day');
+// A daily backup that was made this morning, before the night
+function morningBackup(bank, day = localDay()) {
+  mkdirSync(join(bank.dir, 'backups'), { recursive: true });
+  const name = `bank-${day}_00-00-00-daily.db`;
+  bank.db.prepare('VACUUM INTO ?').run(join(bank.dir, 'backups', name));
+  return name;
+}
+// A night of today as if the server had closed it: then a server with night: true waits until the test takes it away
+const fakeNight = (bank) => bank.db.prepare('INSERT INTO nights (day, up_to, checked, wrong, seal) VALUES (?, 0, 0, 0, ?)').run(localDay(), 'x'.repeat(64));
+// Like a broken disk: one page of the file is rubbish. The night reads every page when it makes the backup
+function damage(bank, table) {
+  const { rootpage } = bank.db.prepare('SELECT rootpage FROM sqlite_schema WHERE name = ?').get(table);
+  const { page_size: size } = bank.db.prepare('PRAGMA page_size').get();
+  bank.db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+  const file = openSync(bank.file, 'r+');
+  writeSync(file, Buffer.alloc(size, 0x55), 0, size, (rootpage - 1) * size);
+  closeSync(file);
+}
+
+attack('a night that is saved gets its own backup, also when today has one already, and no backup of today is deleted', async (bank) => {
+  await bank.customer('ali', 1000);
+  const morning = morningBackup(bank);
+  assert.match(await bank.tool('night'), /Today's backup: /);
+  const [first, second, ...more] = dailiesOf(bank);
+  assert.deepEqual([first, more], [morning, []]);
+  assert.deepEqual(sealsIn(join(bank.dir, 'backups', second)), sealsIn(bank.file), "today's backup has not got today's seal in it");
+  assert.match(await bank.tool('night'), /Nothing to close/);
+  assert.equal(dailiesOf(bank).length, 2, 'one more although the night has its backup');
+});
+
+attack('a night without a backup after it is not finished: the server makes it, and the page does not say all right', { orderSeconds: 1, night: true }, async (bank) => {
+  fakeNight(bank);
+  const morning = morningBackup(bank);
+  const can = await bank.staff('can', 'Can Demir');
+  await until(() => dailiesOf(bank).some((name) => name !== morning) && !backupsOf(bank).includes('daily.lock'));
+  assert.equal((await get(bank, '/staff/overview', can.token)).body.night.backup, true);
+});
+
+attack('a backup from before the night is not the backup of that night', async (bank) => {
+  const can = await bank.staff('can', 'Can Demir');
+  fakeNight(bank);
+  morningBackup(bank);
+  assert.equal((await get(bank, '/staff/overview', can.token)).body.night.backup, false);
+});
+
+attack('a night that does not work still leaves the backup of today, one and not one every hour', async (bank) => {
+  await bank.customer('ali', 1000);
+  bank.db.exec("CREATE TRIGGER no_night BEFORE INSERT ON nights BEGIN SELECT RAISE(ABORT, 'no night today'); END");
+  for (let i = 0; i < 2; i++) {
+    const { stderr, code } = await refusal(bank.tool('night'));
+    assert.match(stderr, /The night did not work: no night today/);
+    assert.equal(code, 1);
+    assert.equal(dailiesOf(bank).length, 1);
+  }
+});
+
+attack('a number that is too big stops neither the night nor the first page of the staff', async (bank) => {
+  const can = await bank.staff('can', 'Can Demir');
+  const [ali, ayse] = [await bank.customer('ali', 1000), await bank.customer('ayse', 1000)];
+  const overview = () => get(bank, '/staff/overview', can.token);
+  assert.equal((await overview()).body.totals.length, 1);
+  const unreadable = 'the books: a number in them is too big to be real';
+  // One huge balance, then two that JavaScript can count but not together
+  for (const [sql, day] of [
+    [`UPDATE accounts SET balance = 9100000000000000000 WHERE id = ${ali.accountId}`, -2],
+    [`UPDATE accounts SET balance = 9000000000000000 WHERE id IN (${ali.accountId}, ${ayse.accountId})`, -1],
+  ]) {
+    bank.db.exec(sql);
+    assert.match(await bank.tool('night', { TEST_BANK: '1' }), /2 accounts checked, [1-9]\d* wrong/);
+    assert.deepEqual(bank.db.prepare('SELECT * FROM night_books').all(), []);
+    assert.ok((await get(bank, '/staff/check', can.token)).body.wrong.includes(unreadable));
+    const { status, body } = await overview();
+    assert.deepEqual([status, body.totals, body.lent, body.broken, body.night.isToday], [200, [], null, true, true]);
+    const books = await get(bank, '/staff/books', can.token);
+    assert.deepEqual([books.status, books.body.books], [200, []]);
+    assert.match(books.body.broken, /too big to be real\. Press "Check every account"/);
+    moveNights(bank, -day);
+  }
+  // A huge number in an old night: the seal says so, and the next night happens anyway
+  bank.db.exec('DROP TRIGGER IF EXISTS nights_no_update; UPDATE nights SET up_to = 9100000000000000000');
+  assert.match((await get(bank, '/staff/check', can.token)).body.wrong.join(), /the seal is broken/);
+  assert.equal((await overview()).status, 200);
+  assert.match(await bank.tool('night', { TEST_BANK: '1' }), /Closed the day before/);
+  assert.equal(bank.errors, '');
+});
+
+attack('a book that does not fit is said by the check, the command and the night', async (bank) => {
+  const can = await bank.staff('can', 'Can Demir');
+  const ali = await bank.customer('ali', 100_000);
+  await bank.cash('withdrawals', ali, 50_000, 'W-1');
+  await bank.result('W-1', 'paid');
+  const check = async () => (await get(bank, '/staff/check', can.token)).body.wrong;
+  assert.deepEqual(await check(), []);
+  // The cash that left was never there, and every account still adds up
+  bank.db.exec('DROP TRIGGER withdrawals_no_delete; DELETE FROM withdrawals');
+  const unfit = 'the TRY book: it does not fit, a balance or a loan was changed by hand';
+  assert.deepEqual(await check(), [unfit]);
+  assert.match((await refusal(bank.tool('check'))).stdout, new RegExp(`${unfit}[\\s\\S]*1 wrong`));
+  assert.match(await bank.tool('night'), /1 accounts checked, 1 wrong/);
+  assert.equal((await get(bank, '/staff/overview', can.token)).body.night.firstWrong, unfit);
+});
+
+attack('the books are read at one moment, so payments never look like a mistake', { servers: 4 }, async (bank) => {
+  const can = await bank.staff('can', 'Can Demir');
+  const people = [];
+  for (let i = 0; i < 6; i++) people.push(await bank.customer(`payer${i}`, 100_000));
+  let done = false;
+  const paying = people.map(async (who) => {
+    while (!done) await bank.cash('deposits', who, 100);
+  });
+  const unfit = [];
+  try {
+    for (const end = Date.now() + 8000; Date.now() < end;) {
+      const { books } = (await get(bank, '/staff/books', can.token)).body;
+      unfit.push(...books.filter((book) => !book.fits));
+    }
+  } finally {
+    done = true;
+    await Promise.all(paying);
+  }
+  assert.deepEqual(unfit, []);
+});
+
+attack('the backup that was just made stays, also when the clock of this computer is behind', async (bank) => {
+  await bank.customer('ali', 1000);
+  mkdirSync(join(bank.dir, 'backups'));
+  const later = Array.from({ length: 14 }, (_, i) => `bank-2099-02-${String(i + 1).padStart(2, '0')}_09-00-00-daily.db`);
+  for (const name of later) writeFileSync(join(bank.dir, 'backups', name), 'x');
+  // And a lock from a clock that was far ahead: it must not block every backup until that day
+  const lock = join(bank.dir, 'backups', 'daily.lock');
+  writeFileSync(lock, '');
+  const ahead = new Date(Date.now() + 365 * 86_400_000);
+  utimesSync(lock, ahead, ahead);
+  const [made] = (await bank.tool('night')).match(/bank-[\d_-]+-daily\.db/);
+  assert.deepEqual(dailiesOf(bank), [made, ...later.slice(1)]);
+});
+
+attack('a night the server starts and that does not work says so on the page, and the bank goes on', { orderSeconds: 1, night: true }, async (bank) => {
+  bank.db.exec("CREATE TRIGGER no_night BEFORE INSERT ON nights BEGIN SELECT RAISE(ABORT, 'no night today'); END");
+  const can = await bank.staff('can', 'Can Demir');
+  const ali = await bank.customer('ali', 1000);
+  await until(async () => (await get(bank, '/staff/overview', can.token)).body.night.failed);
+  assert.equal((await get(bank, '/staff/overview', can.token)).body.night.damaged, false);
+  assert.equal((await bank.cash('deposits', ali, 100)).status, 201);
+});
+
+// The first page reads the investigations, so there it has nothing but the damage. It does not read the money requests
+for (const [table, whole] of [['investigations', false], ['money_requests', true]]) {
+  attack(`a damaged file (${table}): the server changes nothing any more, and the staff page still says why`, { orderSeconds: 1, night: true }, async (bank) => {
+    fakeNight(bank);
+    mkdirSync(join(bank.dir, 'backups'));
+    const later = join(bank.dir, 'backups', 'bank-2099-01-01_00-00-00-daily.db');
+    writeFileSync(later, 'x');
+    const can = await bank.staff('can', 'Can Demir');
+    const ali = await bank.customer('ali', 1000);
+    assert.equal((await bank.cash('deposits', ali, 100)).status, 201);
+    damage(bank, table);
+    rmSync(later);
+    bank.db.exec('DROP TRIGGER nights_no_delete; DELETE FROM nights');
+    // Until the server writes nothing any more. Lowering a limit changes nothing that matters here
+    await until(async () => (await act(bank, ali, '/limits', { currency: 'TRY', amount: 1 })).status === 503);
+    const { status, body } = await get(bank, '/staff/overview', can.token);
+    assert.deepEqual([status, body.night.damaged, body.customers !== undefined], [200, true, whole]);
+    const refused = await bank.cash('deposits', ali, 100);
+    assert.equal(refused.status, 503);
+    assert.match(refused.body.error, /^The bank is damaged\. Nothing was changed/);
+    assert.equal(bank.balance(ali), 1100);
+    assert.equal((await get(bank, '/accounts', ali.token)).status, 200, 'reading still works');
+  });
+}
+
+attack('start.bat closes the day before it opens the bank, and a damaged bank stays closed', { skip: process.platform !== 'win32' }, async (bank) => {
+  await bank.customer('ali', 1000);
+  // Until the bank is open, or until the script ends. Only the bank it started is stopped
+  const start = (more = {}) => new Promise((resolve) => {
+    const env = { ...process.env, PORT: String(20_000 + Math.floor(Math.random() * 20_000)), NO_BROWSER: '1', TEST_BANK: '', WIFI: '', BANK_DB: bank.file, ...more };
+    const program = spawn('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(root, 'start.ps1')], { env });
+    let output = '';
+    let stopped = false;
+    const look = (part) => {
+      output += part;
+      const found = /runs as process (\d+)\)[\s\S]*The bank is open/.exec(output);
+      if (found !== null && !stopped) {
+        stopped = true;
+        process.kill(Number(found[1]));
+      }
+    };
+    program.stdout.on('data', look);
+    program.stderr.on('data', look);
+    program.stdin.end();
+    program.on('close', () => resolve(output));
+  });
+  const good = await start();
+  assert.match(good, /Closed the day before[\s\S]*Today's backup:[\s\S]*The bank is open/);
+  const [backup, ...more] = dailiesOf(bank);
+  assert.deepEqual([more, sealsIn(join(bank.dir, 'backups', backup))], [[], sealsIn(bank.file)]);
+  // A night that does not work: a yellow line, and the bank opens anyway
+  moveNights(bank, 1);
+  rmSync(join(bank.dir, 'backups'), { recursive: true });
+  bank.db.exec("CREATE TRIGGER no_night BEFORE INSERT ON nights BEGIN SELECT RAISE(ABORT, 'no night today'); END");
+  assert.match(await start(), /no night today[\s\S]*The check of today did not work[\s\S]*The bank is open/);
+  rmSync(join(bank.dir, 'backups'), { recursive: true });
+  damage(bank, 'money_requests');
+  const damaged = await start();
+  assert.match(damaged, /The bank is damaged[\s\S]*The bank stays closed/);
+  assert.doesNotMatch(damaged, /runs as process/);
 });

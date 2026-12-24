@@ -1,30 +1,24 @@
+import { books } from './books.mjs';
 import { checkDebt, checkLog } from './check-log.mjs';
-import { isDamaged } from './damaged.mjs';
-import { db } from './db.mjs';
+import { isDamaged, isTooBig } from './damaged.mjs';
+import { atOneMoment, readAll as read } from './db.mjs';
 import { exchanged } from './exchange.mjs';
 import { checkSeals } from './seal.mjs';
 import { checkTerm } from './term-deposits.mjs';
 
 // Everything at once, for npm run check and the staff page: every account and loan with its log, every exchange with
 // its rate, every withdrawal with its end, every time deposit with the transfer that filled it,
-// and the seals of all nights. checked: how many accounts.
-// All of it reads the bank of ONE moment. Otherwise a payment in between would look like a mistake
-export function checkAllAccounts() {
-  db.exec('BEGIN');
-  try {
-    return lookAtEverything();
-  } finally {
-    if (db.isTransaction) db.exec('ROLLBACK'); // only read, so there is nothing to save
-  }
-}
+// the bank's own books and the seals of all nights. checked: how many accounts
+export const checkAllAccounts = () => atOneMoment(lookAtEverything);
 
-// Somebody may have written a number into the file that JavaScript can't count with. Then .all() would stop the whole
-// check, so everything is read as BigInt, and what fits becomes a normal number again
-function read(sql) {
-  const statement = db.prepare(sql);
-  statement.setReadBigInts(true);
-  const small = (value) => (typeof value === 'bigint' && Number.isSafeInteger(Number(value)) ? Number(value) : value);
-  return statement.all().map((row) => Object.fromEntries(Object.entries(row).map(([name, value]) => [name, small(value)])));
+// The same money counted twice, once as what the bank has and once as what it won and lost
+function wrongBooks() {
+  try {
+    return books().filter((book) => !book.fits).map((book) => `the ${book.currency} book: it does not fit, a balance or a loan was changed by hand`);
+  } catch (error) {
+    if (!isTooBig(error)) throw error;
+    return ['the books: a number in them is too big to be real'];
+  }
 }
 
 function lookAtEverything() {
@@ -56,7 +50,7 @@ function lookAtEverything() {
     WHERE (state = 'jammed') <> (back.id IS NOT NULL) OR back.amount <> out.amount OR back.account_id <> out.account_id
   `), wrongWithdrawal);
   look('time deposit', read('SELECT account_id AS id, * FROM term_deposits'), checkTerm);
-  wrong.push(...checkSeals());
+  wrong.push(...wrongBooks(), ...checkSeals());
   return { checked: accounts.length, wrong };
 }
 

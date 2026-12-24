@@ -41,4 +41,4 @@ CREATE TABLE staff_checks
 );
 CREATE TRIGGER staff_checks_no_update BEFORE UPDATE ON staff_checks BEGIN SELECT RAISE(ABORT, 'logs are never changed'); END;
 CREATE TRIGGER staff_checks_no_delete BEFORE DELETE ON staff_checks BEGIN SELECT RAISE(ABORT, 'logs are never deleted'); END;
-INSERT INTO staff_checks (log_id, fine) SELECT id, 1 FROM staff_log;
+INSERT INTO staff_checks (log_id, fine) SELECT id, 1 FROM staff_log WHERE what <> 'bank restored';

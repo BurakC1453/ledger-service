@@ -3,7 +3,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { backupFolder, isDaily } from './backup.mjs';
-import { db, file } from './db.mjs';
+import { db, file, readAll } from './db.mjs';
 
 // A seal over the logs. The check adds up every account, but somebody who changes an old line AND the balance leaves no mistake
 // to find. So every night gets a fingerprint of all movements since the night before, and of the seal before.
@@ -26,16 +26,16 @@ export function sealOf(night, bookRows, before, from) {
   return hash.digest('hex');
 }
 
-export const booksOf = (day) => db.prepare('SELECT currency, has, owes, own FROM night_books WHERE day = ? ORDER BY currency').all(day);
+export const booksOf = (day) => readAll('SELECT currency, has, owes, own FROM night_books WHERE day = ? ORDER BY currency', day);
 
 // Every seal again. Gives back what is wrong, as text
 export function checkSeals() {
   const wrong = [];
   let [before, from] = ['', 0];
-  const nights = db.prepare('SELECT * FROM nights ORDER BY id').all();
+  const nights = readAll('SELECT * FROM nights ORDER BY id');
   for (const night of nights) {
     if (sealOf(night, booksOf(night.day), before, from) !== night.seal) {
-      wrong.push(`night ${night.day}: the seal is broken. Somebody changed the movements ${from + 1} to ${night.up_to}, or this night itself`);
+      wrong.push(`night ${night.day}: the seal is broken. Somebody changed the movements ${BigInt(from) + 1n} to ${night.up_to}, or this night itself`);
     }
     [before, from] = [night.seal, night.up_to];
   }

@@ -1,5 +1,5 @@
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 const KEEP = 14; // so many daily backups stay. All others are never deleted by the bank
@@ -22,10 +22,13 @@ export const isDaily = (name) => /^bank-[\d-]{10}_[\d-]{8}-daily(-\d+)?\.db$/.te
 const dailyOf = (file) => (existsSync(backupFolder(file)) ? readdirSync(backupFolder(file)) : []).filter(isDaily).sort();
 const localToday = () => new Date().toLocaleDateString('sv-SE');
 export const hasDailyBackup = (file) => dailyOf(file).some((name) => name.startsWith(`bank-${localToday()}_`));
+// time: like in the names of the backups, '2026-12-24_10-00-00', the clock of this computer
+export const hasDailyBackupSince = (file, time) => dailyOf(file).some((name) => name.slice(5, 24) >= time);
 
-// One backup a day is enough. Gives back its name, or undefined if today has one already or nobody is in the bank yet
-export function dailyBackup(file) {
-  if (hasDailyBackup(file)) return undefined;
+// Gives back its name, or undefined if isEnough says that there is one already, or nobody is in the bank yet.
+// Without isEnough: one a day is enough
+export function dailyBackup(file, isEnough = () => hasDailyBackup(file)) {
+  if (isEnough()) return undefined;
   const db = new DatabaseSync(file, { timeout: 5000 });
   const { n } = db.prepare('SELECT COUNT(*) AS n FROM users').get();
   db.close();
@@ -34,7 +37,8 @@ export function dailyBackup(file) {
   const folder = backupFolder(file);
   mkdirSync(folder, { recursive: true });
   const lock = join(folder, 'daily.lock');
-  if (existsSync(lock) && Date.now() - statSync(lock).mtimeMs > LOCK_MS) rmSync(lock, { force: true });
+  // Old, or from a clock that was far ahead: it would block every backup until that day comes
+  if (existsSync(lock) && Math.abs(Date.now() - statSync(lock).mtimeMs) > LOCK_MS) rmSync(lock, { force: true });
   try {
     closeSync(openSync(lock, 'wx'));
   } catch (error) {
@@ -42,10 +46,11 @@ export function dailyBackup(file) {
     throw error;
   }
   try {
-    if (hasDailyBackup(file)) return undefined;
+    if (isEnough()) return undefined;
     const copy = makeBackup(file, 'daily');
-    // Only now, when the new one is good
-    for (const name of dailyOf(file).slice(0, -KEEP)) rmSync(join(folder, name));
+    // Only now, when the new one is good. The new one stays also when a clock that is behind sorts it first
+    const older = dailyOf(file).filter((name) => name !== basename(copy));
+    for (const name of older.slice(0, -(KEEP - 1))) rmSync(join(folder, name));
     return copy;
   } finally {
     rmSync(lock, { force: true });

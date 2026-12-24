@@ -2,16 +2,22 @@ import { db } from './db.mjs';
 
 // Every movement of money gets the next number, deposits, withdrawals, transfers, interest, exchanges and loans in one line.
 // The clock can't do this: two movements can happen in the same millisecond. Use it inside change()
-export function nextNumber() {
-  return db.prepare(`
-    SELECT 1 + MAX(
-      (SELECT COALESCE(MAX(number), 0) FROM entries),
-      (SELECT COALESCE(MAX(number), 0) FROM transfers),
-      (SELECT COALESCE(MAX(number), 0) FROM interest),
-      (SELECT COALESCE(MAX(number), 0) FROM exchanges),
-      (SELECT COALESCE(MAX(number), 0) FROM loan_moves)
-    ) AS number
-  `).get().number;
+const NEXT = `
+  SELECT 1 + MAX(
+    (SELECT COALESCE(MAX(number), 0) FROM entries),
+    (SELECT COALESCE(MAX(number), 0) FROM transfers),
+    (SELECT COALESCE(MAX(number), 0) FROM interest),
+    (SELECT COALESCE(MAX(number), 0) FROM exchanges),
+    (SELECT COALESCE(MAX(number), 0) FROM loan_moves)
+  ) AS number
+`;
+export const nextNumber = () => db.prepare(NEXT).get().number;
+
+// For the night, which must happen also when somebody made a number too big: the same as a BigInt
+export function nextNumberAsItIs() {
+  const statement = db.prepare(NEXT);
+  statement.setReadBigInts(true);
+  return statement.get().number;
 }
 
 // Adds up everything that ever happened on the account. It must be exactly the balance.

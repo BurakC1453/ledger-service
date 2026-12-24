@@ -23,6 +23,12 @@ async function showOverview() {
     // Work first: what waits for the staff. A click opens that page
     const work = (label, count, section) => el('button', { type: 'button', class: `tile ${count > 0 ? 'todo' : ''}`, onclick: () => (section === 'overview' ? document.getElementById('checks-part').scrollIntoView() : open(section)) },
       el('span', { class: 'label' }, label), el('span', { class: 'value' }, count), el('span', { class: 'note' }, count > 0 ? 'waiting for you' : 'nothing to do'));
+    // A damaged bank: nothing on this page can be believed, only that it is damaged
+    if (bank.customers === undefined) {
+      for (const id of ['totals', 'chart']) document.getElementById(id).replaceChildren();
+      document.getElementById('work').replaceChildren(nightTile(bank.night));
+      return;
+    }
     document.getElementById('work').replaceChildren(
       work('Money on hold', bank.waiting, 'hold'),
       work('Four eyes', bank.toLook, 'overview'),
@@ -33,7 +39,8 @@ async function showOverview() {
     const tile = (label, value, note) => el('div', { class: 'tile' }, el('div', { class: 'label' }, label), el('div', { class: 'value' }, value), el('div', { class: 'note plain' }, note));
     document.getElementById('totals').replaceChildren(
       tile('Customers', bank.customers, `${bank.accounts} open accounts · ${bank.atms} ATMs`),
-      tile('Lent to customers', amountText(bank.lent.amount, 'TRY'), `${bank.lent.n} open ${bank.lent.n === 1 ? 'loan' : 'loans'} · ${bank.lent.late} late`),
+      bank.broken ? tile('The sums of money', 'Look at this', 'A number is too big to be real. Press "Check every account"')
+        : tile('Lent to customers', amountText(bank.lent.amount, 'TRY'), `${bank.lent.n} open ${bank.lent.n === 1 ? 'loan' : 'loans'} · ${bank.lent.late} late`),
       ...bank.totals.map((t) => tile(`All ${t.currency} together`, amountText(t.balance, t.currency), `${t.accounts} ${t.accounts === 1 ? 'account' : 'accounts'} · ${amountText(t.interest, t.currency)} interest paid`)));
     dayChart(document.getElementById('chart'), { today: bank.today, rows: bank.days, series: [{ key: 'movements', name: 'Movements' }], text: String });
   } catch (error) {
@@ -41,9 +48,20 @@ async function showOverview() {
   }
 }
 
-// The last night: silence is a bad sign too, so an old one is not "all right"
+// What is wrong with the last night, undefined = nothing. The worst first
+function nightProblem(night) {
+  if (night.damaged) return 'The bank is damaged. Close it and go back to a backup';
+  if (night.failed) return 'It did not work. Look at the black window';
+  if (night.day === null) return 'Not checked yet';
+  // Silence is a bad sign too, so an old night is not "all right"
+  if (!night.isToday) return `Last time on ${dayText(night.day)}`;
+  if (night.wrong > 0) return `${night.wrong} wrong: ${night.firstWrong}`;
+  if (night.backup === false) return 'No backup today';
+  return undefined;
+}
+
 function nightTile(night) {
-  const problem = night.day === null ? 'Not checked yet' : !night.isToday ? `Last time on ${dayText(night.day)}` : night.wrong > 0 ? `${night.wrong} wrong: ${night.firstWrong}` : night.backup === false ? 'No backup today' : undefined;
+  const problem = nightProblem(night);
   return el('div', { class: `tile ${problem ? 'todo' : ''}`, id: 'night' }, el('div', { class: 'label' }, 'Last night'), el('div', { class: 'value' }, problem ? 'Look at this' : 'All right'),
     el('div', { class: 'note plain' }, problem ?? `${night.checked} accounts checked, 0 wrong${night.backup ? ', backup made' : ''}`));
 }
@@ -52,7 +70,8 @@ function nightTile(night) {
 
 async function showBooks() {
   try {
-    const { books, together, since } = await ask('GET', '/staff/books');
+    const { books, together, since, broken } = await ask('GET', '/staff/books');
+    if (broken) return document.getElementById('books').replaceChildren(el('p', { class: 'hold' }, broken));
     const line = (label, key, kind = '') => ({ label, key, kind });
     const lines = [
       line('Cash', 'cash'), line('Lent to customers', 'lent'), line('The bank has', 'has', 'strong'),

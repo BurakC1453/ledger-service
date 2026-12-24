@@ -89,16 +89,17 @@ if (-not (Test-Path (Join-Path $root "node_modules\express\package.json"))) {
 & node tools/build-db.mjs --if-missing
 if ($LASTEXITCODE -ne 0) { Stop-Here "The bank could not be built (see above)." }
 
-# One backup a day, the last 14 stay. If it doesn't work, the bank still opens. The test bank needs none
-if ($env:TEST_BANK -ne "1") {
-    & node tools/backup.mjs --daily
-    if ($LASTEXITCODE -eq 2) { Stop-Here "The bank stays closed." }
-    if ($LASTEXITCODE -ne 0) { Say "Today's backup did not work (see above). The bank opens anyway." Yellow }
-}
-
 # An older bank gets the new tables, after a backup. Nothing in it is lost
 & node tools/upgrade-db.mjs
 if ($LASTEXITCODE -ne 0) { Stop-Here "The bank could not be upgraded (see above). Nothing was changed." }
+
+# The night: the check, the books, the seal and today's backup, with that seal in it. A damaged bank stays closed,
+# after any other mistake it opens anyway. The test bank needs none
+if ($env:TEST_BANK -ne "1") {
+    & node tools/night.mjs
+    if ($LASTEXITCODE -eq 2) { Stop-Here "The bank stays closed." }
+    if ($LASTEXITCODE -ne 0) { Say "The check of today did not work (see above). The bank opens anyway." Yellow }
+}
 
 # The test bank (test-bank.bat) gets made-up people, once
 if ($env:TEST_BANK -eq "1") {

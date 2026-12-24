@@ -1,3 +1,4 @@
+import { tooBig } from './damaged.mjs';
 import { db } from './db.mjs';
 import { exchanged } from './exchange.mjs';
 
@@ -36,7 +37,10 @@ function bookOf(currency) {
   const own = has - owes;
   // The same number a second time, from what the bank won and lost. If the two are different, a balance or a loan was changed by hand
   const why = start + counted + loanInterest - interestPaid + exchangedIn - exchangedOut;
-  return { currency, cash, lent, has, balances, hold, owes, own, start, counted, loanInterest, interestPaid, exchanged: exchangedIn - exchangedOut, fits: own === why };
+  const book = { currency, cash, lent, has, balances, hold, owes, own, start, counted, loanInterest, interestPaid, exchanged: exchangedIn - exchangedOut };
+  // Two numbers that can each be counted may not be countable together
+  if ([why, ...Object.values(book).slice(1)].some((number) => !Number.isSafeInteger(number))) throw tooBig();
+  return { ...book, fits: own === why };
 }
 
 // All books in one number, in lira: what the bank would have after exchanging everything back at its own rates of now.
