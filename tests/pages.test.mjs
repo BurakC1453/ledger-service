@@ -1,0 +1,263 @@
+// The pages in a real browser: the Edge that is already on the computer, without a window. Nothing is installed.
+// It talks to Edge the way the developer tools do. No Edge (or Chrome) on the computer: these tests are skipped
+
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, test } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { PASSWORD, startBank } from './bank.mjs';
+
+const browserFile = [
+  process.env.BROWSER_FILE,
+  ...['ProgramFiles(x86)', 'ProgramFiles', 'LOCALAPPDATA'].flatMap((name) => (process.env[name] === undefined ? []
+    : [join(process.env[name], 'Microsoft', 'Edge', 'Application', 'msedge.exe'), join(process.env[name], 'Google', 'Chrome', 'Application', 'chrome.exe')])),
+  '/usr/bin/microsoft-edge', '/usr/bin/google-chrome', '/usr/bin/chromium',
+].find((file) => file !== undefined && existsSync(file));
+const skip = browserFile === undefined ? 'there is no Edge or Chrome on this computer' : false;
+
+let edge;
+let folder;
+let socket;
+let lastId = 0;
+const answers = new Map();
+let events = [];
+
+function command(method, params = {}, sessionId = undefined) {
+  const id = ++lastId;
+  socket.send(JSON.stringify({ id, method, params, sessionId }));
+  return new Promise((resolve, reject) => { answers.set(id, { resolve, reject }); });
+}
+
+before(async () => {
+  if (skip) return;
+  folder = mkdtempSync(join(tmpdir(), 'bank-pages-')); // its own empty profile, not the one of the person at this computer
+  edge = spawn(browserFile, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${folder}`, '--no-first-run', '--disable-gpu', '--disable-extensions', 'about:blank']);
+  const address = await new Promise((resolve, reject) => {
+    let text = '';
+    edge.stderr.on('data', (part) => {
+      text += part;
+      const found = /ws:\/\/\S+/.exec(text);
+      if (found !== null) resolve(found[0]);
+    });
+    edge.on('close', () => reject(new Error(`the browser did not start: ${text}`)));
+  });
+  socket = new WebSocket(address);
+  await once(socket, 'open');
+  socket.addEventListener('message', ({ data }) => {
+    const message = JSON.parse(data);
+    if (message.id === undefined) return events.push(message);
+    const { resolve, reject } = answers.get(message.id);
+    answers.delete(message.id);
+    if (message.error) reject(new Error(message.error.message));
+    else resolve(message.result);
+  });
+});
+
+after(async () => {
+  if (edge === undefined) return;
+  const ended = once(edge, 'close');
+  await command('Browser.close').catch(() => {});
+  await ended;
+  rmSync(folder, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
+});
+
+// One window with its own login. Every error of the page is collected
+async function openPage(url) {
+  const { browserContextId } = await command('Target.createBrowserContext');
+  const { targetId } = await command('Target.createTarget', { url: 'about:blank', browserContextId });
+  const { sessionId } = await command('Target.attachToTarget', { targetId, flatten: true });
+  for (const domain of ['Page', 'Runtime', 'Log']) await command(`${domain}.enable`, {}, sessionId);
+  await command('Page.navigate', { url }, sessionId);
+  const page = {
+    // Runs one line in the page and gives back what it is
+    run: async (expression) => {
+      const { result, exceptionDetails } = await command('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, sessionId);
+      if (exceptionDetails !== undefined) throw new Error(`${expression}: ${exceptionDetails.exception?.description ?? exceptionDetails.text}`);
+      return result.value;
+    },
+    // Waits until it is true. The page may be on its way to another address meanwhile
+    until: async (expression) => {
+      const end = Date.now() + 15_000;
+      while (Date.now() < end) {
+        if (await page.run(`Boolean(${expression})`).catch(() => false)) return;
+        await sleep(50);
+      }
+      throw new Error(`this never became true: ${expression}\nThe page says: ${(await page.run('document.body.innerText')).slice(0, 1500)}`);
+    },
+    size: (width, height = 800) => command('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }, sessionId),
+    // Like a person: a real key press and real letters, not only a changed value
+    type: async (selector, text) => {
+      await page.run(`document.querySelector(${JSON.stringify(selector)}).select()`);
+      await page.run(`document.querySelector(${JSON.stringify(selector)}).focus()`);
+      await command('Input.insertText', { text }, sessionId);
+    },
+    key: async (key, code) => {
+      for (const type of ['rawKeyDown', 'char', 'keyUp']) await command('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: code, text: type === 'char' && key === 'Enter' ? '\r' : undefined }, sessionId);
+    },
+    press: async (text, inside = 'body') => {
+      const button = `[...document.querySelectorAll(${JSON.stringify(`${inside} button`)})].find((b) => b.offsetParent !== null && !b.disabled && b.textContent.trim() === ${JSON.stringify(text)})`;
+      await page.until(button);
+      await page.run(`{ const b = ${button}; b.focus(); b.click(); }`);
+    },
+    errors: () => events.filter((event) => event.sessionId === sessionId).flatMap(({ method, params }) => {
+      if (method === 'Runtime.exceptionThrown') return [params.exceptionDetails.exception?.description ?? params.exceptionDetails.text];
+      // A refused message (403, 409) is an answer, not a mistake of the page
+      if (method === 'Log.entryAdded' && params.entry.level === 'error' && params.entry.source !== 'network') return [params.entry.text];
+      return [];
+    }),
+    close: () => command('Target.disposeBrowserContext', { browserContextId }),
+  };
+  await page.until("document.readyState === 'complete' && document.body !== null");
+  return page;
+}
+
+function pageTest(name, options, run) {
+  if (run === undefined) [options, run] = [{}, options];
+  test(name, { timeout: 90_000, skip }, async () => {
+    const bank = await startBank(options);
+    events = [];
+    let page;
+    try {
+      page = await openPage(bank.url);
+      await run(bank, page);
+      assert.deepEqual(page.errors(), []);
+      assert.equal(bank.errors, '');
+    } finally {
+      await page?.close().catch(() => {});
+      await bank.stop();
+    }
+  });
+}
+
+async function logIn(page, username, password) {
+  await page.type('#login-form [name=username]', username);
+  await page.type('#login-form [name=password]', password);
+  await page.key('Enter', 13);
+}
+// What a screen reader would read aloud: a place with role="status" that has a text and is on the screen
+const spoken = "[...document.querySelectorAll('[role=status]')].filter((p) => p.offsetParent !== null).map((p) => p.innerText.trim()).join('|')";
+
+pageTest('a customer logs in with the keyboard and sends money', async (bank, page) => {
+  const ali = await bank.customer('ali', 100_000);
+  const ayse = await bank.customer('ayse');
+  await logIn(page, 'ali', 'wrong-password');
+  await page.until(`${spoken} !== ''`);
+  await logIn(page, 'ali', PASSWORD);
+  await page.until("location.pathname === '/customer.html' && document.querySelector('#totals .value') !== null");
+  await page.run("location.hash = '#/send'");
+  await page.until("document.querySelector('#send-form [name=from]').options.length > 0");
+  await page.type('#send-form [name=to]', String(ayse.accountId));
+  await page.type('#send-form [name=amount]', '250,50');
+  await page.press('Continue', '#send-form');
+  await page.until("document.querySelector('dialog[open]') !== null");
+  assert.equal(bank.balance(ayse), 0, 'nothing leaves before the yes');
+  // Escape is a no, and the focus is back where it was
+  await page.key('Escape', 27);
+  await page.until("document.querySelector('dialog') === null");
+  assert.equal(await page.run('document.activeElement.textContent.trim()'), 'Continue');
+  // The Cancel button too: the browser does that only for a window that was really closed
+  await page.press('Continue', '#send-form');
+  await page.press('Cancel', 'dialog');
+  await page.until("document.querySelector('dialog') === null");
+  assert.equal(await page.run('document.activeElement.textContent.trim()'), 'Continue');
+  assert.equal(bank.balance(ayse), 0);
+  await page.press('Continue', '#send-form');
+  await page.until("document.querySelector('dialog[open] .primary') !== null");
+  // Two clicks at once
+  await page.run("{ const yes = document.querySelector('dialog .primary'); yes.click(); yes.click(); }");
+  await page.until(`${spoken}.includes('250,50')`);
+  assert.deepEqual([bank.balance(ali), bank.balance(ayse)], [74_950, 25_050]);
+});
+
+pageTest('the staff counts an ATM in one form, and a typing mistake loses nothing', async (bank, page) => {
+  const can = await bank.staff('can', 'Can Demir');
+  const ali = await bank.customer('ali', 190_050);
+  await logIn(page, 'can', can.password);
+  await page.until("location.pathname === '/staff.html'");
+  await page.run("location.hash = '#/atms'");
+  await page.press('Count the cash');
+  await page.until("document.querySelectorAll('dialog label').length === 4");
+  assert.equal(await page.run("document.querySelector('dialog').innerText.includes('1.900,50')"), false, 'the form shows what should be inside');
+  assert.equal(await page.run("[...document.querySelectorAll('dialog input')].map((input) => input.value).join('')"), '', 'nothing is typed already');
+  // The place for messages is there before the message, or a screen reader may miss it
+  assert.equal(await page.run("document.querySelectorAll('dialog [role=status]').length"), 1);
+  await page.type('dialog [name=counted]', '1900,50');
+  await page.type('dialog [name=leftInside]', 'x');
+  await page.type('dialog [name=password]', can.password);
+  await page.press('Save the count', 'dialog');
+  await page.until(`${spoken}.includes('write the amounts')`);
+  await page.type('dialog [name=leftInside]', '500');
+  await page.type('dialog [name=password]', 'wrong-password');
+  await page.press('Save the count', 'dialog');
+  await page.until(`${spoken}.includes('password')`);
+  assert.equal(await page.run("document.querySelector('dialog [name=counted]').value"), '1900,50');
+  await page.type('dialog [name=password]', can.password);
+  await page.press('Save the count', 'dialog');
+  await page.until(`${spoken}.includes('nothing missing')`);
+  assert.deepEqual({ ...bank.db.prepare('SELECT counted, left_inside FROM atm_counts').get() }, { counted: 190_050, left_inside: 50_000 });
+
+  // Somebody uses the machine while the form is open: the count is refused and the page is loaded again
+  await page.press('Count the cash');
+  await page.until("document.querySelector('dialog[open]') !== null");
+  await bank.cash('deposits', ali, 1000);
+  for (const [name, text] of [['counted', '500'], ['leftInside', '500'], ['password', can.password]]) await page.type(`dialog [name=${name}]`, text);
+  await page.press('Save the count', 'dialog');
+  await page.until(`document.querySelector('dialog') === null && ${spoken}.includes('meanwhile')`);
+  assert.equal(bank.db.prepare('SELECT COUNT(*) AS n FROM atm_counts').get().n, 1);
+});
+
+pageTest('every page of the staff and of a customer opens without an error', async (bank, page) => {
+  const zeynep = await bank.boss();
+  await bank.customer('ali', 100_000);
+  const walk = async () => {
+    const sections = await page.run("[...new Set([...document.querySelectorAll('[data-section]')].map((b) => b.dataset.section))]");
+    assert.ok(sections.length >= 5);
+    for (const name of sections) {
+      await page.run(`location.hash = ${JSON.stringify(`#/${name}`)}`);
+      await page.until(`document.getElementById(${JSON.stringify(name)}).hidden === false`);
+      await sleep(150); // its messages to the bank
+      assert.doesNotMatch(await page.run('document.body.innerText'), /undefined|\bnull\b|NaN|\[object/, name);
+    }
+  };
+  await logIn(page, 'zeynep', zeynep.password);
+  await page.until("location.pathname === '/staff.html'");
+  await walk();
+  await page.press('Log out');
+  await page.until("location.pathname === '/' && document.querySelector('#login-form') !== null");
+  await logIn(page, 'ali', PASSWORD);
+  await page.until("location.pathname === '/customer.html'");
+  await walk();
+});
+
+pageTest('nothing is cut off, on a big screen, a small one and a phone', { fill: true }, async (bank, page) => {
+  const problems = [];
+  const walk = async () => {
+    const sections = await page.run("[...new Set([...document.querySelectorAll('[data-section]')].map((b) => b.dataset.section))]");
+    for (const width of [1366, 1280, 1210, 1120, 1010, 900, 780, 390]) {
+      await page.size(width);
+      for (const name of sections) {
+        await page.run(`location.hash = ${JSON.stringify(`#/${name}`)}`);
+        await page.until(`document.getElementById(${JSON.stringify(name)}).hidden === false`);
+        await sleep(100);
+        // How many pixels are too wide: of the whole page, and on a big screen of a table in its box
+        const [whole, inTable] = await page.run(`[document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          Math.max(0, ...[...document.querySelectorAll('main .table-box')].filter((b) => b.offsetParent !== null).map((b) => b.scrollWidth - b.clientWidth))]`);
+        if (whole > 0) problems.push(`${name} at ${width}: ${whole} too wide`);
+        if (inTable > 0 && width >= 1280) problems.push(`${name} at ${width}: a table is ${inTable} too wide`);
+      }
+    }
+  };
+  await logIn(page, 'zeynep', '1234');
+  await page.until("location.pathname === '/staff.html'");
+  await walk();
+  await page.run("document.getElementById('log-out').click()");
+  await page.until("location.pathname === '/' && document.querySelector('#login-form') !== null");
+  await logIn(page, 'ali', '1234');
+  await page.until("location.pathname === '/customer.html'");
+  await walk();
+  assert.deepEqual(problems, []);
+});

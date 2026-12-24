@@ -9,6 +9,8 @@ Double clicks, power cuts, two people taking the last 100 lira at the same momen
 
 > Not a real bank. All money is made up, and the server only answers the computer it runs on.
 
+![The first page of a customer: the balance, and what came in and went out](pictures/customer.png)
+
 ## Try it
 
 You need Windows for the double-click files. They check your computer and ask before they install Node.js.
@@ -19,10 +21,22 @@ You need Windows for the double-click files. They check your computer and ask be
 
 | Login | Who |
 |---|---|
-| `ali`, `ayse`, `mehmet` | customers |
+| `ali`, `ayse`, `mehmet`, `kerem` | customers |
 | `elektrik` | a company that gets bills paid |
 | `zeynep` | staff, and a boss |
 | `can` | staff |
+
+### Catch the cheating boss
+
+There is a crime in the test bank. The boss `zeynep` set up a second ATM, and a friend got money that nobody ever put in. Every balance fits its log, so the check finds nothing. Can you prove it?
+
+1. Log in as `can` and press **Check every account** on the overview: 0 wrong.
+2. Open **Investigations**: somebody put in 55.000 lira within a day, at one machine.
+3. Open **ATMs** and count that machine. You open it and find 5.000 lira: type `5000` in both fields. The bank says how much is missing.
+4. Log in as `zeynep` and try to count the same machine, or to close the investigation. The bank refuses: whoever set up a machine can't check it.
+5. Still as `zeynep`, look at the staff log on the overview: it says who added the machine and who counted it.
+
+![Can counted the machine: 50.000 lira are missing](pictures/caught.png)
 
 For an empty bank of your own, double-click **`start.bat`** and join as a customer. The first staff login is made on the command line:
 
@@ -97,8 +111,9 @@ A transfer goes through these checks, and all of it is saved together or not at 
 npm test
 ```
 
-More than 200 tests attack the bank: the same payment sent many times at once, four servers on one database, guessed passwords, foreign accounts, broken messages, a changed database file.
-They only use temporary banks, never your own, and take about two minutes.
+About 300 tests attack the bank: the same payment sent many times at once, four servers on one database, guessed passwords, foreign accounts, broken messages, a changed database file.
+Four more open the pages in a real browser (Edge or Chrome, if there is one) and use them like a person.
+They only use temporary banks, never your own, and take a few minutes.
 
 The newer rules were also taken out one at a time, to see that a test really notices.
 
@@ -110,7 +125,8 @@ The newer rules were also taken out one at a time, to see that a test really not
 | `web/` | the pages for customers and staff |
 | `db/` | `schema.sql` with all tables, and the upgrades for older banks |
 | `tools/` | commands for the staff, backups, building and upgrading the bank |
-| `tests/` | the attacks |
+| `tests/` | the attacks, and the tests of the pages |
+| `pictures/` | the pictures on this page, made with the test bank |
 
 Some useful commands:
 

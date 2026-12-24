@@ -18,8 +18,8 @@
 
     <!-- Logging in, for everybody: the bank knows who is staff -->
     <div id="login-part">
-      <div id="test-bank" class="message hold" hidden>This is the TEST bank. No real money.<br>Customers: ali, ayse, mehmet, elektrik (a company)<br>Staff: zeynep (a boss), can<br>Every password is 1234</div>
-      <div class="message-place"></div>
+      <div id="test-bank" class="message hold" hidden>This is the TEST bank. No real money.<br>Customers: ali, ayse, mehmet, kerem, elektrik (a company)<br>Staff: zeynep (a boss), can<br>Every password is 1234</div>
+      <div class="message-place" role="status"></div>
 
       <form id="login-form">
         <label>Username <input name="username" autocomplete="username" required maxlength="20"></label>
@@ -34,7 +34,7 @@
     <!-- Joining: takes the place of the login form, customers only -->
     <div id="join-part" hidden>
       <h2 class="center">Join the bank</h2>
-      <div class="message-place"></div>
+      <div class="message-place" role="status"></div>
       <form id="join-form">
         <label>Username <small>3 to 20 English letters or numbers, nobody else sees it</small>
           <input name="username" autocomplete="username" required maxlength="20"></label>

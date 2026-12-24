@@ -131,6 +131,7 @@ tbody tr:last-child td { border-bottom: 0; }
 tbody tr:hover td { background: rgb(139 124 246 / 0.05); }
 th.num, td.num { text-align: right; }
 td.end { text-align: right; white-space: nowrap; }
+td.end > .muted { white-space: normal; } /* a sentence instead of buttons */
 .amount { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
 .amount.in { color: var(--good); }
 .amount.out { color: var(--bad); }
@@ -349,7 +350,17 @@ form.inline { align-items: flex-end; }
 .note-text { overflow-wrap: anywhere; font-style: italic; }
 
 /* A middle-sized window: the menu keeps its words, the icons go */
-@media (max-width: 1100px) and (min-width: 761px) {
+/* The staff has one page more in the menu, so it gets narrow earlier */
+@media (max-width: 1340px) and (min-width: 1201px) {
+  .staff .topbar { gap: 1rem; }
+  .staff .topbar nav .icon, .staff .who .badge { display: none; }
+}
+@media (max-width: 1000px) and (min-width: 761px) {
+  .topbar .who .round span { display: none; }
+  .topbar .brand { font-size: 0; gap: 0; } /* only the logo */
+  .topbar .brand .logo { font-size: 1.1rem; }
+}
+@media (max-width: 1200px) and (min-width: 761px) {
   .topbar { gap: 1rem; padding: 0 1rem; }
   .topbar nav .icon, .topbar .who .badge { display: none; }
   .topbar nav button { padding: 0 0.6rem; }

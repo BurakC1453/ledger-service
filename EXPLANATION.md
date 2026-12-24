@@ -132,16 +132,18 @@ There is one login page for everybody. The bank looks in its own table who you a
 | `web/style.css` | colors and sizes, also for a phone | |
 | `db/schema.sql` | every table of the database, with comments | you know SQL a bit already |
 | `tests/attack.test.mjs` | all the attacks. Their names read like a list of rules | you want to know if a rule is really tested |
+| `tests/pages.test.mjs` | opens the pages in a real browser and uses them | you change something in `web/` |
 | `README.md` | the short version: what the bank can do and how to start it | you want an overview |
 
-About 3700 lines are the server, 2300 the pages, and 4100 the tests. The tests are the biggest part, and that's normal for a bank.
+About 5200 lines are the server and its commands, 3400 the pages, and 6100 the tests. The tests are the biggest part, and that's normal for a bank.
 
 ## 8. How we know that it works
 
 1. **Attacks.** The rules about money and logins have tests that try to break them. A test starts a small bank with made-up people, attacks it, and looks at the money afterwards. The real bank is never used.
 2. **Breaking the rules on purpose.** A test that always says "fine" is worthless. So a rule is taken out of a copy of the bank, to see if a test notices.
-   If none does, the test was too weak and gets stronger. This was done with 422 places.
-3. **Looking at it.** Some mistakes no test can see, for example a black QR code on a dark page. So the pages are also opened and clicked through.
+   If none does, the test was too weak and gets stronger. This was done with more than 600 places.
+3. **Using the pages (#69).** A test opens them in the browser that is already on the computer, types, clicks twice and presses Escape. It also looks if something is cut off, on eight sizes of screen.
+4. **Looking at it.** Some mistakes no test can see, for example a black QR code on a dark page. So the pages are also opened and clicked through.
 
 What this does **not** prove: that there are no mistakes left. Tests only find what somebody thought of. One problem with the ATM was only found by a person using it.
 
@@ -200,7 +202,7 @@ The dangerous part isn't the customer, it's the staff: whoever can give out a ne
 | the new password only opens the page for choosing an own one | after that the staff doesn't know it any more |
 | it works for 24 hours. For 24 hours no money can go to somebody else or out of an ATM, and nobody can ask for a loan | the real customer has a day to notice |
 | the name of the staff member stays in a log, and the customer is told | nobody can do it secretly |
-| for 30 days the same staff member can't say yes to a loan for this customer (#64) | they could log in as the customer, borrow 25.000 and say yes to themselves |
+| for 30 days the same staff member can't say yes to a loan for this customer (#64) | they could log in as the customer, borrow 25.000 and say yes to themselves. A bank with only one staff member is not protected from this: nobody else could ever say yes |
 
 ## Sending money
 
@@ -388,6 +390,9 @@ If more money comes in while somebody looks at an investigation, closing it is r
 | after 5 quiet minutes the page leaves by itself | no balance stays on the screen of somebody who walked away |
 | after a lost answer the page repeats the same receipt number | pressing the button again must not pay twice |
 
+**Windows and messages (#69).** Counting an ATM is one form. After a wrong password it stays open with everything that was typed, because counting a machine twice is a lot of work.
+Messages are marked for screen readers, and after a window closes, the keyboard is back on the button that opened it.
+
 **On a small screen (#22)** the same pages change their shape: the menu moves to the bottom, and a table row becomes a card. A separate app would be a second place where a mistake with money can hide.
 There is no offline mode, because an old balance is worse than none.
 
@@ -466,6 +471,7 @@ Some mistakes that attacking the bank brought to light. They are all fixed.
 | one staff member could give a customer a new password, borrow 25.000 in their name and say yes | the money was gone, and every number looked right |
 | a typing mistake in an exchange rate couldn't be corrected once somebody had used it | 48 days with a wrong rate |
 | two people counted the same cash, and both counts were saved | the second one said "too much" for ever |
+| on a middle-sized screen "Log out" was cut off for the staff | somebody walks away without logging out |
 | a test tried to pay from a friend's account that was empty | it failed for the wrong reason, so it proved nothing |
 
 The last one is a mistake in a test. That's why the newer rules are also taken out on purpose, one at a time: a test that can't fail is worth nothing.

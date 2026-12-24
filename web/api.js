@@ -180,42 +180,62 @@ export function table(rows, columns, empty = 'Nothing here yet.', look = '') {
     el('tbody', {}, rows.map((row) => el('tr', {}, columns.map(([header, cell, kind]) => el('td', { class: kind, 'data-label': header }, cell(row))))))));
 }
 
-// A short message at the top of a section: kind = 'good' or 'bad'
+// A short message at the top of a section: kind = 'good' or 'bad'. role="status": a screen reader reads it aloud
 export function say(place, text, kind = 'bad') {
+  place.setAttribute('role', 'status');
   place.replaceChildren(text ? el('p', { class: `message ${kind}` }, text) : '');
 }
 
-// "Are you sure?" in the bank's own look. true only after the yes button; Escape and Cancel are no
-export function sure(title, lines = [], yes = 'Yes', danger = false) {
+// A window in the middle of the screen. fill(answer) gives its content, answer(value) closes it.
+// Escape and the back gesture of a phone give cancelled. Afterwards the focus is back on the button that opened it
+function dialog(title, cancelled, fill) {
   return new Promise((resolve) => {
-    const answer = (yesOrNo) => { box.remove(); resolve(yesOrNo); };
-    const box = el('dialog', { class: 'card' },
-      el('h2', {}, title),
-      lines.map((line) => (Array.isArray(line) ? el('p', { class: 'pair' }, el('span', { class: 'muted' }, line[0]), el('strong', {}, line[1])) : el('p', {}, line))),
-      el('div', { class: 'buttons' },
-        el('button', { type: 'button', onclick: () => answer(false) }, 'Cancel'),
-        el('button', { type: 'button', class: danger ? 'danger' : 'primary', onclick: () => answer(true) }, yes)));
-    box.addEventListener('close', () => answer(false)); // Escape, or the back gesture of a phone
+    const answer = (value) => {
+      if (box.open) box.close();
+      box.remove();
+      resolve(value);
+    };
+    const box = el('dialog', { class: 'card', 'aria-label': title });
+    box.append(...fill(answer));
+    box.addEventListener('close', () => answer(cancelled));
     document.body.append(box);
     box.showModal();
+    box.querySelector('input')?.select();
   });
 }
 
+// "Are you sure?" in the bank's own look. true only after the yes button; Escape and Cancel are no
+export const sure = (title, lines = [], yes = 'Yes', danger = false) => dialog(title, false, (answer) => [
+  el('h2', {}, title),
+  ...lines.map((line) => (Array.isArray(line) ? el('p', { class: 'pair' }, el('span', { class: 'muted' }, line[0]), el('strong', {}, line[1])) : el('p', {}, line))),
+  el('div', { class: 'buttons' },
+    el('button', { type: 'button', onclick: () => answer(false) }, 'Cancel'),
+    el('button', { type: 'button', class: danger ? 'danger' : 'primary', onclick: () => answer(true) }, yes))]);
+
+// Asks for several things at once. fields: [[label, input or select], ...]. null = Cancel.
+// send(values): gives back undefined when it's done, or what is wrong. Then the window stays open with everything that was typed
+export const askForm = (title, fields, yes, send = () => undefined) => dialog(title, null, (answer) => {
+  const problem = el('div', { role: 'status' });
+  const button = el('button', { type: 'submit', class: 'primary' }, yes);
+  const submit = async (event) => {
+    event.preventDefault();
+    const values = fields.map(([, input]) => input.value);
+    button.disabled = true; // a double click is one answer
+    const wrong = await send(values);
+    button.disabled = false;
+    if (wrong === undefined) answer(values);
+    else say(problem, wrong);
+  };
+  return [el('form', { onsubmit: submit },
+    el('h2', {}, title), problem, fields.map(([label, input]) => el('label', {}, label, input)),
+    el('div', { class: 'buttons' }, el('button', { type: 'button', onclick: () => answer(null) }, 'Cancel'), button))];
+});
+
 // Asks for one line of text. null = Cancel. more: { type: 'password', yes: 'Unfreeze' } for other questions
-export function askText(title, label, value = '', { maxlength = 30, type = 'text', inputmode, yes = 'Save' } = {}) {
-  return new Promise((resolve) => {
-    const answer = (text) => { box.remove(); resolve(text); };
-    const input = el('input', { name: 'text', type, inputmode, value, maxlength, autocomplete: type === 'password' ? 'current-password' : 'off' });
-    const box = el('dialog', { class: 'card' }, el('form', { onsubmit: (event) => { event.preventDefault(); answer(input.value); } },
-      el('h2', {}, title), el('label', {}, label, input),
-      el('div', { class: 'buttons' },
-        el('button', { type: 'button', onclick: () => answer(null) }, 'Cancel'),
-        el('button', { type: 'submit', class: 'primary' }, yes))));
-    box.addEventListener('close', () => answer(null));
-    document.body.append(box);
-    box.showModal();
-    input.select();
-  });
+export async function askText(title, label, value = '', { maxlength = 30, type = 'text', inputmode, yes = 'Save' } = {}) {
+  const input = el('input', { name: 'text', type, inputmode, value, maxlength, autocomplete: type === 'password' ? 'current-password' : 'off' });
+  const values = await askForm(title, [[label, input]], yes);
+  return values === null ? null : values[0];
 }
 
 // The bank wants the password: asks for it in the middle of the screen

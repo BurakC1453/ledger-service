@@ -18,10 +18,12 @@ if (db.prepare('SELECT 1 FROM users UNION ALL SELECT 1 FROM atms LIMIT 1').get()
 // Only a bank that was empty gets the mark of a test bank
 db.exec(`PRAGMA application_id = ${TEST_BANK_MARK}`);
 const { addAtm } = await import('../src/atm.mjs');
+const { countAtm, seenNow } = await import('../src/atm-count.mjs');
 const { addCompany } = await import('../src/bills.mjs');
 const { setBoss } = await import('../src/boss.mjs');
 const { nextNumber } = await import('../src/check-log.mjs');
 const { checkAllAccounts } = await import('../src/check-all.mjs');
+const { deposit } = await import('../src/deposit.mjs');
 const { createUser } = await import('../src/create-user.mjs');
 const { setRate } = await import('../src/exchange.mjs');
 const { askLoan } = await import('../src/loans.mjs');
@@ -31,13 +33,15 @@ const { hashPassword } = await import('../src/password.mjs');
 const { addStaff } = await import('../src/staff.mjs');
 const { openTerm } = await import('../src/term-deposits.mjs');
 const { transfer } = await import('../src/transfer.mjs');
+const { withdraw } = await import('../src/withdraw.mjs');
 
 // The people. They get a good password first, like everybody, and then the easy one
 const good = randomUUID();
 const [ali, ayse, mehmet] = [await createUser('ali', good, 'Ali Yılmaz'), await createUser('ayse', good, 'Ayşe Demir'), await createUser('mehmet', good, 'Mehmet Öztürk')];
 const power = await createUser('elektrik', good, 'Ankara Elektrik');
+const kerem = await createUser('kerem', good, 'Kerem Şahin');
 const zeynep = (await addStaff('zeynep', 'Zeynep Kaya')).userId;
-await addStaff('can', 'Can Demir');
+const can = (await addStaff('can', 'Can Demir')).userId;
 await setBoss('zeynep', true);
 const easy = await hashPassword(PASSWORD);
 await change(() => db.prepare('UPDATE users SET password_hash = ?').run(easy));
@@ -93,6 +97,17 @@ await openTerm(mehmet, { fromId: mehmetLira, amount: 100_000, months: 6, shownBa
 await writeToBank(ayse, 'Merhaba, when is the bank open on Saturday?');
 await askLoan(mehmet, { accountId: mehmetLira, amount: 4_000_000, months: 12 });
 
+// Work for the staff: 200 lira were missing at the last count, and a power cut left a withdrawal on hold
+const inside = db.prepare("SELECT SUM(CASE type WHEN 'withdrawal' THEN -amount ELSE amount END) AS cash FROM entries WHERE atm_id = ?").get(atmId).cash;
+await countAtm(atmId, { currency: 'TRY', counted: inside - 20_000, leftInside: inside - 20_000, seen: seenNow(atmId) }, can);
+await withdraw(ali, aliLira, 30_000, atmId, randomUUID(), true);
+
+// A crime to solve (README, "Catch the cheating boss"): the boss set up a machine and a friend "put in" 55 000 there.
+// Only 5000 of it are real cash. Every number in the bank fits together, so only counting finds it
+const { atmId: secondAtm } = await addAtm('Ulus Çarşı', zeynep);
+const keremLira = await openAccount(kerem, 'TRY');
+for (let i = 0; i < 11; i++) await deposit(kerem, keremLira, 500_000, secondAtm, randomUUID());
+
 const { checked, wrong } = checkAllAccounts();
 if (wrong.length > 0) throw new Error(`the test bank is wrong: ${wrong.join(', ')}`);
-console.log(`The test bank is ready: ${checked} accounts. Customers ali, ayse, mehmet, and the company elektrik. Staff zeynep (a boss) and can. Every password is ${PASSWORD}`);
+console.log(`The test bank is ready: ${checked} accounts. Customers ali, ayse, mehmet, kerem, and the company elektrik. Staff zeynep (a boss) and can. Every password is ${PASSWORD}`);

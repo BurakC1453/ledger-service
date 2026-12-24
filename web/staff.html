@@ -33,7 +33,7 @@
   <main>
     <section id="overview" hidden>
       <div class="page-head"><div><h1>Overview</h1><p class="muted">The whole bank at a glance.</p></div></div>
-      <div class="message-place"></div>
+      <div class="message-place" role="status"></div>
       <div id="work" class="tiles"></div>
       <div id="totals" class="tiles"></div>
       <div class="card">
@@ -45,7 +45,7 @@
           <div><h2>Check the logs</h2><p class="muted">Adds up the log of every account. It must be exactly its balance.</p></div>
           <button type="button" id="check-button">Check every account</button>
         </div>
-        <div id="check-result"></div>
+        <div id="check-result" role="status"></div>
       </div>
       <h2>Exchange rates</h2>
       <div class="card">
@@ -70,7 +70,7 @@
       <div class="page-head">
         <div><h1>Accounts</h1><p class="muted">Every customer account, and who is who behind every name.</p></div>
       </div>
-      <div class="message-place"></div>
+      <div class="message-place" role="status"></div>
       <form id="search-form" class="inline">
         <input name="search" placeholder="account number, name or username" maxlength="50">
         <button type="submit" class="primary">Search</button>
@@ -86,7 +86,7 @@
 
     <section id="messages" hidden>
       <div class="page-head"><div><h1>Messages</h1><p class="muted">What customers wrote to the bank. Who waits longest is at the top.</p></div></div>
-      <div class="message-place"></div>
+      <div class="message-place" role="status"></div>
       <div id="message-list"></div>
       <div id="conversation"></div>
     </section>
@@ -95,7 +95,7 @@
       <div class="page-head">
         <div><h1>Loans</h1><p class="muted">Who asks for one, and who still owes something. Who waits longest is at the top. All loans you say yes to in 30 days may be 25.000 together, above that a boss decides.</p></div>
       </div>
-      <div class="message-place"></div>
+      <div class="message-place" role="status"></div>
       <h2>Waiting for an answer</h2>
       <div id="loans-waiting"></div>
       <h2>Open loans</h2>
@@ -106,7 +106,7 @@
       <div class="page-head">
         <div><h1>Money on hold</h1><p class="muted">The ATM never said if the cash came out. Open the machine and look if this cash is still inside, then decide. After that somebody else counts the machine.</p></div>
       </div>
-      <div class="message-place"></div>
+      <div class="message-place" role="status"></div>
       <div id="hold-list"></div>
     </section>
 
@@ -114,7 +114,7 @@
       <div class="page-head">
         <div><h1>Investigations</h1><p class="muted">20 deposits in 30 minutes, or 50.000 in 24 hours. Where did the money come from? The customer was not told.</p></div>
       </div>
-      <div class="message-place"></div>
+      <div class="message-place" role="status"></div>
       <div id="investigation-list"></div>
     </section>
 
@@ -126,7 +126,7 @@
           <button type="submit" class="primary">Add an ATM</button>
         </form>
       </div>
-      <div class="message-place"></div>
+      <div class="message-place" role="status"></div>
       <div id="new-atm"></div>
       <div id="this-atm"></div>
       <div id="atm-list"></div>
@@ -134,7 +134,7 @@
 
     <section id="profile" hidden>
       <div class="page-head"><div><h1>Profile</h1><p class="muted">Your password, and where you are logged in.</p></div></div>
-      <div class="message-place"></div>
+      <div class="message-place" role="status"></div>
       <div id="profile-part"></div>
     </section>
   </main>

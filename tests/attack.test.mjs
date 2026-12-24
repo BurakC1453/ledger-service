@@ -3270,15 +3270,15 @@ attack('the test bank is filled once, everything in it is right, and the real ba
   // Without the sign of the test bank, nothing happens
   await assert.rejects(bank.tool('fill-test-bank', { BANK_DB: file, TEST_BANK: '' }), /only for the test bank/);
   await assert.rejects(bank.tool('fill-test-bank', { BANK_DB: '', TEST_BANK: '1' }), /only for the test bank/);
-  assert.match(await bank.tool('fill-test-bank', env), /The test bank is ready: 7 accounts/);
+  assert.match(await bank.tool('fill-test-bank', env), /The test bank is ready: 8 accounts/);
   const db = new DatabaseSync(file, { readOnly: true });
   const count = () => ['users', 'accounts', 'transfers', 'entries', 'loans'].map((table) => db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n);
   const before = count();
-  assert.deepEqual(before, [6, 7, 11, 7, 1]);
+  assert.deepEqual(before, [7, 8, 11, 19, 1]);
   assert.match(await bank.tool('fill-test-bank', env), /already has people in it/);
   assert.deepEqual(count(), before);
   db.close();
-  assert.match(await bank.tool('check', env), /7 accounts/);
+  assert.match(await bank.tool('check', env), /8 accounts/);
   // A bank with people in it is never filled, whatever it's called
   const ali = await bank.customer('ali', 1000);
   assert.match(await bank.tool('fill-test-bank', { BANK_DB: bank.file, TEST_BANK: '1' }), /already has people in it/);
@@ -3290,13 +3290,13 @@ attack('the test bank is filled once, everything in it is right, and the real ba
 attack('the people in the test bank can log in with 1234, and see what is prepared for them', { fill: true }, async (bank) => {
   assert.deepEqual((await get(bank, '/bank')).body, { test: true });
   const login = async (username) => (await bank.login(username, '1234')).body;
-  for (const username of ['ali', 'ayse', 'mehmet']) assert.equal((await login(username)).role, 'customer');
+  for (const username of ['ali', 'ayse', 'mehmet', 'kerem']) assert.equal((await login(username)).role, 'customer');
   const { token, role } = await login('zeynep');
   assert.equal(role, 'staff');
   assert.equal((await get(bank, '/staff/log', token)).status, 200, 'zeynep is a boss');
   assert.equal((await get(bank, '/staff/log', (await login('can')).token)).status, 403);
   assert.equal((await get(bank, '/staff/loans', token)).body.length, 1);
-  assert.deepEqual((await get(bank, '/staff/check', token)).body, { checked: 7, wrong: [] });
+  assert.deepEqual((await get(bank, '/staff/check', token)).body, { checked: 8, wrong: [] });
   // Somebody new still needs a good password
   assert.equal((await bank.send('POST', '/users', { body: { username: 'veli', name: 'Veli Kaya', password: '1234' } })).status, 400);
 });
@@ -5665,4 +5665,27 @@ attack('payments during a check never look like a mistake', { servers: 4 }, asyn
   }
   assert.deepEqual(answers.flatMap((answer) => answer.wrong), []);
   assert.equal(answers.length, 60);
+});
+
+// ---------- Case 70: the crime in the test bank ----------
+
+attack('the cheating boss of the test bank can be caught in the steps of the README', { fill: true }, async (bank) => {
+  const login = async (username) => ({ username, password: '1234', token: (await bank.login(username, '1234')).body.token });
+  const [can, zeynep] = [await login('can'), await login('zeynep')];
+  assert.deepEqual((await get(bank, '/staff/check', can.token)).body.wrong, []);
+  const [found1, ...others] = await openOnes(bank, can);
+  assert.deepEqual([found1.username, others.length], ['kerem', 0]);
+  assert.match(found1.totals, /^TRY 55000\.00$/);
+  const atms = (await get(bank, '/staff/atms', can.token)).body;
+  const second = atms.find((atm) => atm.place === 'Ulus Çarşı').id;
+  assert.equal(String(found1.atms), String(second));
+  const body = { counted: 500_000, leftInside: 500_000 };
+  assert.equal((await countIt(bank, zeynep, second, body)).status, 403);
+  assert.equal((await finishCase(bank, zeynep, found1.id)).status, 403);
+  assert.deepEqual(await found(countIt(bank, can, second, body)), [5_500_000, 500_000, -5_000_000]);
+  const log = (await staffLog(bank, zeynep)).map(([who, what]) => `${who}: ${what}`);
+  for (const line of ['zeynep: ATM added', 'can: ATM counted']) assert.ok(log.includes(line), `${line} is missing in ${log}`);
+  // The other work that waits: money on hold, only for Can, and the bad count of the first machine
+  assert.deepEqual([(await onHold(bank, can)).map((row) => row.mayDecide), (await onHold(bank, zeynep)).map((row) => row.mayDecide)], [[true], [false]]);
+  assert.deepEqual(atms.find((atm) => atm.id !== second).counts.map((c) => c.difference), [-20_000]);
 });
