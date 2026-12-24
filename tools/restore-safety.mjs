@@ -4,26 +4,35 @@
 
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
+import { basename } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 const NOT_COMPARED = 'Nothing could be compared with the bank of today.\nBefore you open the bank, look at the ATMs and the staff: somebody who was locked out may be back.';
 
 // Gives back the lines to print. copyFile: the backup that is about to take its place. todayFile: the bank of
-// today, or null if there is none. backupName: for the staff log
-export function keepLockedOut(copyFile, todayFile, backupName) {
+// today, or null if there is none. backupName: for the staff log. others: newer backups, tried in this order
+// if there is no bank of today or it can't be read. After a power cut in the middle of a restore, the first one IS the bank of today
+export function keepLockedOut(copyFile, todayFile, backupName, others = []) {
   const copy = new DatabaseSync(copyFile);
-  let today;
   try {
     copy.exec('PRAGMA journal_mode = DELETE'); // everything stays in the one file that takes the bank's place
-    try {
-      if (todayFile === null || !existsSync(todayFile)) return notCompared(copy, backupName);
-      today = new DatabaseSync(todayFile, { readOnly: true });
-      return inOneStep(copy, () => compare(copy, today, backupName)) ?? notCompared(copy, backupName);
-    } catch (error) {
-      return [...notCompared(copy, backupName), `(${error.message})`];
+    const problems = [];
+    for (const file of [todayFile, ...others]) {
+      if (file === null || !existsSync(file)) continue;
+      const instead = file === todayFile ? undefined : basename(file);
+      let today;
+      try {
+        today = new DatabaseSync(file, { readOnly: true });
+        const lines = inOneStep(copy, () => compare(copy, today, backupName, instead));
+        if (lines !== undefined) return lines;
+      } catch (error) {
+        problems.push(`(${error.message})`);
+      } finally {
+        today?.close();
+      }
     }
+    return [...notCompared(copy, backupName), ...problems.slice(0, 1)];
   } finally {
-    today?.close();
     copy.close();
   }
 }
@@ -67,8 +76,9 @@ function log(copy, detail) {
   if (has(copy, 'staff_log')) copy.prepare("INSERT INTO staff_log (staff_id, what, detail) VALUES (NULL, 'bank restored', ?)").run(detail.slice(0, 200));
 }
 
-// undefined = the bank of today has none of these people, it is another bank
-function compare(copy, today, backupName) {
+// undefined = the bank of today has none of these people, it is another bank.
+// instead: the name of a newer backup, if that is what we compare with
+function compare(copy, today, backupName, instead) {
   // The same person or machine: not only the same number, an emptied bank gives the numbers out again
   const same = (a, b) => b !== undefined && a.created_date === b.created_date;
   const todayUsers = new Map(rows(today, 'users').map((user) => [user.id, user]));
@@ -118,10 +128,15 @@ function compare(copy, today, backupName) {
   // Without any boss row the old rule holds: everybody on the staff may do a boss's work
   const noBoss = has(copy, 'bosses') && rows(copy, 'bosses').length === 0 && rows(today, 'bosses').length > 0;
   endLogins(copy);
+  const rates = stopOldRates(copy, today);
   const lost = onlyToday(copy, today);
-  log(copy, `${backupName}: ${closed.length} closed, ${passwords} new passwords, ${atmKeys.length} ATM keys, ${notBoss.length} no boss, ${frozen.accounts.length} frozen, ${companies.length} companies, ${orders} orders, ${limits} limits, ${lost} movements lost`);
+  const actions = actionsOnlyToday(copy, today);
+  const where = instead ?? 'the bank of before';
+  if (instead !== undefined) log(copy, `${backupName}: compared with ${instead}, not with the bank of today`);
+  log(copy, `${backupName}: ${closed.length} closed, ${passwords} new passwords, ${atmKeys.length} ATM keys, ${notBoss.length} no boss, ${frozen.accounts.length} frozen, ${companies.length} companies, ${orders} orders, ${limits} limits, ${lost} movements lost, ${actions} staff actions lost`);
 
   return [
+    instead !== undefined && `There was no good bank of today. The newest backup was used to see who is locked out: ${instead}`,
     closed.length > 0 && `Closed again: ${closed.join(', ')}`,
     notBoss.length > 0 && `No boss any more: ${notBoss.join(', ')}`,
     frozen.accounts.length > 0 && `Frozen again: account ${frozen.accounts.join(', ')}`,
@@ -133,28 +148,40 @@ function compare(copy, today, backupName) {
     lockedPasswords.length > 0 && `Needs a new password from the staff (who gave the last one is not in the backup): ${lockedPasswords.join(', ')}`,
     ...atmKeys.map((id) => `ATM ${id} needs a new key`),
     frozen.tooOld > 0 && `The backup is too old to remember frozen accounts. Freeze them again after the upgrade: ${frozen.tooOld}`,
-    lost > 0 && `${lost} ${lost === 1 ? 'movement is' : 'movements are'} only in the bank of before.`,
+    ...rates.map(({ currency, stopped }) => (stopped
+      ? `Exchanging ${currency} is stopped, the rate in the backup is not the one of today. A boss sets the new one, or: npm run rate set ${currency} <buy> <sell> <username>`
+      : `The backup has an old rate for ${currency}. Set the new one before somebody uses it`)),
+    lost > 0 && `${lost} ${lost === 1 ? 'movement is' : 'movements are'} only in ${where}.`,
+    actions > 0 && `${actions} ${actions === 1 ? 'line' : 'lines'} of the staff log ${actions === 1 ? 'is' : 'are'} only in ${where}.`,
+    instead !== undefined && 'Somebody who was locked out after that backup may be back: look at the ATMs and the staff before you open the bank.',
   ].filter(Boolean);
 }
 
 // A password from the staff only works until the customer has chosen an own one. The row that says so comes along,
-// or it would work without being changed. false = it can't come along, the staff member is not in the backup
+// or it would work without being changed. A finished one comes along too: the bank still looks at who gave it (30 days,
+// see password-reset.mjs). false = it can't come along, the staff member is not in the backup
+const RESET_DAYS = 30;
+const FRESH_HOURS = 24; // so long the bank is careful with somebody who got a new password. Without the row it wouldn't be
 function keepResets(copy, today, userId) {
   if (!has(copy, 'password_resets') || !has(today, 'password_resets')) return true;
-  const waiting = today.prepare('SELECT * FROM password_resets WHERE user_id = ? AND changed = 0 ORDER BY id').all(userId);
-  // An own password of today: an old row of the backup must not say that it has run out
-  if (waiting.length === 0) {
-    copy.prepare('UPDATE password_resets SET changed = 1 WHERE user_id = ?').run(userId);
-    return true;
-  }
+  const resets = today.prepare(`
+    SELECT *, created_date > datetime('now', '-${FRESH_HOURS} hours') AS fresh FROM password_resets
+    WHERE user_id = ? AND (changed = 0 OR created_date > datetime('now', '-${RESET_DAYS} days')) ORDER BY id
+  `).all(userId);
   const shared = columns(copy, 'password_resets').filter((name) => name !== 'id' && columns(today, 'password_resets').includes(name));
-  const known = copy.prepare('SELECT 1 FROM password_resets WHERE user_id = ? AND staff_id = ? AND created_date = ? AND changed = 0');
+  const known = copy.prepare('SELECT 1 FROM password_resets WHERE user_id = ? AND staff_id = ? AND created_date = ?');
   const staff = copy.prepare('SELECT 1 FROM users WHERE id = ? AND username = ? AND created_date = ?');
   const staffToday = today.prepare('SELECT id, username, created_date FROM users WHERE id = ?');
   const add = copy.prepare(`INSERT INTO password_resets (${shared}) VALUES (${shared.map(() => '?')})`);
-  for (const row of waiting) {
-    const { id, username, created_date: created } = staffToday.get(row.staff_id);
-    if (staff.get(id, username, created) === undefined) return false;
+  const unknown = ({ staff_id: staffId }) => {
+    const { id, username, created_date: created } = staffToday.get(staffId);
+    return staff.get(id, username, created) === undefined;
+  };
+  if (resets.some((row) => (row.changed === 0 || row.fresh === 1) && unknown(row))) return false;
+  // An own password of today: an old row of the backup must not say that it has run out
+  if (!resets.some((row) => row.changed === 0)) copy.prepare('UPDATE password_resets SET changed = 1 WHERE user_id = ?').run(userId);
+  for (const row of resets) {
+    if (unknown(row)) continue;
     if (known.get(row.user_id, row.staff_id, row.created_date) === undefined) add.run(...shared.map((name) => row[name]));
   }
   return true;
@@ -219,6 +246,30 @@ function keepLimits(copy, today, people) {
     ON CONFLICT (user_id, currency) DO UPDATE SET amount = excluded.amount WHERE excluded.amount < amount
   `);
   return rows(today, 'daily_limits').filter((row) => known.has(row.user_id) && keep.run(row.user_id, row.currency, row.amount).changes === 1).length;
+}
+
+// The rate of the backup is from another day, or it was a wrong one that was stopped since then: nobody exchanges with it
+function stopOldRates(copy, today) {
+  const newest = (db, currency) => (has(db, 'exchange_rates') ? db.prepare('SELECT * FROM exchange_rates WHERE currency = ? ORDER BY id DESC LIMIT 1').get(currency) : undefined);
+  const isStopped = (db, rate) => has(db, 'exchange_stops') && db.prepare('SELECT 1 FROM exchange_stops WHERE rate_id = ?').get(rate.id) !== undefined;
+  const found = [];
+  for (const currency of ['USD', 'EUR']) {
+    const [before, now] = [newest(copy, currency), newest(today, currency)];
+    if (before === undefined || now === undefined || isStopped(copy, before)) continue;
+    const sameRate = before.id === now.id && before.created_date === now.created_date && before.buy === now.buy && before.sell === now.sell;
+    if (sameRate && !isStopped(today, now)) continue;
+    const stopped = has(copy, 'exchange_stops');
+    if (stopped) copy.prepare('INSERT INTO exchange_stops (rate_id, staff_id) VALUES (?, NULL)').run(before.id);
+    found.push({ currency, stopped });
+  }
+  return found;
+}
+
+// What the staff did since the backup. Who did it can only be read in the bank of before
+function actionsOnlyToday(copy, today) {
+  const line = (row) => JSON.stringify([row.id, row.staff_id, row.what, row.created_date]);
+  const known = new Set(rows(copy, 'staff_log').map(line));
+  return rows(today, 'staff_log').filter((row) => !known.has(line(row))).length;
 }
 
 // How many movements of money the bank of today has and the backup doesn't

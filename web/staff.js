@@ -368,7 +368,7 @@ async function showHold() {
       ['ATM', (w) => person(`ATM ${w.atm_id}`, w.place)],
       ['Account', (w) => `No. ${w.account_id}`],
       ['Amount', (w) => el('span', { class: 'amount hold' }, amountText(w.amount, w.currency)), 'num'],
-      ['', (w) => (!w.mayDecide ? el('span', { class: 'muted' }, 'You set up this ATM, somebody else has to decide') : el('div', { class: 'buttons' },
+      ['', (w) => (!w.mayDecide ? el('span', { class: 'muted' }, `You set up this ATM, somebody else has to decide. On the server: npm run atm paid ${w.id} or npm run atm jammed ${w.id}`) : el('div', { class: 'buttons' },
         el('button', { type: 'button', class: 'small', onclick: () => decide(w, 'paid') }, 'The cash came out'),
         el('button', { type: 'button', class: 'small danger', onclick: () => decide(w, 'jammed') }, 'Still inside: give it back'))), 'end'],
     ], 'Nothing is on hold.'));
@@ -407,7 +407,7 @@ async function showInvestigations() {
       ['Money', (i) => i.totals],
       ['ATMs', (i) => i.atms],
       ['', () => stateBadge('open')],
-      ['', (i) => (i.mayClose ? el('button', { type: 'button', class: 'small', onclick: () => finish(i) }, 'Done') : el('span', { class: 'muted' }, 'You set up this ATM, somebody else has to close this')), 'end'],
+      ['', (i) => (i.mayClose ? el('button', { type: 'button', class: 'small', onclick: () => finish(i) }, 'Done') : el('span', { class: 'muted' }, `You set up this ATM, somebody else has to close this. On the server: npm run investigate done ${i.id}`)), 'end'],
     ], 'No open investigations.'));
   } catch (error) {
     say(messageOf('investigations'), error.message);
@@ -449,8 +449,8 @@ const countLines = (atm) => el('span', {},
     movedText(count),
     count.first && count.difference > 0 && el('span', { class: 'sub' }, FIRST_COUNT))),
   atm.counts.length === 0 && !atm.pleaseCount && el('span', { class: 'muted' }, '–'),
-  !atm.mayCount && el('span', { class: 'sub' }, 'You set up this ATM, somebody else has to count it'),
-  atm.mayCount && atm.cantCount.length > 0 && el('span', { class: 'sub' }, `You decided about money on hold here, somebody else has to count ${atm.cantCount.join(', ')}`));
+  !atm.mayCount && el('span', { class: 'sub' }, `You set up this ATM, somebody else has to count it. On the server: npm run atm count ${atm.id} TRY <counted> <left inside>`),
+  atm.mayCount && atm.cantCount.length > 0 && el('span', { class: 'sub' }, `You decided about money on hold here, somebody else has to count ${atm.cantCount.join(', ')}. On the server: npm run atm count ${atm.id} ${atm.cantCount[0]} <counted> <left inside>`));
 
 // The expected sum is not shown here: whoever counts shouldn't just copy it.
 // atm.seen: if cash moved since this page was loaded, the bank refuses and we load it again
@@ -571,7 +571,7 @@ document.getElementById('check-button').addEventListener('click', async () => {
   try {
     const { checked, wrong } = await ask('GET', '/staff/check');
     place.replaceChildren(
-      el('p', { class: `message ${wrong.length === 0 ? 'good' : 'bad'}` }, `${checked} accounts checked, ${wrong.length} wrong. Every loan was checked too.`),
+      el('p', { class: `message ${wrong.length === 0 ? 'good' : 'bad'}` }, `${checked} accounts checked, ${wrong.length} wrong. Every loan, exchange and withdrawal was checked too.`),
       ...wrong.map((line) => el('p', { class: 'message bad' }, line)));
   } catch (error) {
     say(place, error.message);

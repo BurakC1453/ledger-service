@@ -4,6 +4,7 @@
 
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { DAMAGED, isDamaged } from '../src/damaged.mjs';
 
 const root = join(import.meta.dirname, '..');
 const NEEDED_NODE = 24; // the bank is tested on Node.js 26
@@ -50,8 +51,16 @@ if (process.argv[2] !== 'node') {
     missing('there is no bank yet (db/bank.db)', 'node tools/build-db.mjs --if-missing (start.bat does it)');
   } else if (sqlite !== undefined) {
     const db = new sqlite.DatabaseSync(file, { readOnly: true });
-    const { user_version: version } = db.prepare('PRAGMA user_version').get();
-    if (version !== TABLES_VERSION) {
+    let version;
+    try {
+      // An empty file has no tables at all
+      version = db.prepare('SELECT COUNT(*) AS n FROM sqlite_schema').get().n === 0 ? undefined : db.prepare('PRAGMA user_version').get().user_version;
+    } catch (error) {
+      if (!isDamaged(error)) throw error;
+    }
+    if (version === undefined) {
+      missing('the bank can not be read', DAMAGED);
+    } else if (version !== TABLES_VERSION) {
       missing(`the bank has old tables (version ${version}, needs ${TABLES_VERSION})`, version >= CAN_UPGRADE_FROM && version < TABLES_VERSION
         ? 'node tools/upgrade-db.mjs (start.bat does it, nothing is lost)' : 'double-click db\\reset-db.bat (it EMPTIES the bank)');
     } else {

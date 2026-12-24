@@ -95,7 +95,10 @@ try {
 // 3. What was locked out since the backup stays locked out. This changes only the copy
 let kept;
 try {
-  kept = keepLockedOut(fresh, before ? old : null, chosen);
+  // If today's bank is gone or broken (a power cut in the middle of a restore): the other backups, newest first, but none older than the chosen one
+  const second = (name) => name.slice(0, 'bank-2026-12-22_10-00-00'.length);
+  const others = backups.filter((name) => name !== chosen && second(name) >= second(chosen)).map((name) => join(folder, name));
+  kept = keepLockedOut(fresh, before ? old : null, chosen, others);
 } catch (error) {
   kept = [`Nothing could be compared with the bank of today: ${error.message}\nBefore you open the bank, look at the ATMs and the staff.`];
 }

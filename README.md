@@ -28,7 +28,11 @@ For an empty bank of your own, double-click **`start.bat`** and join as a custom
 
 ```powershell
 npm run staff add <username> <name>
+npm run staff boss <username>
 ```
+
+The second line makes them a boss: only a boss can add an ATM and set the first exchange rate.
+Then log in as staff, open **ATMs**, add one and choose **Use this computer**. Now customers can put in cash on their ATM page.
 
 On another system, with Node.js 24 or newer (only tested on Windows):
 
@@ -52,8 +56,8 @@ Then open http://127.0.0.1:3000.
 **Staff**
 - find customers and accounts, answer messages, decide about loans
 - money on hold after an ATM problem, investigations of unusual deposits, counting the cash in an ATM
-- set exchange rates; a boss can also turn a computer into an ATM
-- a boss also sees a log of everything the staff did, even who looked at which account
+- set exchange rates and stop a wrong one; a boss can also turn a computer into an ATM
+- a boss also sees a log of what the staff did, even who opened which account
 
 The pages also fit a phone screen.
 
@@ -112,10 +116,11 @@ Some useful commands:
 
 | Command | What it does |
 |---|---|
-| `npm run check` | compares every balance and every loan with its log |
+| `npm run check` | compares every balance and every loan with its log, every exchange with its rate, and looks if the money of every jammed withdrawal came back |
 | `npm run backup` | makes a copy of the bank, also while it's open. `start.bat` makes one a day by itself |
 | `npm run restore` | goes back to a backup. The bank must be closed, the one of today is kept too, and what was locked out since then stays locked out |
 | `npm run staff boss <username>` | makes a staff member a boss |
+| `npm run rate set <USD or EUR> <buy> <sell> <username>` | sets an exchange rate, also after a typing mistake |
 | `npm run atm add <place>` | adds an ATM and shows its key once |
 | `npm run atm count <number> TRY <counted> <left inside>` | compares the real cash in an ATM with what the bank expects |
 
@@ -123,6 +128,7 @@ Some useful commands:
 
 - **It's not for the internet.** The server only answers `127.0.0.1`. A test version for phones on a home Wi-Fi is in the code, encrypted but switched off.
 - **Whoever can edit the database file can cheat.** A changed balance is noticed, but a changed balance with a matching false log line isn't.
+- **A dishonest boss can cheat for a while.** Everything is written down and somebody else has to count the cash, but a person has to read it.
 - **Payments on a later day only run while the bank is running.**
 - **Interest, loans and foreign money come from nowhere.** A real bank has its own money, this one only writes it down.
 

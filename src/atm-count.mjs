@@ -56,9 +56,10 @@ export async function countAtm(atmId, { currency, counted, leftInside, seen }, s
 
   return change(() => {
     if (db.prepare('SELECT 1 FROM atms WHERE id = ?').get(atmId) === undefined) throw new BankError('ATM not found');
-    if (staffId !== null && setUpThisAtm(staffId, atmId)) throw new BankError('you set up this ATM, so somebody else has to count it', 403);
+    const onServer = `On the server: npm run atm count ${atmId} ${currency} <counted> <left inside>`;
+    if (staffId !== null && setUpThisAtm(staffId, atmId)) throw new BankError(`you set up this ATM, so somebody else has to count it. ${onServer}`, 403);
     if (staffId !== null && decidedOnHold(staffId, atmId, currency)) {
-      throw new BankError('you decided about money on hold in this ATM, so somebody else has to count it', 403);
+      throw new BankError(`you decided about money on hold in this ATM, so somebody else has to count it. ${onServer}`, 403);
     }
     const upTo = lastEntry(atmId);
     if (staffId !== null && seen !== seenNow(atmId)) throw new BankError('somebody used or counted this ATM meanwhile, please look at the last count and count again', 409);

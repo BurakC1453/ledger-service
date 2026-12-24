@@ -2,7 +2,7 @@
 //   npm run atm add Kizilay      installs a machine and shows its key once
 //   npm run atm close 1          closes a stolen or broken machine
 //   npm run atm waiting          withdrawals on hold: the ATM never said if the cash came out
-//   npm run atm paid 7           you counted the machine: the cash of withdrawal 7 came out
+//   npm run atm paid 7           you looked into the machine: the cash of withdrawal 7 came out
 //   npm run atm jammed 7         the cash is still inside: the customer gets the money back
 //   npm run atm count 1 TRY 1900.00 500.00   you counted the cash of ATM 1: 1900.00 was inside, 500.00 stays inside
 

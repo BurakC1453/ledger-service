@@ -171,7 +171,7 @@ export function openInvestigations(staffId = null) {
 // It always works, or a bank with one staff member could never finish
 export async function closeInvestigation(id, staffId = null, seen = undefined) {
   await change(() => {
-    if (staffId !== null && setUpTheAtm(staffId, id)) throw new BankError('you set up this ATM, so somebody else has to close this investigation', 403);
+    if (staffId !== null && setUpTheAtm(staffId, id)) throw new BankError(`you set up this ATM, so somebody else has to close this investigation. On the server: npm run investigate done ${id}`, 403);
     const closed = db.prepare(`
       UPDATE investigations SET state = 'closed', closed_date = strftime('%Y-%m-%d %H:%M:%f', 'now') WHERE id = ? AND state = 'open' RETURNING user_id
     `).get(id);

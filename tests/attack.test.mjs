@@ -1894,7 +1894,7 @@ attack('an upgrade that changes old data is undone', async (bank) => {
   const { db, file } = await oldBank(bank);
   // A copy of the upgrade program, with a mistake in it: everybody gets 1 kuruş
   for (const folder of ['tools', 'src', 'db', 'db/upgrades']) mkdirSync(join(bank.dir, 'copy', folder), { recursive: true });
-  for (const name of ['tools/upgrade-db.mjs', 'src/backup.mjs', 'db/upgrades/9.sql', 'db/upgrades/10.sql', 'db/upgrades/11.sql', 'db/upgrades/12.sql', 'db/upgrades/13.sql', 'db/upgrades/14.sql', 'db/upgrades/15.sql', 'db/upgrades/16.sql', 'db/upgrades/17.sql', 'db/upgrades/18.sql', 'db/upgrades/19.sql', 'db/upgrades/20.sql', 'db/upgrades/21.sql', 'db/upgrades/22.sql']) copyFileSync(join(root, name), join(bank.dir, 'copy', name));
+  for (const name of ['tools/upgrade-db.mjs', 'src/backup.mjs', 'src/damaged.mjs', 'db/upgrades/9.sql', 'db/upgrades/10.sql', 'db/upgrades/11.sql', 'db/upgrades/12.sql', 'db/upgrades/13.sql', 'db/upgrades/14.sql', 'db/upgrades/15.sql', 'db/upgrades/16.sql', 'db/upgrades/17.sql', 'db/upgrades/18.sql', 'db/upgrades/19.sql', 'db/upgrades/20.sql', 'db/upgrades/21.sql', 'db/upgrades/22.sql']) copyFileSync(join(root, name), join(bank.dir, 'copy', name));
   writeFileSync(join(bank.dir, 'copy', 'db', 'upgrades', '10.sql'), `${upgradeText(10)}\nUPDATE accounts SET balance = balance + 1;`);
   const [before, shapeBefore] = [contents(db), shape(db)];
   const program = spawn(process.execPath, [join(bank.dir, 'copy', 'tools', 'upgrade-db.mjs')], { env: { ...process.env, BANK_DB: file } });
@@ -4404,14 +4404,14 @@ attack('whoever set up an ATM cannot count it, somebody else can', async (bank) 
   const can = await bank.staff('can', 'Can Demir');
   for (let i = 0; i < 9; i++) bank.addAtm(); // ATM 11 must not be mixed up with ATM 1
   const { atmId } = (await newAtm(bank, zeynep)).body;
-  const refused = [403, 'you set up this ATM, so somebody else has to count it'];
-  assert.deepEqual(await found(countIt(bank, zeynep, atmId)), refused);
+  const refused = (id) => [403, `you set up this ATM, so somebody else has to count it. On the server: npm run atm count ${id} TRY <counted> <left inside>`];
+  assert.deepEqual(await found(countIt(bank, zeynep, atmId)), refused(atmId));
   assert.deepEqual([(await atmRow(bank, zeynep, atmId)).mayCount, (await atmRow(bank, zeynep, 1)).mayCount, (await atmRow(bank, can, atmId)).mayCount], [false, true, true]);
   assert.equal((await countIt(bank, can, atmId)).status, 201);
   // A new key counts like a new machine
   assert.equal((await countIt(bank, zeynep, bank.atm.id)).status, 201);
   await newAtmKey(bank, zeynep, bank.atm.id);
-  assert.deepEqual(await found(countIt(bank, zeynep, bank.atm.id)), refused);
+  assert.deepEqual(await found(countIt(bank, zeynep, bank.atm.id)), refused(bank.atm.id));
   assert.equal(counts(bank), 2);
   // The command on the server always works, or a bank with one staff member could never count
   assert.match(await bank.tool('atm', 'count', String(atmId), 'TRY', '0', '0'), /nothing missing/);
@@ -4694,7 +4694,7 @@ attack('whoever set up an ATM cannot decide about its money on hold', async (ban
   const mine = await onHold(bank, zeynep);
   assert.deepEqual(mine.map((row) => [row.atm_id, row.mayDecide]), [[atmId, false], [bank.atm.id, true]]);
   assert.deepEqual((await onHold(bank, can)).map((row) => row.mayDecide), [true, true]);
-  for (const result of ['jammed', 'paid']) assert.deepEqual(await said(decideOn(bank, zeynep, mine[0].id, result)), [403, 'you set up this ATM, so somebody else has to decide']);
+  for (const result of ['jammed', 'paid']) assert.deepEqual(await said(decideOn(bank, zeynep, mine[0].id, result)), [403, `you set up this ATM, so somebody else has to decide. On the server: npm run atm paid ${mine[0].id}   or   npm run atm jammed ${mine[0].id}`]);
   assert.equal(bank.balance(ali), 500);
   assert.equal((await decideOn(bank, zeynep, mine[1].id, 'paid')).status, 200);
   // The command on the server always works
@@ -4712,7 +4712,7 @@ attack('whoever said what happened to money on hold cannot count that money', as
   await bank.cash('withdrawals', friend, 50_000, 'W-1'); // the cash really came out
   const [{ id: withdrawal }] = await onHold(bank, can);
   assert.equal((await decideOn(bank, can, withdrawal, 'jammed')).status, 200);
-  const refused = [403, 'you decided about money on hold in this ATM, so somebody else has to count it'];
+  const refused = [403, `you decided about money on hold in this ATM, so somebody else has to count it. On the server: npm run atm count ${id} TRY <counted> <left inside>`];
   assert.deepEqual(await found(countIt(bank, can, id, { counted: 100_000, leftInside: 50_000 })), refused);
   assert.deepEqual((await atmRow(bank, can, id)).cantCount, ['TRY']);
   assert.deepEqual([(await atmRow(bank, eve, id)).cantCount, (await atmRow(bank, can, other.id)).cantCount], [[], []]);
@@ -4795,7 +4795,10 @@ function restoring(bank, name = 'x') {
   return {
     dir, file, backup,
     then: () => copyTo(backup),
-    today: () => copyTo(file),
+    today: () => {
+      for (const end of ['', '-wal', '-shm']) rmSync(file + end, { force: true });
+      copyTo(file);
+    },
     // Always this backup: after a restore the bank of before is in the list too
     go: (more = {}) => {
       const list = readdirSync(join(dir, 'backups')).filter((name) => name.endsWith('.db')).sort().reverse();
@@ -4852,7 +4855,7 @@ attack('going back to a backup keeps everything that was locked out since then',
   assert.deepEqual(read(places.file, 'SELECT user_id FROM bosses WHERE until IS NULL'), []);
   assert.deepEqual(read(places.file, 'SELECT account_id FROM frozen_accounts'), [{ account_id: ali.accountId }]);
   assert.deepEqual(read(places.file, 'SELECT * FROM sessions'), []);
-  assert.deepEqual(places.logged(), [{ staff_id: null, detail: 'bank-2026-12-22_10-00-00-daily.db: 2 closed, 2 new passwords, 1 ATM keys, 2 no boss, 1 frozen, 0 companies, 0 orders, 0 limits, 2 movements lost' }]);
+  assert.deepEqual(places.logged(), [{ staff_id: null, detail: 'bank-2026-12-22_10-00-00-daily.db: 2 closed, 2 new passwords, 1 ATM keys, 2 no boss, 1 frozen, 0 companies, 0 orders, 0 limits, 2 movements lost, 5 staff actions lost' }]);
   assert.match(await bank.tool('check', { BANK_DB: places.file }), /0 wrong/);
 });
 
@@ -5421,4 +5424,245 @@ attack('an investigation is not closed over money that came in after the look', 
   await bank.cash('deposits', ayse, 100);
   await bank.cash('withdrawals', ali, 100);
   assert.equal((await finishCase(bank, can, id, fresh)).status, 200);
+});
+
+// ---------- Case 66: going back after a power cut ----------
+
+const PASSWORD_ROWS = 'SELECT user_id, staff_id, changed FROM password_resets ORDER BY id';
+// Another bank file in the same folder of backups
+const backupNamed = (bank, places, name) => bank.db.prepare('VACUUM INTO ?').run(join(places.dir, 'backups', name));
+
+attack('a restore that was cut off by a power cut is finished with everything that was locked out', async (bank) => {
+  await bank.staff('can', 'Can Demir');
+  const places = restoring(bank);
+  backupNamed(bank, places, 'bank-2026-12-21_10-00-00-before-restore.db'); // older than the chosen one: it says nothing about today
+  places.then();
+  await bank.customer('ali', 1000);
+  await bank.tool('atm', 'close', String(bank.atm.id));
+  await bank.tool('staff', 'close', 'can');
+  // The bank of today was moved away, and then the power was gone: no bank.db
+  const moved = 'bank-2026-12-23_10-00-00-before-restore.db';
+  backupNamed(bank, places, moved);
+  writeFileSync(join(places.dir, 'backups', 'bank-2026-12-23_11-00-00-before-restore.db'), 'broken'); // a broken one is passed over
+  const said = await places.go();
+  assert.match(said, new RegExp(`There was no good bank of today\\. The newest backup was used to see who is locked out: ${moved}`));
+  assert.match(said, /Closed again: ATM 1 \(Test\), staff member can/);
+  assert.match(said, new RegExp(`1 movement is only in ${moved}`));
+  assert.match(said, /may be back: look at the ATMs and the staff before you open the bank/);
+  assert.doesNotMatch(said, /Nothing could be compared|bank of before/);
+  assert.deepEqual(read(places.file, 'SELECT status FROM atms'), [{ status: 'closed' }]);
+  assert.deepEqual(places.logged().map((row) => row.detail)[0], `bank-2026-12-22_10-00-00-daily.db: compared with ${moved}, not with the bank of today`);
+});
+
+attack('a broken bank of today is replaced with what a newer backup knows, and an older one is never asked', async (bank) => {
+  await bank.staff('can', 'Can Demir');
+  const places = restoring(bank);
+  places.then();
+  await bank.tool('staff', 'close', 'can');
+  backupNamed(bank, places, 'bank-2026-12-21_23-59-59-daily.db');
+  writeFileSync(places.file, 'this was a bank once');
+  // Only an older one: nothing is taken from it
+  assert.match(await places.go(), /Nothing could be compared/);
+  assert.deepEqual(read(places.file, 'SELECT status FROM users'), [{ status: 'active' }]);
+  backupNamed(bank, places, 'bank-2026-12-22_10-00-01-backup.db');
+  writeFileSync(places.file, 'this was a bank once');
+  assert.match(await places.go(), /used to see who is locked out: bank-2026-12-22_10-00-01-backup\.db[\s\S]*Closed again: staff member can/);
+  // A good bank of today is always asked first
+  bank.db.prepare("UPDATE users SET status = 'active'").run();
+  places.today();
+  assert.doesNotMatch(await places.go(), /Closed again|newest backup was used/);
+});
+
+attack('who gave a customer a new password is not forgotten when the bank goes back', async (bank) => {
+  const can = await bank.staff('can', 'Can Demir');
+  const eve = await bank.staff('eve', 'Eve Ak');
+  const people = [];
+  for (const name of ['ali', 'ayse', 'veli']) people.push(await bank.customer(name));
+  const [ali, ayse, veli] = people;
+  const places = restoring(bank);
+  places.then();
+  for (const who of people) {
+    const { password } = (await resetBy(bank, can, who.userId)).body;
+    const { token } = (await bank.login(who.username, password)).body;
+    assert.equal((await changePassword(bank, token, password, NEW_PASSWORD)).status, 200);
+  }
+  bank.db.prepare("UPDATE password_resets SET created_date = datetime('now', '-29 days') WHERE user_id = ?").run(ayse.userId);
+  bank.db.prepare("UPDATE password_resets SET created_date = datetime('now', '-31 days') WHERE user_id = ?").run(veli.userId);
+  places.today();
+  const said = await places.go();
+  assert.match(said, /New passwords stay: 3 people/);
+  assert.doesNotMatch(said, /Needs a new password/);
+  const row = (who) => ({ user_id: who.userId, staff_id: idOf(bank, 'can'), changed: 1 });
+  assert.deepEqual(read(places.file, PASSWORD_ROWS), [row(ali), row(ayse)]);
+  // Twice is not two rows
+  await places.go();
+  assert.deepEqual(read(places.file, PASSWORD_ROWS), [row(ali), row(ayse)]);
+  assert.ok(eve.token);
+});
+
+attack('a new password from somebody the backup does not know: careful for 24 hours, then it stays', async (bank) => {
+  const ali = await bank.customer('ali');
+  const ayse = await bank.customer('ayse');
+  const places = restoring(bank);
+  places.then();
+  const yeni = await bank.staff('yeni', 'Yeni Kisi');
+  for (const who of [ali, ayse]) {
+    const { password } = (await resetBy(bank, yeni, who.userId)).body;
+    await changePassword(bank, (await bank.login(who.username, password)).body.token, password, NEW_PASSWORD);
+  }
+  bank.db.prepare("UPDATE password_resets SET created_date = datetime('now', '-25 hours') WHERE user_id = ?").run(ayse.userId);
+  places.today();
+  assert.match(await places.go(), /Needs a new password from the staff[^\n]*: ali\r?\n/);
+  assert.deepEqual(read(places.file, PASSWORD_ROWS), []);
+  const hash = (file, name) => read(file, `SELECT password_hash FROM users WHERE username = '${name}'`)[0].password_hash;
+  assert.deepEqual([hash(places.file, 'ali') === hash(bank.file, 'ali'), hash(places.file, 'ayse') === hash(bank.file, 'ayse')], [false, true]);
+});
+
+attack('nobody exchanges with the old rate of a backup', async (bank) => {
+  const zeynep = await bank.boss();
+  await bank.tool('rate', 'set', 'USD', '42', '43', 'zeynep');
+  await bank.tool('rate', 'set', 'EUR', '49', '50', 'zeynep');
+  const places = restoring(bank);
+  places.then();
+  const stops = () => read(places.file, 'SELECT currency, exchange_stops.staff_id FROM exchange_stops JOIN exchange_rates ON exchange_rates.id = rate_id');
+  // The same rates today: nothing to do
+  places.today();
+  assert.doesNotMatch(await places.go(), /Exchanging|old rate/);
+  assert.deepEqual(stops(), []);
+  // A new dollar rate, and the euro was stopped
+  await bank.tool('rate', 'set', 'USD', '43', '44', 'zeynep');
+  assert.equal((await bank.send('POST', '/staff/exchange-rates/stop', { token: zeynep.token, body: { currency: 'EUR' } })).status, 200);
+  places.today();
+  const said = await places.go();
+  for (const currency of ['USD', 'EUR']) assert.match(said, new RegExp(`Exchanging ${currency} is stopped[^\\n]*npm run rate set ${currency}`));
+  assert.deepEqual(stops(), [{ currency: 'USD', staff_id: null }, { currency: 'EUR', staff_id: null }]);
+  // The bank of today is now the restored one, with the same rates, but they are stopped there: they stay stopped
+  await places.go();
+  assert.equal(stops().length, 2);
+  assert.match(await bank.tool('check', { BANK_DB: places.file }), /0 wrong/);
+});
+
+attack('a backup without the table for stopped rates gets a warning', async (bank) => {
+  await bank.boss();
+  await bank.tool('rate', 'set', 'USD', '42', '43', 'zeynep');
+  const places = restoring(bank);
+  writeAsVersion(bank, places.backup, 21);
+  await bank.tool('rate', 'stop', 'USD');
+  places.today();
+  const said = await places.go();
+  assert.match(said, /The backup has an old rate for USD\. Set the new one before somebody uses it/);
+  assert.doesNotMatch(said, /Nothing could be compared/);
+});
+
+attack('a damaged bank says what to do, in every program that opens it first', async (bank) => {
+  const file = join(bank.dir, 'damaged.db');
+  const words = /^The bank is damaged\. Nothing was changed\. Go back to a backup: double-click db\\restore-backup\.bat/m;
+  const half = Buffer.from(readFileSync(bank.file));
+  half.fill(7, 4096); // the first page is good: the version can be read, the tables can't
+  for (const [content, setupKnows] of [['this was a bank once '.repeat(500), true], ['', true], [half, false]]) {
+    writeFileSync(file, content);
+    if (content !== '') {
+      const backup = await refusal(bank.tool('backup', '--daily', { BANK_DB: file, TEST_BANK: '' }));
+      assert.match(backup.stderr, words);
+      assert.equal(backup.code, 2); // start.ps1 stops at 2
+    }
+    if (content !== half) assert.match((await refusal(bank.tool('upgrade-db', { BANK_DB: file, TEST_BANK: '' }))).stderr, words);
+    if (setupKnows) assert.match((await refusal(bank.tool('check-setup', { BANK_DB: file, TEST_BANK: '' }))).stdout, /can not be read\r?\n\s+-> The bank is damaged/);
+    assert.deepEqual(readFileSync(file), Buffer.from(content), 'the damaged bank was changed');
+  }
+  writeFileSync(file, 'this was a bank once '.repeat(500));
+  const server = await refusal(bank.tool('check', { BANK_DB: file, TEST_BANK: '1' }));
+  assert.match(server.stderr, /The test bank is damaged[\s\S]*db\\test/);
+});
+
+// ---------- Case 67: one staff member alone is told what to type ----------
+
+attack('a bank with one staff member can finish everything with the commands the messages name', async (bank) => {
+  const zeynep = await bank.boss();
+  const { atmId, key } = (await newAtm(bank, zeynep)).body;
+  const ali = await bank.customer('ali');
+  for (let i = 0; i < 20; i++) await bank.cash('deposits', ali, 1000, undefined, key);
+  await bank.cash('withdrawals', ali, 5000, 'W-1', key);
+  // What the message says, with numbers in the places of <...>
+  const type = async (answer, ...amounts) => {
+    const { status, body } = await answer;
+    assert.equal(status, 403);
+    const words = body.error.match(/On the server: npm run (.*?)(?: {3}or {3}|$)/)[1].replace(/<[^>]+>/g, () => amounts.shift()).split(' ');
+    return bank.tool(...words);
+  };
+  const [{ id: withdrawal }] = await onHold(bank, zeynep);
+  assert.match(await type(decideOn(bank, zeynep, withdrawal, 'paid')), /the cash came out/);
+  const [{ id: open }] = await openOnes(bank, zeynep);
+  assert.match(await type(finishCase(bank, zeynep, open)), /is closed/);
+  assert.match(await type(countIt(bank, zeynep, atmId), '150', '100'), /nothing missing/);
+  assert.deepEqual([await onHold(bank, zeynep), await openOnes(bank, zeynep), counts(bank)], [[], [], 1]);
+});
+
+// ---------- Case 68: the check also looks at exchanges and withdrawals, at one moment ----------
+
+attack('the check finds an exchange that does not fit its rate', async (bank) => {
+  const { friend, dollars, can } = await circle(bank);
+  assert.equal((await swap(bank, friend, friend.accountId, dollars, 100_000)).status, 201);
+  assert.equal((await swap(bank, friend, dollars, friend.accountId, 777)).status, 201);
+  const check = async () => (await get(bank, '/staff/check', can.token)).body.wrong;
+  assert.deepEqual(await check(), []);
+  // Behind the bank's back: one cent more, in the log and the balance, so every sum still adds up
+  bank.db.exec('DROP TRIGGER exchanges_no_update');
+  const first = bank.db.prepare('SELECT * FROM exchanges ORDER BY id LIMIT 1').get();
+  const right = Math.floor(100_000 * 10_000 / 429_000);
+  assert.equal(first.to_amount, right);
+  bank.db.exec(`UPDATE exchanges SET to_amount = to_amount + 1, to_balance_after = to_balance_after + 1 WHERE id = ${first.id}`);
+  bank.db.exec(`UPDATE accounts SET balance = balance + 1 WHERE id = ${dollars}`);
+  assert.deepEqual(await check(), [`exchange ${first.id}: the customer got ${right + 1}, but its rate gives ${right}`]);
+  assert.match((await refusal(bank.tool('check'))).stdout, /its rate gives[\s\S]*1 wrong/);
+  bank.db.exec(`UPDATE exchanges SET to_amount = to_amount - 1, to_balance_after = to_balance_after - 1 WHERE id = ${first.id}`);
+  bank.db.exec(`UPDATE accounts SET balance = balance - 1 WHERE id = ${dollars}`);
+  // The rate of another currency
+  await firstRate(bank, can, 'EUR', 421_000, 429_000);
+  bank.db.exec(`UPDATE exchanges SET rate_id = (SELECT MAX(id) FROM exchange_rates) WHERE id = ${first.id}`);
+  assert.deepEqual(await check(), [`exchange ${first.id}: TRY to USD, but its rate is for EUR`]);
+});
+
+attack('the check finds a jammed withdrawal whose money never came back, and one that came back too often', async (bank) => {
+  const can = await bank.staff('can', 'Can Demir');
+  const ali = await bank.customer('ali', 1000);
+  const ayse = await bank.customer('ayse', 1000);
+  for (const [receipt, result] of [['W-paid', 'paid'], ['W-jam', 'jammed'], ['W-wait', undefined]]) {
+    await bank.cash('withdrawals', ali, 100, receipt);
+    if (result !== undefined) await bank.result(receipt, result);
+  }
+  const check = async () => (await get(bank, '/staff/check', can.token)).body.wrong;
+  assert.deepEqual(await check(), []);
+  const idOfReceipt = (receipt) => bank.db.prepare('SELECT id FROM entries WHERE request_id = ?').get(receipt).id;
+  const [paid, jammed] = [idOfReceipt('W-paid'), idOfReceipt('W-jam')];
+  bank.db.exec('DROP TRIGGER withdrawals_once');
+  bank.db.exec(`UPDATE withdrawals SET state = 'jammed' WHERE entry_id = ${paid}`);
+  assert.deepEqual(await check(), [`withdrawal ${paid}: it jammed, but the money never came back`]);
+  bank.db.exec(`UPDATE withdrawals SET state = 'paid' WHERE entry_id IN (${paid}, ${jammed})`);
+  assert.deepEqual(await check(), [`withdrawal ${jammed}: it is paid with 100 from account ${ali.accountId}, but 100 came back to account ${ali.accountId}`]);
+  bank.db.exec(`UPDATE withdrawals SET state = 'jammed' WHERE entry_id = ${jammed}`);
+  assert.deepEqual(await check(), []);
+  // The money came back to somebody else, and both logs still add up
+  bank.db.exec('DROP TRIGGER entries_no_update');
+  bank.db.exec(`UPDATE entries SET account_id = ${ayse.accountId} WHERE cancels = ${jammed}; UPDATE accounts SET balance = balance - 100 WHERE id = ${ali.accountId}; UPDATE accounts SET balance = balance + 100 WHERE id = ${ayse.accountId}`);
+  assert.deepEqual(await check(), [`withdrawal ${jammed}: it is jammed with 100 from account ${ali.accountId}, but 100 came back to account ${ayse.accountId}`]);
+});
+
+attack('payments during a check never look like a mistake', { servers: 4 }, async (bank) => {
+  const can = await bank.staff('can', 'Can Demir');
+  const people = [];
+  for (let i = 0; i < 6; i++) people.push(await bank.customer(`payer${i}`, 100_000));
+  let done = false;
+  const paying = people.map(async (who, i) => {
+    while (!done) await bank.cash(i % 2 === 0 ? 'deposits' : 'withdrawals', who, 1);
+  });
+  const answers = [];
+  try {
+    for (let i = 0; i < 60; i++) answers.push((await get(bank, '/staff/check', can.token)).body);
+  } finally {
+    done = true;
+    await Promise.all(paying);
+  }
+  assert.deepEqual(answers.flatMap((answer) => answer.wrong), []);
+  assert.equal(answers.length, 60);
 });

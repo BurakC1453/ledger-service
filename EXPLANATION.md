@@ -111,10 +111,13 @@ or a new standing order, the bank asks for the password again. A thief with your
 |---|---|---|---|
 | see and move money | only their own | never. Staff can't have accounts | never |
 | look at a customer's account | | yes, and **the look itself is written down** | the same |
-| money on hold, investigations, messages, small loans | | yes | yes |
+| money on hold, investigations | | yes, but not about an ATM they set up | the same |
+| answer messages, give out a new password | | yes | yes |
+| say yes to loans | | together up to 25.000 in 30 days, and not to somebody they gave a new password | more, but the password rule stays |
+| set an exchange rate | | once a day. Everybody can stop a wrong one | also the first one, and one that was stopped |
 | count the cash in an ATM | | only if somebody else set it up, with the password | the same |
 | add an ATM, or give it a new key | | | with the password |
-| big loans, companies for bills, reading what the staff did | | | yes |
+| companies for bills, reading what the staff did | | | yes |
 
 There is one login page for everybody. The bank looks in its own table who you are. The browser never decides it.
 
@@ -135,7 +138,7 @@ About 3700 lines are the server, 2300 the pages, and 4100 the tests. The tests a
 
 ## 8. How we know that it works
 
-1. **Attacks.** Every rule has a test that tries to break it. It starts a small bank with made-up people, attacks it, and looks at the money afterwards. The real bank is never used.
+1. **Attacks.** The rules about money and logins have tests that try to break them. A test starts a small bank with made-up people, attacks it, and looks at the money afterwards. The real bank is never used.
 2. **Breaking the rules on purpose.** A test that always says "fine" is worthless. So a rule is taken out of a copy of the bank, to see if a test notices.
    If none does, the test was too weak and gets stronger. This was done with 422 places.
 3. **Looking at it.** Some mistakes no test can see, for example a black QR code on a dark page. So the pages are also opened and clicked through.
@@ -195,8 +198,9 @@ The dangerous part isn't the customer, it's the staff: whoever can give out a ne
 |---|---|
 | the staff member types their own password first | an open staff page that nobody watches is not enough |
 | the new password only opens the page for choosing an own one | after that the staff doesn't know it any more |
-| it works for 24 hours, and no money can leave for 24 hours | the real customer has a day to notice |
+| it works for 24 hours. For 24 hours no money can go to somebody else or out of an ATM, and nobody can ask for a loan | the real customer has a day to notice |
 | the name of the staff member stays in a log, and the customer is told | nobody can do it secretly |
+| for 30 days the same staff member can't say yes to a loan for this customer (#64) | they could log in as the customer, borrow 25.000 and say yes to themselves |
 
 ## Sending money
 
@@ -292,6 +296,15 @@ Inside, a time deposit is its own locked account. The money moves with normal tr
 | the bank never buys for more than it sold for in the last 24 hours, not even if a boss wants it (#57) | a dishonest staff member with a friend could move the rate up and down and empty the bank |
 | once somebody has used a rate, only a boss can change it twice in 24 hours (#57) | one change a day is enough for normal work |
 
+**Wrong rates (#63).**
+
+| Rule | Why |
+|---|---|
+| the first rate of a currency needs a boss, or the command on the server | there is no older rate to compare it with. With 1 euro = 0,01 lira a friend got 99.009 euros for 1000 lira |
+| everybody on the staff can stop a currency at once | stopping can't lose money, waiting can |
+| only a boss, or the server, opens it again with a new rate | whoever typed the mistake shouldn't correct it alone |
+| the command on the server doesn't compare with the wrong rate | otherwise 4,21 instead of 42,10 needs 48 days until it's right again |
+
 An older rule allowed a rate to move 20% a day. That was enough to turn 10.000 into 61.908 in a few minutes. The new rule has a price: when the real rate jumps, the bank needs a few days to follow.
 
 The rates are typed in by the staff. Getting them from the internet would mean trusting another website.
@@ -303,7 +316,7 @@ Example: 10.000 lira for 12 months = 1.004,62 lira a month, 12.055,38 lira toget
 | Rule | Why |
 |---|---|
 | a loan costs more than savings earn | otherwise somebody borrows 100.000, saves it, and the bank pays them for it |
-| the staff decides, above 25.000 lira only a boss | here somebody gets a lot of money that isn't theirs |
+| the staff decides. All loans one staff member says yes to in 30 days may be 25.000 lira together, above that only a boss (#64) | many small loans to invented customers are as bad as a big one |
 | asking needs the customer's password | a thief with the phone shouldn't borrow in their name |
 | interest only on what is still owed | so every payment brings the debt down a bit faster |
 | not enough money: nothing is taken, and the bank keeps trying | a balance never goes below zero |
@@ -318,7 +331,7 @@ The school formula for the monthly payment uses numbers with commas. Instead the
 |---|---|
 | paid | the withdrawal is finished |
 | jammed | the money goes back, as a new line in the log |
-| nothing, because of a power cut | it stays on hold until somebody counts the machine |
+| nothing, because of a power cut | it stays on hold until the staff looks into the machine and decides |
 
 **A computer as an ATM (#49).** Whoever has the key of an ATM can say "somebody put 5000 in", so a key is as good as money.
 
@@ -330,11 +343,12 @@ The school formula for the monthly payment uses numbers with commas. Instead the
 
 **After F5 (#52).** The ATM page asks the bank what is still coming out of this machine for this customer, instead of remembering it.
 A deposit whose answer got lost is remembered in the browser and sent once more with the same receipt number, so it counts exactly once.
-After 15 minutes only the staff can decide about a withdrawal: the customer isn't at the machine any more.
+After 15 minutes the page doesn't ask about a withdrawal any more, because the customer isn't at the machine. Then the staff decides.
 
 **Unusual deposits (#15).** A deposit is at most 5000. 20 deposits by one customer in 30 minutes open an investigation, and so do 50.000 in 24 hours, even slowly (#53). The deposits keep working, and the customer isn't told.
 Another 50.000 opens the next investigation, and an open one shows everything up to now (#58). Otherwise the first one would hide what comes after it.
-Whoever added one of these ATMs, or made a new key for it, can't close the investigation (#49): nobody checks their own work. A bank with only one staff member uses the command on the server.
+Whoever added one of these ATMs, or made a new key for it, can't close the investigation (#49): nobody checks their own work. A bank with only one staff member uses the command on the server, and the message says which one (#67).
+If more money comes in while somebody looks at an investigation, closing it is refused, and they look again (#65).
 
 **A full machine (#53).** One ATM takes at most 100.000 of each currency in 24 hours. A stolen key spread over many customers stops there.
 
@@ -345,7 +359,7 @@ Whoever added one of these ATMs, or made a new key for it, can't close the inves
 | the bank knows what should be inside: what stayed after the last count, plus deposits, minus what was paid out | the difference is the cheat |
 | whoever set up the ATM can't count it | nobody checks their own work |
 | the form doesn't show the expected sum | otherwise it could just be copied |
-| if somebody uses the ATM while it's being counted, the count is refused | the numbers wouldn't belong together |
+| if somebody uses or counts the ATM while it's being counted, the count is refused (#65) | the numbers wouldn't belong together, and the same cash counted twice looks like too much |
 | whoever decided "it jammed" can't do the next count of that currency (#59) | they could keep the cash and count it away |
 | the list of ATMs shows no sums of cash (#59) | whoever counts could work out the expected amount and type it in |
 | "too much" is a warning, not good news, and the first count says that money can still be missing (#59) | the bank never knew how much cash was put in at the start |
@@ -358,7 +372,8 @@ Whoever added one of these ATMs, or made a new key for it, can't close the inves
 ## The staff
 
 - **Staff logins are only made on the server**, never on the website. Staff can't have accounts.
-- **Everything the staff does is written down (#37)**, together with the action or not at all. Looking at a customer's history counts too: somebody could be curious what a neighbour earns.
+- **What the staff changes is written down (#37)**, together with the action or not at all. Opening a customer's page or history counts too: somebody could be curious what a neighbour earns.
+  Two things are not written down: searching for a name, and opening a conversation.
 - **If a look can't be written down, the history isn't shown.** Otherwise a full disk would be a way to look in secret.
 - **A boss (#39)** reads that log, decides about big loans, and adds companies. When the last boss leaves, the others do **not** get these rights. Otherwise getting rid of the boss would be a way to win them.
 - **Messages (#34):** an answer only works if the staff member saw the newest message, so two colleagues don't both answer.
@@ -415,13 +430,21 @@ New features get new tables instead of new columns in the tables with the money.
 - an ATM whose key was changed needs a new key
 - new passwords, frozen accounts and lower daily limits stay
 - companies taken off the list stay off, and stopped payment orders stay stopped
+- a currency whose rate has changed since then, or was stopped, is stopped (#66): nobody exchanges with an old rate
+- who gave a customer a new password in the last 30 days (#66)
 - everybody has to log in again
 
-It only works in this direction: going back never opens or unfreezes anything. If today's bank can't be read, the bank says that nothing could be compared.
+It only works in this direction: going back never opens or unfreezes anything. If there is no bank of today, for example after a power cut in the middle of going back, it asks the newest backup that isn't older than the chosen one (#66). If that doesn't help either, it says that nothing could be compared.
+It also counts what is lost: movements of money, and lines of the staff log.
+
+**A damaged `bank.db` (#66).** Every program that opens the bank says that it's damaged and names the file to double-click, instead of showing SQLite's own words.
 
 ## Checking everything (#50)
 
 `npm run check` compares every balance with its log, and every loan too: how much was lent, how much came back, how many instalments. So "paid, 0 left" can't be written into the file unnoticed.
+
+It also looks at every exchange (did the customer get exactly what the rate gives?) and at every withdrawal (jammed means that the money came back, once and to the same account) (#68).
+All of it reads the bank of one single moment. Otherwise a payment in between would look like a mistake.
 
 ---
 
@@ -440,6 +463,9 @@ Some mistakes that attacking the bank brought to light. They are all fixed.
 | a savings account could be closed before last month's interest was paid | the customer lost a month of interest |
 | the interest read every movement an account ever had | with 60 000 movements everybody had to wait |
 | a deposit with an old ATM key logged the customer out | the ATM looked broken |
+| one staff member could give a customer a new password, borrow 25.000 in their name and say yes | the money was gone, and every number looked right |
+| a typing mistake in an exchange rate couldn't be corrected once somebody had used it | 48 days with a wrong rate |
+| two people counted the same cash, and both counts were saved | the second one said "too much" for ever |
 | a test tried to pay from a friend's account that was empty | it failed for the wrong reason, so it proved nothing |
 
 The last one is a mistake in a test. That's why the newer rules are also taken out on purpose, one at a time: a test that can't fail is worth nothing.
@@ -448,10 +474,11 @@ The last one is a mistake in a test. That's why the newer rules are also taken o
 
 - **It's not made for the internet.** It only answers the computer it runs on.
 - **Whoever can edit the database file can cheat.** A changed balance is noticed. A changed balance with a matching false log line isn't.
-- **A stolen ATM key**, or a dishonest boss, can still create up to 100.000 a day per machine. It's found when somebody else counts the cash, not before.
+- **A stolen ATM key** can still create up to 100.000 of each currency a day. It's found when somebody else counts the cash, not before.
+- **A dishonest boss** can do more: add several machines, set the first exchange rate, say yes to big loans. The bank writes it all down and somebody else has to count, but if the boss is the only one who reads the log, nobody notices.
 - **A count is only as honest as the person who counts.** Two people who cheat together aren't found.
 - **The ID card** for a new password is checked by a person, not by the program.
 - **The exchange rate can still be moved slowly**, a few percent a day. Over several weeks a dishonest staff member can help a friend win with it. Every change is in the staff log.
-- **Money on hold** stays there until somebody counts the machine.
+- **Money on hold** stays there until somebody looks into the machine and decides.
 - **Being late with a loan** costs nothing extra.
 - **Not tested:** a real phone, Safari, a real printer, and statements in real Excel.

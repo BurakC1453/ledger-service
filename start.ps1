@@ -92,6 +92,7 @@ if ($LASTEXITCODE -ne 0) { Stop-Here "The bank could not be built (see above)." 
 # One backup a day, the last 14 stay. If it doesn't work, the bank still opens. The test bank needs none
 if ($env:TEST_BANK -ne "1") {
     & node tools/backup.mjs --daily
+    if ($LASTEXITCODE -eq 2) { Stop-Here "The bank stays closed." }
     if ($LASTEXITCODE -ne 0) { Say "Today's backup did not work (see above). The bank opens anyway." Yellow }
 }
 

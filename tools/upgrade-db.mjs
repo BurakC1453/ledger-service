@@ -5,6 +5,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { makeBackup } from '../src/backup.mjs';
+import { DAMAGED, isDamaged } from '../src/damaged.mjs';
 
 const NEWEST = 22;
 const OLDEST = 8; // older ones can't be upgraded
@@ -17,13 +18,17 @@ if (!existsSync(file)) {
 
 const db = new DatabaseSync(file, { timeout: 5000 });
 const version = () => db.prepare('PRAGMA user_version').get().user_version;
+const tableNames = () => db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all().map(({ name }) => name);
 // Everything in the old tables, to compare before and after
-const tables = db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all().map(({ name }) => name);
-const everything = () => JSON.stringify(tables.map((table) => db.prepare(`SELECT * FROM ${table}`).all().map((row) => JSON.stringify(row)).sort()));
+const everything = (tables) => JSON.stringify(tables.map((table) => db.prepare(`SELECT * FROM ${table}`).all().map((row) => JSON.stringify(row)).sort()));
 
 try {
   const from = version();
-  if (from === NEWEST) {
+  const tables = tableNames();
+  if (tables.length === 0) { // an empty file: SQLite takes it for a new database
+    console.error(DAMAGED);
+    process.exitCode = 1;
+  } else if (from === NEWEST) {
     console.log('The bank has the newest tables.');
   } else if (from < OLDEST || from > NEWEST) {
     console.error(`These tables (version ${from}) can't be upgraded to version ${NEWEST}. Nothing was changed.`);
@@ -32,12 +37,12 @@ try {
     console.log(`Backup before the upgrade: ${makeBackup(file, `before-v${NEWEST}`)}`);
     db.exec('BEGIN IMMEDIATE');
     if (version() === from) { // nobody else did it meanwhile
-      const before = everything();
+      const before = everything(tables);
       for (let next = from + 1; next <= NEWEST; next++) {
         db.exec(readFileSync(join(root, 'db', 'upgrades', `${next}.sql`), 'utf8'));
         db.exec(`PRAGMA user_version = ${next}`);
       }
-      if (everything() !== before) throw new Error('the upgrade changed old data');
+      if (everything(tables) !== before) throw new Error('the upgrade changed old data');
       if (db.prepare('PRAGMA foreign_key_check').all().length > 0) throw new Error('something points to nothing');
     }
     db.exec('COMMIT');
@@ -45,7 +50,7 @@ try {
   }
 } catch (error) {
   if (db.isTransaction) db.exec('ROLLBACK');
-  console.error(`The upgrade did not work, the bank is as it was: ${error.message}`);
+  console.error(isDamaged(error) ? DAMAGED : `The upgrade did not work, the bank is as it was: ${error.message}`);
   process.exitCode = 1;
 } finally {
   db.close();

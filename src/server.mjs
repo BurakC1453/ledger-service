@@ -10,7 +10,7 @@ import { addCompany, endCompany, listCompanies, payBill, staffCompanies } from '
 import { listBudgets, setBudget } from './budgets.mjs';
 import { customerPage } from './customer-page.mjs';
 import { transferReceipt } from './transfer-receipt.mjs';
-import { checkAllAccounts } from './check-log.mjs';
+import { checkAllAccounts } from './check-all.mjs';
 import { closeAccount } from './close-account.mjs';
 import { createUser } from './create-user.mjs';
 import { listLimits, setLimit } from './daily-limit.mjs';

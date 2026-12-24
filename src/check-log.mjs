@@ -47,22 +47,3 @@ export function checkDebt(loan) {
   if (times !== loan.paid) throw new Error(`loan ${loan.id}: ${loan.paid} instalments were paid, but its log says ${times}`);
   if ((loan.state === 'paid') !== (loan.remaining === 0)) throw new Error(`loan ${loan.id}: it is ${loan.state}, but ${loan.remaining} are still owed`);
 }
-
-// Every account and every loan at once, for npm run check and the staff page. checked: how many accounts
-export function checkAllAccounts() {
-  const accounts = db.prepare('SELECT id, balance FROM accounts').all();
-  const wrong = [];
-  const look = (check) => {
-    try {
-      check();
-    } catch (error) {
-      wrong.push(error.message);
-    }
-  };
-  for (const { id, balance } of accounts) look(() => checkLog(id, balance));
-  for (const loan of db.prepare('SELECT id, amount, state, remaining, paid FROM loans').all()) look(() => checkDebt(loan));
-  for (const { id } of db.prepare('SELECT DISTINCT loan_id AS id FROM loan_moves WHERE loan_id NOT IN (SELECT id FROM loans)').all()) {
-    wrong.push(`loan ${id}: its log is there, but the loan is gone`);
-  }
-  return { checked: accounts.length, wrong };
-}

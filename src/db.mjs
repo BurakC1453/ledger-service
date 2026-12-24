@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { BankError } from './bank-error.mjs';
+import { DAMAGED, isDamaged } from './damaged.mjs';
 
 const TABLES_VERSION = 22; // the same number as in schema.sql
 const MAX_WAIT = 5000;
@@ -14,7 +15,13 @@ const file = process.env.BANK_DB ?? join(import.meta.dirname, '..', 'db', 'bank.
 if (!existsSync(file)) throw new Error(`there is no database at ${file}`);
 
 export const db = new DatabaseSync(file, { timeout: MAX_WAIT });
-if (db.prepare('PRAGMA user_version').get().user_version !== TABLES_VERSION) {
+let version;
+try {
+  version = db.prepare('PRAGMA user_version').get().user_version;
+} catch (error) {
+  throw isDamaged(error) ? new Error(DAMAGED) : error;
+}
+if (version !== TABLES_VERSION) {
   throw new Error('the tables are old. Double-click start.bat, it upgrades them and nothing is lost');
 }
 

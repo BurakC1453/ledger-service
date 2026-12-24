@@ -27,7 +27,7 @@ export async function finishWithdrawal(entryId, result, decidedBy, staffId = nul
     if (withdrawal === undefined) throw new BankError('withdrawal not found');
     // Nobody checks their own machine. A command on the server always works, or a bank with one staff member could never decide
     if (decidedBy === 'staff' && staffId !== null && setUpThisAtm(staffId, withdrawal.atm_id)) {
-      throw new BankError('you set up this ATM, so somebody else has to decide', 403);
+      throw new BankError(`you set up this ATM, so somebody else has to decide. On the server: npm run atm paid ${entryId}   or   npm run atm jammed ${entryId}`, 403);
     }
     // The first answer counts. The same one again is fine, the money doesn't move again
     if (withdrawal.state === result) return result;
