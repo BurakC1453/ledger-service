@@ -21,6 +21,12 @@ const today = () => db.prepare("SELECT date('now', 'localtime') AS day").get().d
 // Whole kuruş, rounded down: for the customer. At most 100 000.00 x 300, that fits easily into a normal number
 const interestOn = (remaining, rate) => Math.floor(remaining * rate / 10_000);
 
+// What the next instalment is, and how much of it is interest. The last one is only what is left
+function nextInstalment({ remaining, rate, instalment }) {
+  const interest = interestOn(remaining, rate);
+  return { interest, amount: Math.min(instalment, remaining + interest) };
+}
+
 // The same amount every month, and the last one is a little smaller. Found by trying: the smallest amount
 // that pays everything back in time. So it uses exactly the same whole numbers as the real payments later
 export function plan(amount, months) {
@@ -32,8 +38,7 @@ export function plan(amount, months) {
     let remaining = amount;
     let total = 0;
     for (let month = 0; month < months; month++) {
-      const interest = interestOn(remaining, LOAN.rate);
-      const paid = Math.min(instalment, remaining + interest);
+      const { interest, amount: paid } = nextInstalment({ remaining, rate: LOAN.rate, instalment });
       remaining -= paid - interest;
       total += paid;
     }
@@ -145,8 +150,7 @@ export async function payLoans() {
 function payOneInstalment(id) {
   const loan = db.prepare("SELECT * FROM loans WHERE id = ? AND state = 'active' AND next_date <= ?").get(id, today());
   if (loan === undefined) return false;
-  const interest = interestOn(loan.remaining, loan.rate);
-  const amount = Math.min(loan.instalment, loan.remaining + interest);
+  const { interest, amount } = nextInstalment(loan);
   const { balance } = db.prepare('SELECT balance FROM accounts WHERE id = ?').get(loan.account_id);
   const frozen = db.prepare('SELECT 1 FROM frozen_accounts WHERE account_id = ?').get(loan.account_id) !== undefined;
   if (frozen || balance < amount) {
@@ -186,14 +190,14 @@ export function closeLoansOf(accountId) {
   db.prepare("UPDATE loans SET state = 'cancelled' WHERE account_id = ? AND state = 'waiting'").run(accountId);
 }
 
-// The instalments that will be taken until that day, the same sums as payOneInstalment below asks for
+// The instalments that will be taken until that day, one list for each loan, in the order of payLoans above.
+// Being late changes no sum: the interest is counted for each instalment and not for each day
 export function comingPayments(userId, until) {
-  return db.prepare("SELECT * FROM loans WHERE user_id = ? AND state = 'active' ORDER BY id").all(userId).flatMap((loan) => {
+  return db.prepare("SELECT * FROM loans WHERE user_id = ? AND state = 'active' ORDER BY next_date, id").all(userId).map((loan) => {
     const payments = [];
     let { remaining } = loan;
     for (let date = loan.next_date; date <= until && remaining > 0; date = nextDate(loan.day, date)) {
-      const interest = interestOn(remaining, loan.rate);
-      const amount = Math.min(loan.instalment, remaining + interest);
+      const { interest, amount } = nextInstalment({ ...loan, remaining });
       remaining -= amount - interest;
       payments.push({ date, accountId: loan.account_id, amount });
     }

@@ -32,6 +32,14 @@ function checkDate(date) {
   const { last } = db.prepare("SELECT date('now', 'localtime', '+1 year') AS last").get();
   if (date <= today() || date > last) throw new BankError('the day must be tomorrow or later, at most one year from now');
 }
+export const dayAfter = (day) => new Date(Date.parse(day) + 86_400_000).toISOString().slice(0, 10);
+
+// When an order is tried again after a try on that day, and how often it has failed until then. undefined = never again
+export function afterTry({ day, once, failed }, date, worked) {
+  if (!worked && failed + 1 < TRIES) return { nextDate: dayAfter(date), failed: failed + 1 };
+  return once ? undefined : { nextDate: nextDate(day, date), failed: 0 };
+}
+
 const isBill = (orderId) => db.prepare('SELECT 1 FROM bill_orders WHERE order_id = ?').get(orderId) !== undefined;
 const isOnce = (orderId) => db.prepare('SELECT 1 FROM one_time_orders WHERE order_id = ?').get(orderId) !== undefined;
 
@@ -99,7 +107,7 @@ export async function addBillOrder(userId, { senderId, companyId, number, amount
 // company: its name, only for a monthly bill
 export function listOrders(userId) {
   return db.prepare(`
-    SELECT standing_orders.id, sender_account_id AS senderId, receiver_account_id AS receiverId, amount, currency, note, day, next_date AS nextDate,
+    SELECT standing_orders.id, sender_account_id AS senderId, receiver_account_id AS receiverId, amount, currency, note, day, next_date AS nextDate, failed,
       standing_orders.id IN (SELECT order_id FROM one_time_orders) AS once,
       (SELECT name FROM bill_orders JOIN accounts AS theirs ON theirs.id = receiver_account_id JOIN users ON users.id = theirs.user_id WHERE order_id = standing_orders.id) AS company
     FROM standing_orders JOIN accounts ON accounts.id = sender_account_id
@@ -132,12 +140,12 @@ function payOne(id) {
   const order = db.prepare("SELECT * FROM standing_orders WHERE id = ? AND status = 'active' AND next_date <= ?").get(id, day);
   if (order === undefined) return;
   const about = { accountId: order.sender_account_id, amount: order.amount, note: order.note };
-  const later = (date, failed) => db.prepare('UPDATE standing_orders SET next_date = ?, failed = ? WHERE id = ?').run(date, failed, id);
 
-  // This one is done: wait for the next month, or never again
-  const finished = () => {
-    if (isOnce(id)) db.prepare("UPDATE standing_orders SET status = 'closed' WHERE id = ?").run(id);
-    else later(nextDate(order.day, day), 0);
+  // Tomorrow again, or it waits for the next month, or never again
+  const tried = (worked) => {
+    const next = afterTry({ day: order.day, once: isOnce(id), failed: order.failed }, day, worked);
+    if (next === undefined) db.prepare("UPDATE standing_orders SET status = 'closed' WHERE id = ?").run(id);
+    else db.prepare('UPDATE standing_orders SET next_date = ?, failed = ? WHERE id = ?').run(next.nextDate, next.failed, id);
   };
 
   const stop = () => {
@@ -163,14 +171,13 @@ function payOne(id) {
   } catch (error) {
     // A BankError comes before anything was written. Anything else is a mistake of ours: nothing is saved
     if (!(error instanceof BankError)) throw error;
-    if (order.failed + 1 < TRIES) later(db.prepare("SELECT date(?, '+1 day') AS day").get(day).day, order.failed + 1);
-    else finished();
+    tried(false);
     notify(order.user_id, 'order failed', about);
     return;
   }
   if (result instanceof BankError) { // the receiver can't get money any more, and that never changes
     return stop();
   }
-  finished();
+  tried(true);
   notify(order.user_id, 'order paid', about);
 }

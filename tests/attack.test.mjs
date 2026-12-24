@@ -6103,7 +6103,7 @@ attack('the next 31 days show exactly what the bank will do, and where money is 
   assert.equal((await order(bank, ali, { receiverId: ayse.accountId, amount: 2000, date: localDay(32), day: undefined })).status, 201);
   const monthly = (await order(bank, ali, { receiverId: ayse.accountId, amount: 3000, day: Number(localDay(2).slice(8)), note: 'Kira' })).body;
   let { rows } = await coming();
-  assert.deepEqual(rows[0], { kind: 'standing order', date: localDay(1), currency: 'TRY', accountId: ali.accountId, receiverId: ayse.accountId, way: 'out', amount: 1000, note: 'once', enough: true });
+  assert.deepEqual(rows[0], { kind: 'standing order', date: localDay(1), currency: 'TRY', accountId: ali.accountId, receiverId: ayse.accountId, way: 'out', amount: 1000, note: 'once', problem: null, paidOn: null });
   assert.ok(rows.every((row) => row.amount !== 2000), 'the 32nd day');
   assert.equal(rows.filter((row) => row.amount === 3000)[0].date, monthly.nextDate);
 
@@ -6122,7 +6122,7 @@ attack('the next 31 days show exactly what the bank will do, and where money is 
   ({ rows } = await coming());
   const loan = rows.find((row) => row.kind === 'loan payment');
   const { instalment } = bank.db.prepare('SELECT instalment FROM loans').get();
-  assert.deepEqual([loan.amount, loan.date, loan.enough], [instalment, localDay(10), true]);
+  assert.deepEqual([loan.amount, loan.date, loan.problem], [instalment, localDay(10), null]);
   assert.equal(rows.filter((row) => row.kind === 'time deposit').length, 1);
   const back = rows.find((row) => row.kind === 'time deposit');
   assert.deepEqual([back.amount, back.way, back.accountId, back.date], [100_000 + earns(termOf(bank, term)), 'in', ali.accountId, termOf(bank, term).end_day]);
@@ -6131,14 +6131,14 @@ attack('the next 31 days show exactly what the bank will do, and where money is 
   // Enough for each of the two orders, but not for both: the second one is missing money, until the time deposit is back
   bank.db.exec(`UPDATE accounts SET balance = 3500 WHERE id = ${ali.accountId}`);
   ({ rows } = await coming());
-  assert.deepEqual([rows.find((row) => row.amount === 1000).enough, rows.find((row) => row.amount === 3000).enough, rows.find((row) => row.kind === 'loan payment').enough], [true, false, true]);
+  assert.deepEqual([rows.find((row) => row.amount === 1000).problem, rows.find((row) => row.amount === 3000).problem, rows.find((row) => row.kind === 'loan payment').problem], [null, 'money', null]);
   // An order that is tried again: today, not in the past
   bank.db.exec(`UPDATE standing_orders SET next_date = date('now', 'localtime', '-1 days') WHERE amount = 1000`);
   assert.equal((await coming()).rows[0].date, localDay());
   assert.equal((await coming()).rows.filter((row) => row.amount === 1000).length, 1, 'once is once');
   // Frozen: nothing leaves
   await act(bank, ali, `/accounts/${ali.accountId}/freeze`);
-  assert.ok((await coming()).rows.filter((row) => row.way === 'out').every((row) => !row.enough));
+  assert.ok((await coming()).rows.filter((row) => row.way === 'out').every((row) => row.problem === 'frozen' && row.paidOn === null));
   assert.deepEqual((await coming(ayse)).rows, []);
   assert.equal((await bank.send('GET', '/upcoming')).status, 401);
 });
@@ -6808,4 +6808,147 @@ attack('without a boss ever, only somebody who cannot count any machine sees the
   assert.equal(await sees(bank, can), false);
   for (const { id } of bank.db.prepare('SELECT id FROM atms').all()) await bank.tool('atm', 'close', String(id));
   assert.deepEqual([await sees(bank, can), await sees(bank, eve)], [true, true]);
+});
+
+// ---------- Case 81: "Coming up" says what will really happen ----------
+
+// Plays the next days for real, with the bank's own functions and another clock. A new day starts 5 seconds after midnight,
+// and the minute after it comes too. Gives back every message to a customer: [day, user, type, amount]
+async function liveOn(bank, days) {
+  const module = (name) => JSON.stringify(pathToFileURL(join(root, 'src', name)).href);
+  const code = `
+    import { DatabaseSync } from 'node:sqlite';
+    const { db } = await import(${module('db.mjs')});
+    const { payTerms } = await import(${module('term-deposits.mjs')});
+    const { payLoans } = await import(${module('loans.mjs')});
+    const { payOrders } = await import(${module('standing-orders.mjs')});
+    const real = new DatabaseSync(':memory:');
+    let shift = [];
+    for (const name of ['date', 'datetime', 'strftime']) {
+      db.function(name, { varargs: true }, (...words) => {
+        const at = words.indexOf('now');
+        const all = at === -1 ? words : [...words.slice(0, at + 1), ...shift, ...words.slice(at + 1)];
+        return real.prepare('SELECT ' + name + '(' + all.map(() => '?') + ') AS value').get(...all).value;
+      });
+    }
+    const happened = [];
+    let seen = db.prepare('SELECT COALESCE(MAX(id), 0) AS id FROM notifications').get().id;
+    for (let day = 0; day <= ${days}; day++) {
+      for (const second of [5, 65]) {
+        shift = day === 0 ? [] : ['localtime', 'start of day', '+' + day + ' days', '+' + second + ' seconds', 'utc'];
+        await payTerms();
+        await payLoans();
+        await payOrders();
+        const today = db.prepare("SELECT date('now', 'localtime') AS day").get().day;
+        for (const row of db.prepare('SELECT * FROM notifications WHERE id > ? ORDER BY id').all(seen)) {
+          seen = row.id;
+          happened.push([today, row.user_id, row.type, row.amount]);
+        }
+      }
+    }
+    console.log(JSON.stringify(happened));`;
+  const program = spawn(process.execPath, ['--input-type=module', '-e', code], { env: { ...process.env, BANK_DB: bank.file } });
+  let [text, errors] = ['', ''];
+  program.stdout.on('data', (part) => { text += part; });
+  program.stderr.on('data', (part) => { errors += part; });
+  await once(program, 'close');
+  assert.equal(errors, '');
+  return JSON.parse(text);
+}
+
+const PAID = { 'time deposit': ['term paid'], 'loan payment': ['instalment', 'loan paid'], 'standing order': ['order paid'], bill: ['order paid'] };
+const comingUp = async (bank, who) => (await get(bank, '/upcoming', who.token)).body.rows;
+const planOf = (row) => [row.date, row.amount, row.problem, row.paidOn];
+
+// Every payment of the list on its day, and no other one. Every order that fails on its first day, and no other one
+function sameAsReal(rows, happened, who) {
+  const mine = happened.filter(([, user]) => user === who.userId);
+  const paid = mine.filter(([, , type]) => Object.values(PAID).flat().includes(type)).map(([day, , type, amount]) => `${day} ${Object.keys(PAID).find((kind) => PAID[kind].includes(type))} ${amount}`);
+  const planned = rows.filter((row) => row.problem === null || row.paidOn !== null).map((row) => `${row.paidOn ?? row.date} ${row.kind === 'bill' ? 'standing order' : row.kind} ${row.amount}`);
+  assert.deepEqual(planned.toSorted(), paid.toSorted());
+  const isOrder = (row) => ['standing order', 'bill'].includes(row.kind);
+  const failed = mine.filter(([, , type]) => ['order failed', 'order stopped'].includes(type)).map(([day, , type, amount]) => `${day} ${type === 'order stopped' ? 'stopped' : 'failed'} ${amount}`);
+  for (const row of rows.filter(isOrder)) {
+    const line = `${row.date} ${row.problem === 'stopped' ? 'stopped' : 'failed'} ${row.amount}`;
+    assert.equal(failed.includes(line), row.problem !== null, line);
+  }
+}
+
+attack('"Coming up" says for every day what the bank really does, for customers with every kind of trouble', async (bank) => {
+  const zeynep = await bank.boss();
+  const [power, water, ayse] = [await bank.customer('power', 0), await bank.customer('water', 0), await bank.customer('ayse', 0)];
+  for (const company of [power, water]) assert.equal((await addCompany(bank, zeynep, company.accountId)).status, 201);
+  const once = async (who, amount, day, more = {}) => assert.equal((await order(bank, who, { receiverId: ayse.accountId, amount, date: localDay(day), day: undefined, ...more })).status, 201);
+  const monthly = async (who, amount, day, more = {}) => assert.equal((await order(bank, who, { receiverId: ayse.accountId, amount, day: Number(localDay(day).slice(8)), ...more })).status, 201);
+  const second = async (who) => (await act(bank, who, '/accounts', { currency: 'TRY' })).body.accountId;
+  const borrow = async (who, more) => {
+    assert.equal((await decide(bank, zeynep, (await askLoan(bank, who, more)).body.loanId)).status, 200);
+    return bank.db.prepare('SELECT instalment FROM loans WHERE user_id = ?').get(who.userId).instalment;
+  };
+  const dueIn = (who, day) => bank.db.prepare('UPDATE loans SET next_date = ?, day = ? WHERE user_id = ?').run(localDay(day), Number(localDay(day).slice(8)), who.userId);
+  const leave = async (who, amount) => bank.transfer(who, { receiverId: ayse.accountId, amount: bank.balance(who) - amount, shownBalance: bank.balance(who), password: PASSWORD });
+
+  // 1. The own daily limit: today, tomorrow, and two payments on one day. A payment to myself doesn't count
+  const limited = await bank.customer('limited', 400_000);
+  const own = await second(limited);
+  assert.equal((await bank.transfer(limited, { receiverId: ayse.accountId, amount: 30_000, shownBalance: 400_000 })).status, 201);
+  await act(bank, limited, '/limits', { currency: 'TRY', amount: 50_000 });
+  await once(limited, 25_000, 1);
+  await once(limited, 40_000, 4);
+  await monthly(limited, 20_000, 4);
+  await once(limited, 90_000, 6, { receiverId: own });
+  await once(limited, 60_000, 8);
+  // 2. The instalment is late, and the time deposit comes: the instalment takes it first, so the rent fails, and never works
+  const late = await bank.customer('late', 100_000);
+  const instalment = await borrow(late, { amount: 300_000, months: 12 });
+  const term = (await lock(bank, late)).body.accountId;
+  await leave(late, 100);
+  dueIn(late, 1);
+  endsIn(bank, term, 3);
+  const end = Math.round((Date.parse(termOf(bank, term).end_day) - Date.parse(localDay())) / 86_400_000);
+  await monthly(late, 90_000, end + 1);
+  // 3. Two instalments wait already, and an own order brings the money for them. After that the loan is nearly empty again
+  const saver = await bank.customer('saver', 500_000);
+  const from = await second(saver);
+  const two = await borrow(saver, { amount: 200_000, months: 12 });
+  await bank.transfer(saver, { receiverId: from, amount: 600_000, shownBalance: 700_000 });
+  await leave(saver, 5);
+  bank.db.prepare('UPDATE loans SET next_date = ?, day = ?, late = 1 WHERE user_id = ?').run(localDay(-35), Number(localDay(-35).slice(8)), saver.userId);
+  await once(saver, two + 10, 2, { senderId: from, receiverId: saver.accountId });
+  await once(saver, two * 2, 5, { senderId: from, receiverId: saver.accountId });
+  // 4. Orders that failed already: once and twice, one of them once only. And one account is frozen, the other not
+  const tired = await bank.customer('tired', 1000);
+  const cold = await second(tired);
+  await monthly(tired, 5000, 1);
+  await once(tired, 6000, 1);
+  await monthly(tired, 700, 2);
+  bank.db.exec("UPDATE standing_orders SET failed = 1 WHERE amount = 5000; UPDATE standing_orders SET failed = 2, next_date = date('now', 'localtime', '-2 days') WHERE amount = 6000");
+  await once(tired, 100, 3, { receiverId: cold });
+  await once(tired, 100, 5, { senderId: cold });
+  await act(bank, tired, `/accounts/${cold}/freeze`);
+  // 5. Bills: one company leaves the list, and one receiver closes the account
+  const payer = await bank.customer('payer', 100_000);
+  const gone = await bank.customer('gone', 0);
+  for (const company of [power, water]) assert.equal((await billOrder(bank, payer, company.accountId, { day: Number(localDay(company === power ? 2 : 3).slice(8)), amount: company === power ? 1100 : 1200 })).status, 201);
+  await monthly(payer, 1300, 4, { receiverId: gone.accountId });
+  assert.equal((await act(bank, zeynep, `/staff/companies/${water.accountId}/end`)).status, 200);
+  assert.equal((await act(bank, gone, `/accounts/${gone.accountId}/close`)).status, 200);
+
+  const people = [limited, late, saver, tired, payer];
+  const lists = await Promise.all(people.map((who) => comingUp(bank, who)));
+  const before = bank.balance(limited);
+  const happened = await liveOn(bank, 31);
+  assert.ok(happened.length > 25, `${happened.length}`);
+  people.forEach((who, i) => sameAsReal(lists[i], happened, who));
+  assert.notEqual(bank.balance(limited), before);
+
+  // The words for it, so the comparison above can't be right for two empty lists
+  const [limits, lates, savers, tireds, payers] = lists;
+  assert.deepEqual(limits.slice(0, 5).map(planOf), [[localDay(1), 25_000, 'limit', localDay(2)], [localDay(4), 40_000, null, null], [localDay(4), 20_000, 'limit', localDay(5)], [localDay(6), 90_000, null, null], [localDay(8), 60_000, 'limit', null]]);
+  assert.deepEqual(lates.slice(0, 3).map(planOf), [[localDay(1), instalment, 'money', localDay(end)], [localDay(end), 100_000 + earns(termOf(bank, term)), null, null], [localDay(end + 1), 90_000, 'money', null]]);
+  assert.deepEqual(savers.slice(0, 2).map(planOf), [[localDay(), two, 'money', localDay(2)], [localDay(), two, 'money', localDay(5)]]);
+  assert.deepEqual(tireds.filter((row) => row.date === localDay()).map(planOf), [[localDay(), 6000, 'money', null]]);
+  assert.deepEqual(tireds.filter((row) => row.accountId === cold).map(planOf), [[localDay(5), 100, 'frozen', null]]);
+  assert.deepEqual(payers.filter((row) => row.problem !== null).map(planOf), [[localDay(3), 1200, 'stopped', null], [localDay(4), 1300, 'stopped', null]]);
+  assert.ok(payers.some((row) => row.kind === 'bill' && row.amount === 1100 && row.problem === null));
 });

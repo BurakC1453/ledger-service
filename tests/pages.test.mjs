@@ -349,3 +349,26 @@ pageTest('after an answer the card says so and the keyboard goes on with the nex
   await sleep(300);
   assert.equal(bank.db.prepare("SELECT COUNT(*) AS n FROM staff_log WHERE what = 'looked' AND user_id = ?").get(ali.userId).n, 1);
 });
+
+pageTest('"Coming up" says why a payment will not work on its day, and when it will', async (bank, page) => {
+  const ali = await bank.customer('ali', 100_000);
+  const ayse = await bank.customer('ayse', 0);
+  const day = (move) => bank.db.prepare("SELECT date('now', 'localtime', ?) AS day").get(`${move} days`).day;
+  const send = async (path, body) => assert.ok((await bank.send('POST', path, { token: ali.token, body })).status < 300, path);
+  const order = (amount, move) => send('/orders', { senderId: ali.accountId, receiverId: ayse.accountId, amount, date: day(move), password: PASSWORD, requestId: crypto.randomUUID() });
+  await send('/limits', { currency: 'TRY', amount: 50_000 });
+  await order(40_000, 3);
+  await order(20_000, 3);
+  await order(45_000, 10);
+  await logIn(page, 'ali', PASSWORD);
+  await page.until("document.querySelectorAll('#upcoming tbody tr').length === 3");
+  const words = await page.run("[...document.querySelectorAll('#upcoming tbody tr')].map((row) => row.innerText.replace(/\\s+/g, ' '))");
+  const [year, month, date] = day(4).split('-');
+  assert.doesNotMatch(words[0], /limit|money|paid/);
+  assert.ok(words[1].includes('More than your own daily limit') && words[1].includes(`Will be paid on ${date}.${month}.${year}`), words[1]);
+  assert.ok(words[2].includes('Not enough money') && !words[2].includes('Will be paid'), words[2]);
+  assert.match(await page.run("document.querySelector('#upcoming-until').textContent"), /interest on your savings/);
+  await send(`/accounts/${ali.accountId}/freeze`, {});
+  await page.run('location.reload()');
+  await page.until("(document.querySelector('#upcoming')?.innerText.match(/This account is frozen/g) ?? []).length === 3");
+});

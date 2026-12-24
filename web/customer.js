@@ -144,17 +144,18 @@ async function showOverview() {
 }
 
 // What the bank will do by itself in the next 31 days
+const PROBLEMS = { money: 'Not enough money', limit: 'More than your own daily limit', frozen: 'This account is frozen', stopped: 'The receiver can\'t get it any more' };
 const PLANNED = { 'time deposit': 'Time deposit ends', 'loan payment': 'Loan instalment', 'standing order': 'Standing order', bill: 'Bill' };
 async function showUpcoming() {
   try {
     const { until, rows } = await ask('GET', '/upcoming');
     document.getElementById('upcoming-part').hidden = rows.length === 0;
-    document.getElementById('upcoming-until').textContent = `Planned until ${dayText(until)}. Payments you make yourself are not in it.`;
+    document.getElementById('upcoming-until').textContent = `Planned until ${dayText(until)}. Payments you make yourself and the interest on your savings are not in it.`;
     document.getElementById('upcoming').replaceChildren(table(rows, [
       ['What', (r) => el('span', {}, el('strong', {}, PLANNED[r.kind]), r.note && el('span', { class: 'sub' }, r.note))],
       ['Day', (r) => dayText(r.date)],
       ['Account', (r) => `No. ${r.accountId}${r.receiverId ? ` → No. ${r.receiverId}` : ''}`],
-      ['', (r) => (r.enough ? '' : badge('Not enough money', 'bad'))],
+      ['', (r) => (r.problem === null ? '' : el('span', {}, badge(PROBLEMS[r.problem], 'bad'), r.paidOn && el('span', { class: 'sub' }, `Will be paid on ${dayText(r.paidOn)}`)))],
       ['Amount', (r) => el('span', { class: `amount ${r.way === 'in' ? 'in' : ''}` }, `${r.way === 'in' ? '+' : '−'}${amountText(r.amount, r.currency)}`), 'num'],
     ], ''));
   } catch (error) {

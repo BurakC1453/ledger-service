@@ -19,6 +19,11 @@ export function needsApproval(userId, currency, amount) {
 
 // How much left in the last 24 hours. onlyFree: without what the password approved
 export function goneIn24Hours(userId, currency, onlyFree = false) {
+  return goneSince(userId, currency, db.prepare("SELECT strftime('%Y-%m-%d %H:%M:%f', 'now', '-24 hours') AS t").get().t, onlyFree);
+}
+
+// since: a time like in the log, in UTC
+export function goneSince(userId, currency, since, onlyFree = false) {
   const { gone } = db.prepare(`
     SELECT (
       SELECT COALESCE(SUM(transfers.amount), 0)
@@ -35,7 +40,7 @@ export function goneIn24Hours(userId, currency, onlyFree = false) {
       WHERE mine.user_id = :userId AND mine.currency = :currency AND type = 'withdrawal' AND (approved = 0 OR :onlyFree = 0)
         AND state <> 'jammed' AND entries.created_date > :since
     ) AS gone
-  `).get({ userId, currency, onlyFree: onlyFree ? 1 : 0, since: db.prepare("SELECT strftime('%Y-%m-%d %H:%M:%f', 'now', '-24 hours') AS t").get().t });
+  `).get({ userId, currency, onlyFree: onlyFree ? 1 : 0, since });
   return gone;
 }
 
