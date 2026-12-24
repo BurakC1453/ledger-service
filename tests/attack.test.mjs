@@ -4887,7 +4887,7 @@ attack('going back to a backup keeps everything that was locked out since then',
   assert.deepEqual(read(places.file, 'SELECT user_id FROM bosses WHERE until IS NULL'), []);
   assert.deepEqual(read(places.file, 'SELECT account_id FROM frozen_accounts'), [{ account_id: ali.accountId }]);
   assert.deepEqual(read(places.file, 'SELECT * FROM sessions'), []);
-  assert.deepEqual(places.logged(), [{ staff_id: null, detail: 'bank-2026-12-22_10-00-00-daily.db: 2 closed, 2 new passwords, 1 ATM keys, 2 no boss, 1 frozen, 0 companies, 0 orders, 0 loans, 0 limits, 2 movements lost, 5 staff actions lost' }]);
+  assert.deepEqual(places.logged(), [{ staff_id: null, detail: 'bank-2026-12-22_10-00-00-daily.db: 2 movements lost, 5 staff actions lost, 2 closed, 2 new passwords, 1 ATM keys, 2 no boss, 1 frozen' }]);
   assert.match(await bank.tool('check', { BANK_DB: places.file }), /0 wrong/);
 });
 
@@ -5750,7 +5750,7 @@ attack('a cancelled or refused loan does not wait for a yes again after going ba
   // The loan that was given is lost with its money, so that customer waits again
   assert.deepEqual(['cancelled', 'refused', 'given', 'waits'].map((name) => states[ids[name]].state), ['cancelled', 'refused', 'waiting', 'waiting']);
   assert.notEqual(states[ids.refused].decided_date, null, 'the day of waiting after a no is forgotten');
-  assert.match(places.logged()[0].detail, /, 2 loans, /);
+  assert.match(places.logged()[0].detail, /, 2 loans$/);
 });
 
 // ---------- Case 72: the check looks at time deposits, and never stops halfway ----------

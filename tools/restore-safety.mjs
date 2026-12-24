@@ -76,6 +76,14 @@ function log(copy, detail) {
   if (has(copy, 'staff_log')) copy.prepare("INSERT INTO staff_log (staff_id, what, detail) VALUES (NULL, 'bank restored', ?)").run(detail.slice(0, 200));
 }
 
+// [[2, 'closed'], [0, 'frozen']] -> 'backup: 2 closed'. Only what happened. A line of the log has 200 letters:
+// what doesn't fit is left out whole, so the most important numbers come first and none is cut in the middle
+function inOneLine(backupName, numbers) {
+  const parts = numbers.filter(([n]) => n > 0).map(([n, what]) => `${n} ${what}`);
+  while (parts.length > 0 && `${backupName}: ${parts.join(', ')}`.length > 200) parts.pop();
+  return `${backupName}: ${parts.length > 0 ? parts.join(', ') : 'nothing had to be locked again'}`;
+}
+
 // undefined = the bank of today has none of these people, it is another bank.
 // instead: the name of a newer backup, if that is what we compare with
 function compare(copy, today, backupName, instead) {
@@ -126,6 +134,11 @@ function compare(copy, today, backupName, instead) {
   const orders = stopOrders(copy, today, people);
   const loans = endLoans(copy, today, people);
   const limits = keepLimits(copy, today, people);
+  const requests = endRequests(copy, today, people);
+  const accounts = closeAccounts(copy, today, people); // after the frozen ones, the orders and the loans
+  closed.push(...accounts.closed.map((id) => `account ${id}`));
+  const terms = brokenTerms(copy, today, people);
+  const notRight = keepNotRight(copy, today, people);
   // Without any boss row the old rule holds: everybody on the staff may do a boss's work
   const noBoss = has(copy, 'bosses') && rows(copy, 'bosses').length === 0 && rows(today, 'bosses').length > 0;
   endLogins(copy);
@@ -134,7 +147,10 @@ function compare(copy, today, backupName, instead) {
   const actions = actionsOnlyToday(copy, today);
   const where = instead ?? 'the bank of before';
   if (instead !== undefined) log(copy, `${backupName}: compared with ${instead}, not with the bank of today`);
-  log(copy, `${backupName}: ${closed.length} closed, ${passwords} new passwords, ${atmKeys.length} ATM keys, ${notBoss.length} no boss, ${frozen.accounts.length} frozen, ${companies.length} companies, ${orders} orders, ${loans} loans, ${limits} limits, ${lost} movements lost, ${actions} staff actions lost`);
+  log(copy, inOneLine(backupName, [
+    [lost, 'movements lost'], [actions, 'staff actions lost'], [closed.length, 'closed'], [passwords, 'new passwords'], [atmKeys.length, 'ATM keys'], [notBoss.length, 'no boss'],
+    [frozen.accounts.length, 'frozen'], [notRight.kept, 'not right'], [companies.length, 'companies'], [orders, 'orders'], [loans, 'loans'], [limits, 'limits'], [requests, 'requests'],
+  ]));
 
   return [
     instead !== undefined && `There was no good bank of today. The newest backup was used to see who is locked out: ${instead}`,
@@ -145,6 +161,11 @@ function compare(copy, today, backupName, instead) {
     orders > 0 && `Stopped payment orders stay stopped: ${orders}`,
     loans > 0 && `Loans that were cancelled or refused stay that way: ${loans}`,
     limits > 0 && `Lower daily limits stay: ${limits}`,
+    requests > 0 && `Money requests that were cancelled or refused stay that way: ${requests}`,
+    accounts.open.length > 0 && `Closed by the customer, but open again because something is still in it in the backup: account ${accounts.open.join(', ')}`,
+    terms > 0 && `Time deposits that were ended early run again, with their money in them: ${terms}. The customer can end them again`,
+    notRight.kept > 0 && `What somebody said is not right stays not right: ${notRight.kept}`,
+    notRight.lost > 0 && `Somebody said that something is not right, but this backup can't remember it: ${notRight.lost}. Look at "Check each other" in ${instead ?? 'the bank of before'}`,
     noBoss && 'This backup is from before the bank had a boss: every staff member can do most of a boss\'s work until you choose one (npm run staff boss <username>).',
     passwords > 0 && `New passwords stay: ${passwords} ${passwords === 1 ? 'person' : 'people'}`,
     lockedPasswords.length > 0 && `Needs a new password from the staff (who gave the last one is not in the backup): ${lockedPasswords.join(', ')}`,
@@ -154,7 +175,7 @@ function compare(copy, today, backupName, instead) {
       ? `Exchanging ${currency} is stopped, the rate in the backup is not the one of today. A boss sets the new one, or: npm run rate set ${currency} <buy> <sell> <username>`
       : `The backup has an old rate for ${currency}. Set the new one before somebody uses it`)),
     lost > 0 && `${lost} ${lost === 1 ? 'movement is' : 'movements are'} only in ${where}.`,
-    actions > 0 && `${actions} ${actions === 1 ? 'line' : 'lines'} of the staff log ${actions === 1 ? 'is' : 'are'} only in ${where}.`,
+    actions > 0 && `${actions} ${actions === 1 ? 'thing' : 'things'} the staff did ${actions === 1 ? 'is' : 'are'} only in ${where}.`,
     instead !== undefined && 'Somebody who was locked out after that backup may be back: look at the ATMs and the staff before you open the bank.',
   ].filter(Boolean);
 }
@@ -252,6 +273,94 @@ function endLoans(copy, today, people) {
   }).length;
 }
 
+// Somebody said no to it, or took it back: it must not wait for the money again. One that was paid does wait again,
+// because the payment is gone with the rest
+function endRequests(copy, today, people) {
+  const known = new Set(people.map(([user]) => user.id));
+  const before = new Map(rows(copy, 'money_requests').map((request) => [request.id, request]));
+  return rows(today, 'money_requests').filter((now) => {
+    const request = before.get(now.id);
+    if (!['refused', 'cancelled'].includes(now.status) || request?.status !== 'waiting' || !known.has(request.user_id)) return false;
+    if (request.user_id !== now.user_id || request.request_id !== now.request_id || request.created_date !== now.created_date) return false;
+    return copy.prepare('UPDATE money_requests SET status = ? WHERE id = ?').run(now.status, now.id).changes === 1;
+  }).length;
+}
+
+// An account the customer closed is closed again, if closing it would work in the backup too: the same questions, and the same
+// things end with it, as in src/close-account.mjs. If money is in it or something still needs it, it's open again and we say so
+function closeAccounts(copy, today, people) {
+  const known = new Set(people.filter(([, now]) => now.status !== 'closed').map(([user]) => user.id));
+  const before = new Map(rows(copy, 'accounts').map((account) => [account.id, account]));
+  const terms = new Set([...rows(copy, 'term_deposits'), ...rows(today, 'term_deposits')].map((term) => term.account_id)); // the bank closes those itself
+  const finds = (id, table, where, from = table) => has(copy, table) && copy.prepare(`SELECT 1 FROM ${from} WHERE ${where}`).get(id) !== undefined;
+  const closed = [];
+  const open = [];
+  for (const now of rows(today, 'accounts')) {
+    const account = before.get(now.id);
+    if (now.status !== 'closed' || account?.status !== 'active' || !known.has(account.user_id) || terms.has(now.id)) continue;
+    if (account.user_id !== now.user_id || account.created_date !== now.created_date) continue;
+    const isNeeded = account.balance !== 0
+      || finds(now.id, 'frozen_accounts', 'account_id = ?')
+      || finds(now.id, 'withdrawals', "account_id = ? AND state = 'waiting'", 'withdrawals JOIN entries ON entries.id = entry_id')
+      || finds(now.id, 'savings_accounts', "account_id = ? AND next_month < strftime('%Y-%m', 'now', 'localtime')")
+      || finds(now.id, 'term_deposits', "from_account_id = ? AND state = 'active'")
+      || finds(now.id, 'loans', "account_id = ? AND state = 'active'");
+    if (isNeeded) {
+      open.push(now.id);
+      continue;
+    }
+    copy.prepare("UPDATE accounts SET status = 'closed' WHERE id = ?").run(now.id);
+    if (has(copy, 'standing_orders')) copy.prepare("UPDATE standing_orders SET status = 'closed' WHERE sender_account_id = ?").run(now.id);
+    if (has(copy, 'money_requests')) copy.prepare("UPDATE money_requests SET status = 'cancelled' WHERE receiver_account_id = ? AND status = 'waiting'").run(now.id);
+    if (has(copy, 'savings_goals')) copy.prepare('DELETE FROM savings_goals WHERE account_id = ?').run(now.id);
+    if (has(copy, 'loans')) copy.prepare("UPDATE loans SET state = 'cancelled' WHERE account_id = ? AND state = 'waiting'").run(now.id);
+    closed.push(now.id);
+  }
+  return { closed, open };
+}
+
+// The customer took the money out before the last day. In the backup it's still in there, so the deposit has to run too
+function brokenTerms(copy, today, people) {
+  const known = new Set(people.map(([user]) => user.id));
+  const owner = copy.prepare('SELECT user_id FROM accounts WHERE id = ?');
+  const before = new Map(rows(copy, 'term_deposits').map((term) => [term.account_id, term]));
+  return rows(today, 'term_deposits').filter((now) => {
+    const term = before.get(now.account_id);
+    return now.state === 'broken' && term?.state === 'active' && term.created_date === now.created_date && known.has(owner.get(term.account_id).user_id);
+  }).length;
+}
+
+const logLine = (row) => JSON.stringify([row.id, row.staff_id, row.what, row.created_date]);
+
+// Going back must not be a way to lose a "not right". A "right" is not taken along: it's asked again.
+// lost: the backup is from before the bank could remember it, or whoever said it is not in the backup
+function keepNotRight(copy, today, people) {
+  const known = new Set(people.map(([user]) => user.id));
+  const lines = new Map(rows(copy, 'staff_log').map((row) => [row.id, logLine(row)]));
+  const same = new Set(rows(today, 'staff_log').filter((row) => lines.get(row.id) === logLine(row)).map((row) => row.id));
+  const checks = new Map(rows(today, 'staff_checks').map((check) => [check.log_id, check]));
+  const doubts = new Map(rows(today, 'staff_doubts').map((doubt) => [doubt.log_id, doubt]));
+  const before = new Map(rows(copy, 'staff_checks').map((check) => [check.log_id, check]));
+  const doubted = new Set(rows(copy, 'staff_doubts').map((doubt) => doubt.log_id));
+  const add = (table, { log_id: id, staff_id: staffId, created_date: date }, fine) => (fine === undefined
+    ? copy.prepare(`INSERT INTO ${table} (log_id, staff_id, created_date) VALUES (?, ?, ?)`).run(id, staffId, date)
+    : copy.prepare(`INSERT INTO ${table} (log_id, staff_id, fine, created_date) VALUES (?, ?, ?, ?)`).run(id, staffId, fine, date));
+  const result = { kept: 0, lost: 0 };
+  for (const [id, check] of checks) {
+    const doubt = doubts.get(id);
+    if (!same.has(id) || (check.fine === 1 && doubt === undefined) || before.get(id)?.fine === 0 || doubted.has(id)) continue;
+    const who = doubt ?? check; // who said that it is not right
+    if (!has(copy, 'staff_checks') || !known.has(who.staff_id) || (before.has(id) && !has(copy, 'staff_doubts'))) {
+      result.lost++;
+      continue;
+    }
+    if (before.has(id)) add('staff_doubts', who);
+    else add('staff_checks', who, 0);
+    result.kept++;
+  }
+  return result;
+}
+
 // Only a lower limit comes along. A higher one needs the customer's password again
 function keepLimits(copy, today, people) {
   if (!has(copy, 'daily_limits')) return 0;
@@ -280,11 +389,14 @@ function stopOldRates(copy, today) {
   return found;
 }
 
-// What the staff did since the backup. Who did it can only be read in the bank of before
+// What the staff did since the backup, and what they said about the work of the others. Who it was can only be read in the bank of before
 function actionsOnlyToday(copy, today) {
-  const line = (row) => JSON.stringify([row.id, row.staff_id, row.what, row.created_date]);
-  const known = new Set(rows(copy, 'staff_log').map(line));
-  return rows(today, 'staff_log').filter((row) => !known.has(line(row))).length;
+  const answer = (row) => JSON.stringify([row.log_id, row.staff_id, row.created_date]);
+  const onlyIn = (tables, line) => {
+    const known = new Set(tables.flatMap((table) => rows(copy, table)).map(line));
+    return tables.flatMap((table) => rows(today, table)).filter((row) => row.staff_id !== null || tables[0] === 'staff_log').filter((row) => !known.has(line(row))).length;
+  };
+  return onlyIn(['staff_log'], logLine) + onlyIn(['staff_checks', 'staff_doubts'], answer);
 }
 
 // How many movements of money the bank of today has and the backup doesn't
