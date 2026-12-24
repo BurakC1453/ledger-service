@@ -7,9 +7,19 @@ import { db, file, readAll } from './db.mjs';
 
 // A seal over the logs. The check adds up every account, but somebody who changes an old line AND the balance leaves no mistake
 // to find. So every night gets a fingerprint of all movements since the night before, and of the seal before.
+// The staff log, the counts of the ATMs and the exchange rates get one of their own
 // Whoever can change the file can also calculate new seals. But every daily backup has the old ones, and those are compared too
 
+// The seal reads WHOLE rows of these five: a new column in one of them would break every old seal. New things get new tables
 const LOGS = ['entries', 'transfers', 'interest', 'exchanges', 'loan_moves'];
+
+// The other logs somebody could change to hide something. Their lines go by their id, and the columns are named here.
+// name: how the check calls them
+const OTHER_LOGS = {
+  staff_log: { name: 'the staff log', columns: 'id, staff_id, what, user_id, detail, created_date' },
+  atm_counts: { name: 'the counts of the ATMs', columns: 'id, atm_id, currency, staff_id, expected, counted, left_inside, up_to, created_date' },
+  exchange_rates: { name: 'the exchange rates', columns: 'id, currency, buy, sell, staff_id, created_date' },
+};
 
 // night: a row of nights, without its seal. before: the seal of the night before, '' for the first one
 export function sealOf(night, bookRows, before, from) {
@@ -26,6 +36,45 @@ export function sealOf(night, bookRows, before, from) {
   return hash.digest('hex');
 }
 
+// The lines of one of the other logs after "from" up to "upTo", and the seal of the night before
+export function logSeal(log, day, upTo, before, from) {
+  const hash = createHash('sha256');
+  const add = (row) => hash.update(`${JSON.stringify(Object.values(row).map(String))}\n`);
+  add([before, log, day, upTo]);
+  const statement = db.prepare(`SELECT ${OTHER_LOGS[log].columns} FROM ${log} WHERE id > ? AND id <= ? ORDER BY id`);
+  statement.setReadBigInts(true);
+  for (const row of statement.iterate(from, upTo)) add(row);
+  return hash.digest('hex');
+}
+
+// Use it inside the change() that saves the night, after the night itself
+export function sealLogs(day) {
+  for (const log of Object.keys(OTHER_LOGS)) {
+    const [last] = readAll('SELECT night_logs.up_to, night_logs.seal FROM night_logs JOIN nights USING (day) WHERE log = ? ORDER BY nights.id DESC LIMIT 1', log);
+    const [{ newest }] = readAll(`SELECT COALESCE(MAX(id), 0) AS newest FROM ${log}`);
+    const from = last?.up_to ?? 0;
+    const upTo = newest > from ? newest : from;
+    db.prepare('INSERT INTO night_logs (day, log, up_to, seal) VALUES (?, ?, ?, ?)').run(day, log, upTo, logSeal(log, day, upTo, last?.seal ?? '', from));
+  }
+}
+
+// Nights from before these seals have none, that is no mistake
+function checkLogSeals(nights) {
+  const wrong = [];
+  for (const [log, { name }] of Object.entries(OTHER_LOGS)) {
+    let [before, from] = ['', 0];
+    for (const { day } of nights) {
+      const [row] = readAll('SELECT up_to, seal FROM night_logs WHERE day = ? AND log = ?', day, log);
+      if (row === undefined) continue;
+      if (logSeal(log, day, row.up_to, before, from) !== row.seal) {
+        wrong.push(`${name}, night ${day}: the seal is broken. Somebody changed its lines ${BigInt(from) + 1n} to ${row.up_to}, or this night itself`);
+      }
+      [before, from] = [row.seal, row.up_to];
+    }
+  }
+  return wrong;
+}
+
 export const booksOf = (day) => readAll('SELECT currency, has, owes, own FROM night_books WHERE day = ? ORDER BY currency', day);
 
 // Every seal again. Gives back what is wrong, as text
@@ -39,23 +88,32 @@ export function checkSeals() {
     }
     [before, from] = [night.seal, night.up_to];
   }
-  return [...wrong, ...compareWithBackups(new Map(nights.map((night) => [night.day, night.seal])))];
+  return [...wrong, ...checkLogSeals(nights), ...compareWithBackups()];
 }
 
-// The seals in the newest daily backups must be the seals of today. After going back to a backup the days are closed again,
-// with new seals: only backups made after that count
-function compareWithBackups(seals) {
+// Every seal of one bank: 'night 2026-12-24' or 'the staff log, night 2026-12-24' -> seal. A backup from before the other seals has only the nights
+function sealsIn(bank) {
+  const has = (table) => bank.prepare("SELECT 1 FROM sqlite_schema WHERE name = ?").get(table) !== undefined;
+  const seals = new Map();
+  if (has('nights')) for (const { day, seal } of bank.prepare('SELECT day, seal FROM nights ORDER BY day').all()) seals.set(`night ${day}`, seal);
+  if (has('night_logs')) {
+    for (const { day, log, seal } of bank.prepare('SELECT day, log, seal FROM night_logs ORDER BY day').all()) seals.set(`${OTHER_LOGS[log]?.name}, night ${day}`, seal);
+  }
+  return seals;
+}
+
+// The seals in all daily backups must be the seals of today. After going back to a backup, restore.mjs gives the newer
+// ones another name, so they are not compared any more. The bank's own file has no say in which ones count
+function compareWithBackups() {
   const folder = backupFolder(file);
-  const { since } = db.prepare("SELECT strftime('%Y-%m-%d_%H-%M-%S', MAX(created_date), 'localtime') AS since FROM staff_log WHERE what = 'bank restored'").get();
-  const names = (existsSync(folder) ? readdirSync(folder) : []).filter((name) => isDaily(name) && (since === null || name.slice(5, 24) > since)).sort().slice(-3);
-  const wrong = new Map();
-  for (const name of names) {
+  const today = sealsIn(db);
+  const wrong = new Set();
+  for (const name of (existsSync(folder) ? readdirSync(folder) : []).filter(isDaily).sort()) {
     let copy;
     try {
       copy = new DatabaseSync(join(folder, name), { readOnly: true });
-      if (copy.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'nights'").get() === undefined) continue; // from an older version
-      for (const { day, seal } of copy.prepare('SELECT day, seal FROM nights ORDER BY day').all()) {
-        if (seals.get(day) !== seal && !wrong.has(day)) wrong.set(day, `night ${day}: its seal is not the one in the backup ${name}. Somebody changed the bank and made new seals`);
+      for (const [what, seal] of sealsIn(copy)) {
+        if (today.get(what) !== seal) wrong.add(`${what}: its seal is not the one in the backups. Somebody changed the bank and made new seals`);
       }
     } catch {
       // This backup can't be read. It says nothing about the bank of today, and going back to it says so
@@ -63,5 +121,5 @@ function compareWithBackups(seals) {
       copy?.close();
     }
   }
-  return [...wrong.values()];
+  return [...wrong];
 }

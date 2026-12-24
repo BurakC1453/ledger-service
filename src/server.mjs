@@ -9,6 +9,7 @@ import { DAMAGED, isDamaged } from './damaged.mjs';
 import { checkBoss } from './boss.mjs';
 import { addCompany, endCompany, listCompanies, payBill, staffCompanies } from './bills.mjs';
 import { listBudgets, setBudget } from './budgets.mjs';
+import { answerAlarm, listAlarms } from './alarms.mjs';
 import { customerPage } from './customer-page.mjs';
 import { transferReceipt } from './transfer-receipt.mjs';
 import { checkAllAccounts } from './check-all.mjs';
@@ -549,6 +550,18 @@ app.get('/staff/overview', (req, res) => {
 app.get('/staff/books', (req, res) => {
   staffOnly(req);
   res.json(bankBooks());
+});
+
+// What the nights found wrong. One answer for each, with the staff member's own password
+app.get('/staff/alarms', (req, res) => {
+  staffOnly(req);
+  res.json(listAlarms());
+});
+app.post('/staff/alarms/:id', async (req, res) => {
+  const staffId = staffOnly(req);
+  await approve(staffId, tokenFrom(req), req.body.password);
+  await answerAlarm(staffId, numberFrom(req.params.id), req.body.text);
+  res.status(201).json({ message: 'answered' });
 });
 
 // Four eyes: what the others did, and is it right?

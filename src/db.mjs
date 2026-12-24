@@ -35,6 +35,8 @@ export function isBusy(error) {
 // The night found the file damaged: from then on this server writes nothing, until it is started again. Reading still works
 let stopped = false;
 export const stopChanges = () => { stopped = true; };
+// For the few writes that don't go through change()
+export const changesStopped = () => stopped;
 
 // Somebody may have written a number into the file that JavaScript can't count with. Then .all() would stop everything,
 // so it is read as BigInt, and what fits becomes a normal number again

@@ -106,7 +106,7 @@ export function staffOverview(staffId) {
     return atOneMoment(() => wholeBank(staffId));
   } catch (error) {
     if (!isDamaged(error)) throw error;
-    const night = { day: null, isToday: false, backup: null, books: [], failed: true, damaged: true };
+    const night = { day: null, isToday: false, backup: null, alarms: 0, books: [], failed: true, damaged: true };
     return { today: today(), night, totals: [], lent: null, days: [] };
   }
 }

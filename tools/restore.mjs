@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { newBackupName } from '../src/backup.mjs';
+import { isDaily, newBackupName } from '../src/backup.mjs';
 import { ask } from './ask.mjs';
 import { keepLockedOut } from './restore-safety.mjs';
 
@@ -113,6 +113,22 @@ try {
 }
 console.log(`The bank is back to ${chosen}.${before ? `\nThe bank of before is kept: ${basename(old)}` : ''}`);
 for (const line of kept) console.log(line);
+
+// 5. The daily backups that are newer than the chosen one have nights this bank does not have (or will close again, with other seals).
+// The check compares every daily backup, so they get another name. They stay, and can still be chosen here
+const time = (name) => name.slice('bank-'.length, 'bank-2026-12-22_10-00-00'.length);
+let renamed = true;
+for (const name of files.filter((other) => isDaily(other) && time(other) > time(chosen))) {
+  const plain = name.replace(/-daily(-\d+)?\.db$/, '-daily-before');
+  let other = `${plain}.db`;
+  for (let i = 2; existsSync(join(folder, other)); i++) other = `${plain}-${i}.db`;
+  try {
+    renameSync(join(folder, name), join(folder, other));
+  } catch {
+    renamed = false;
+  }
+}
+if (!renamed) console.log('Some newer daily backups could not get another name, so the next check may complain about the seals.');
 const db = new DatabaseSync(file, { readOnly: true });
 const { user_version: version } = db.prepare('PRAGMA user_version').get();
 db.close();

@@ -296,3 +296,29 @@ pageTest('one staff member says that what a boss did is not right, and the boss 
     }
   }
 });
+
+pageTest('the night tile opens the mistakes, and an answer is saved there', async (bank, page) => {
+  const can = await bank.staff('can', 'Can Demir');
+  await bank.customer('ali', 1000);
+  bank.db.exec('UPDATE accounts SET balance = 5');
+  await bank.tool('night');
+  const waiting = () => bank.db.prepare('SELECT COUNT(*) AS n FROM alarms WHERE id NOT IN (SELECT alarm_id FROM alarm_answers)').get().n;
+  const many = waiting();
+  assert.ok(many >= 1);
+  await logIn(page, 'can', can.password);
+  const tile = "document.querySelector('#night')";
+  await page.until(`${tile} !== null && ${tile}.innerText.includes('${many === 1 ? '1 mistake waits' : `${many} mistakes wait`} for an answer') && ${tile}.classList.contains('todo')`);
+  await page.size(1280, 400);
+  await page.run(`${tile}.click()`);
+  await page.until("document.activeElement.textContent === 'Mistakes the bank found' && document.activeElement.getBoundingClientRect().top >= document.querySelector('.topbar').getBoundingClientRect().bottom");
+  for (let left = many; left > 0; left--) {
+    await page.until(`[...document.querySelectorAll('#alarm-list button')].length === ${left} && document.querySelector('dialog') === null`);
+    await page.press('Answer', '#alarm-list');
+    await page.until("document.querySelector('dialog[open]') !== null");
+    await page.type('dialog [name=text]', 'a typing mistake');
+    await page.type('dialog [name=password]', can.password);
+    await page.press('Save the answer', 'dialog');
+  }
+  await page.until(`${tile}.innerText.includes('wrong, already answered') && !${tile}.classList.contains('todo')`);
+  await page.until("document.querySelector('#alarm-list').innerText.includes('a typing mistake')");
+});

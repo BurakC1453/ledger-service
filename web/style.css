@@ -280,7 +280,7 @@ button.round.active { border-color: var(--accent); color: var(--accent); }
 form .chips:not(:empty) { margin-bottom: 1rem; }
 .chip { padding: 0.3rem 0.75rem; border-radius: 999px; font-size: 0.85rem; color: var(--muted); }
 .chip.active, .chip:hover { color: var(--ink); border-color: var(--accent); background: var(--accent-soft); }
-#details, #history { scroll-margin-top: 80px; }
+#details, #history, #alarms-part, #checks-part h2, #alarms-part h2 { scroll-margin-top: 80px; }
 .card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; }
 .card-head h2, .card-head p { margin: 0; }
 .gap { margin-top: 1.25rem; }

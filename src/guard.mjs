@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { BankError } from './bank-error.mjs';
-import { change, db, isBusy } from './db.mjs';
+import { change, changesStopped, db, isBusy } from './db.mjs';
 
 // For long random secrets only. Passwords need the slow fingerprint in password.mjs
 export function fingerprint(secret) {
@@ -46,7 +46,8 @@ export function checkSession(token, role = 'customer') {
 
   // Writing is slow, so we do it at most once a minute. If somebody else is writing right now,
   // skip it: looking at a balance must work even then. The next message tries again
-  if (session.needs_time) {
+  // In a damaged bank nothing is written, so this login ends after its 5 minutes
+  if (session.needs_time && !changesStopped()) {
     try {
       db.prepare("UPDATE sessions SET expires_at = datetime('now', '+5 minutes') WHERE token_hash = ?").run(session.token_hash);
     } catch (error) {

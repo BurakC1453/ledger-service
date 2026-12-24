@@ -1,12 +1,13 @@
 import { spawn } from 'node:child_process';
 import { join } from 'node:path';
+import { addAlarms, countOpenAlarms } from './alarms.mjs';
 import { dailyBackup, hasDailyBackupSince } from './backup.mjs';
 import { books } from './books.mjs';
 import { checkAllAccounts } from './check-all.mjs';
 import { nextNumberAsItIs } from './check-log.mjs';
 import { isDamaged, isTooBig } from './damaged.mjs';
 import { change, db, file, readAll, stopChanges } from './db.mjs';
-import { sealOf } from './seal.mjs';
+import { sealLogs, sealOf } from './seal.mjs';
 
 // The bank's night. A bank that is open for weeks got no backup and no check, because only start.bat and a button did that.
 // Now it happens on every day the bank is open: the first round after midnight, or right after the start
@@ -59,6 +60,8 @@ function saveNight(day, { checked, wrong }) {
     const seal = sealOf(night, rows, last?.seal ?? '', last?.up_to ?? 0);
     db.prepare('INSERT INTO nights (day, up_to, checked, wrong, first_wrong, seal) VALUES (?, ?, ?, ?, ?, ?)').run(day, night.up_to, checked, night.wrong, night.first_wrong, seal);
     for (const { currency, has, owes, own } of rows) db.prepare('INSERT INTO night_books (day, currency, has, owes, own) VALUES (?, ?, ?, ?, ?)').run(day, currency, has, owes, own);
+    sealLogs(day);
+    addAlarms(day, wrong);
     return { ...night, up_to: Number(night.up_to), seal };
   });
 }
@@ -95,9 +98,10 @@ export function startNight() {
 export function lastNight() {
   const [night] = readAll('SELECT day, checked, wrong, first_wrong AS firstWrong, created_date AS date FROM nights ORDER BY id DESC LIMIT 1');
   const backup = needsBackup() ? night !== undefined && hasNightBackup(night.day) : null; // null = this bank needs none
-  if (night === undefined) return { day: null, isToday: false, backup, books: [], ...trouble };
+  const alarms = countOpenAlarms();
+  if (night === undefined) return { day: null, isToday: false, backup, alarms, books: [], ...trouble };
   return {
-    ...night, checked: Number(night.checked), wrong: Number(night.wrong), isToday: night.day === today(), backup, ...trouble,
+    ...night, checked: Number(night.checked), wrong: Number(night.wrong), isToday: night.day === today(), backup, alarms, ...trouble,
     books: readAll('SELECT currency, own FROM night_books WHERE day = ?', night.day).filter((book) => typeof book.own === 'number'),
   };
 }

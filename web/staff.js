@@ -18,6 +18,7 @@ async function showOverview() {
   showLog();
   showBooks();
   showChecks();
+  showAlarms();
   try {
     const bank = await ask('GET', '/staff/overview');
     // Work first: what waits for the staff. A click opens that page
@@ -55,15 +56,67 @@ function nightProblem(night) {
   if (night.day === null) return 'Not checked yet';
   // Silence is a bad sign too, so an old night is not "all right"
   if (!night.isToday) return `Last time on ${dayText(night.day)}`;
-  if (night.wrong > 0) return `${night.wrong} wrong: ${night.firstWrong}`;
+  if (night.alarms > 0) return `${night.alarms} ${night.alarms === 1 ? 'mistake waits' : 'mistakes wait'} for an answer`;
   if (night.backup === false) return 'No backup today';
   return undefined;
 }
 
+// Nothing is waiting: what the last night said
+function nightNote(night) {
+  if (night.wrong > 0) return `${night.wrong} wrong, already answered`;
+  return `${night.checked} accounts checked, 0 wrong${night.backup ? ', backup made' : ''}`;
+}
+
 function nightTile(night) {
   const problem = nightProblem(night);
-  return el('div', { class: `tile ${problem ? 'todo' : ''}`, id: 'night' }, el('div', { class: 'label' }, 'Last night'), el('div', { class: 'value' }, problem ? 'Look at this' : 'All right'),
-    el('div', { class: 'note plain' }, problem ?? `${night.checked} accounts checked, 0 wrong${night.backup ? ', backup made' : ''}`));
+  return el('button', { type: 'button', class: `tile ${problem ? 'todo' : ''}`, id: 'night', onclick: () => jumpTo('alarms-part') },
+    el('span', { class: 'label' }, 'Last night'), el('span', { class: 'value' }, problem ? 'Look at this' : 'All right'), el('span', { class: 'note plain' }, problem ?? nightNote(night)));
+}
+
+// A tile takes the eyes and the keyboard to the card it is about
+function jumpTo(id) {
+  const card = document.getElementById(id);
+  if (card.hidden) return;
+  card.scrollIntoView();
+  card.querySelector('h2').focus({ preventScroll: true });
+}
+
+// ---------- Mistakes the bank found ----------
+
+async function showAlarms() {
+  try {
+    const { waiting, open, answered } = await ask('GET', '/staff/alarms');
+    document.getElementById('alarms-part').hidden = waiting === 0 && answered.length === 0;
+    document.getElementById('alarm-list').replaceChildren(
+      table(open, [
+        ['Mistake', (a) => a.text], ['Found', (a) => dayText(a.day)],
+        ['', (a) => el('button', { type: 'button', class: 'small', onclick: () => answerAlarm(a) }, 'Answer'), 'end'],
+      ], 'Every mistake has an answer.'),
+      waiting > open.length ? el('p', { class: 'muted' }, `${waiting - open.length} more after these.`) : '',
+      answered.length === 0 ? '' : table(answered, [
+        ['Answered', (a) => el('span', {}, a.text, el('span', { class: 'sub' }, `found ${dayText(a.day)}`))],
+        ['What it was', (a) => a.answer], ['Who', (a) => a.staff], ['Date', (a) => when(a.date)],
+      ], ''));
+  } catch (error) {
+    say(messageOf('overview'), error.message);
+  }
+}
+
+async function answerAlarm(alarm) {
+  const answered = await askForm(alarm.text, [
+    ['What was it? Your name stays with the answer', el('input', { name: 'text', maxlength: 150, required: true, autocomplete: 'off' })],
+    ['Your own staff password', el('input', { name: 'password', type: 'password', maxlength: 200, required: true, autocomplete: 'current-password' })],
+  ], 'Save the answer', async ([text, password]) => {
+    try {
+      await ask('POST', `/staff/alarms/${alarm.id}`, { text, password });
+    } catch (error) {
+      if (error.status !== 409) return error.message;
+    }
+    return undefined;
+  });
+  if (answered === null) return;
+  await showOverview();
+  say(messageOf('overview'), 'Saved.', 'good');
 }
 
 // ---------- The bank's own books ----------
@@ -214,7 +267,7 @@ async function newPassword(account) {
 }
 
 const DID = { 'money on hold': 'Money on hold', 'investigation closed': 'Closed an investigation', 'ATM added': 'Added an ATM', 'ATM closed': 'Closed an ATM', 'ATM new key': 'Gave an ATM a new key', 'ATM counted': 'Counted an ATM', 'staff added': 'New staff member',
-  'staff closed': 'Staff member left', 'password given': 'Gave a new password', 'exchange rate': 'Set an exchange rate', 'exchange stopped': 'Stopped exchanging', loan: 'Decided a loan', 'company added': 'Put a company on the list', 'company ended': 'Took a company off the list', message: 'Answered a message', looked: 'Looked at', 'boss made': 'Became a boss', 'boss ended': 'Is no boss any more', 'bank restored': 'Went back to a backup' };
+  'staff closed': 'Staff member left', 'password given': 'Gave a new password', 'exchange rate': 'Set an exchange rate', 'exchange stopped': 'Stopped exchanging', loan: 'Decided a loan', 'company added': 'Put a company on the list', 'company ended': 'Took a company off the list', message: 'Answered a message', 'alarm answered': 'Answered a mistake', looked: 'Looked at', 'boss made': 'Became a boss', 'boss ended': 'Is no boss any more', 'bank restored': 'Went back to a backup' };
 
 async function showLog(before) {
   try {
