@@ -1,5 +1,9 @@
 import { accountHistory } from './account-history.mjs';
+import { books, togetherInLira } from './books.mjs';
 import { db } from './db.mjs';
+import { listExchangeRates } from './exchange.mjs';
+import { lastNight } from './night.mjs';
+import { countFor } from './staff-checks.mjs';
 
 const DAYS = 30; // today and the 29 days before it
 const LATEST = 8;
@@ -62,14 +66,27 @@ export function recipients(userId) {
   `).all({ userId });
 }
 
+// The bank's own books, with what changed since the last night
+export function bankBooks() {
+  const { day, books: before } = lastNight();
+  const list = books();
+  return {
+    since: day,
+    together: togetherInLira(list, listExchangeRates()),
+    books: list.map((book) => ({ ...book, change: day === null ? null : book.own - (before.find((row) => row.currency === book.currency)?.own ?? 0) })),
+  };
+}
+
 // The staff's first page: the whole bank at a glance
-export function staffOverview() {
+export function staffOverview(staffId) {
   const count = (sql) => db.prepare(`SELECT COUNT(*) AS n FROM ${sql}`).get().n;
   return {
     today: today(),
     customers: count("users WHERE role = 'customer' AND status = 'active'"),
     accounts: count("accounts WHERE status = 'active'"),
     atms: count("atms WHERE status = 'active'"),
+    toLook: countFor(staffId),
+    night: lastNight(),
     waiting: count("withdrawals WHERE state = 'waiting'"),
     messages: count('(SELECT MAX(id) AS id FROM messages GROUP BY user_id) JOIN messages USING (id) WHERE staff_id IS NULL'),
     loans: count("loans WHERE state = 'waiting'"),

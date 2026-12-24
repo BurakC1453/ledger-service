@@ -16,16 +16,20 @@ async function showOverview() {
   showResets();
   showRates();
   showLog();
+  showBooks();
+  showChecks();
   try {
     const bank = await ask('GET', '/staff/overview');
     // Work first: what waits for the staff. A click opens that page
-    const work = (label, count, section) => el('button', { type: 'button', class: `tile ${count > 0 ? 'todo' : ''}`, onclick: () => open(section) },
+    const work = (label, count, section) => el('button', { type: 'button', class: `tile ${count > 0 ? 'todo' : ''}`, onclick: () => (section === 'overview' ? document.getElementById('checks-part').scrollIntoView() : open(section)) },
       el('span', { class: 'label' }, label), el('span', { class: 'value' }, count), el('span', { class: 'note' }, count > 0 ? 'waiting for you' : 'nothing to do'));
     document.getElementById('work').replaceChildren(
       work('Money on hold', bank.waiting, 'hold'),
+      work('Four eyes', bank.toLook, 'overview'),
       work('Messages', bank.messages, 'messages'),
       work('Loans', bank.loans, 'loans'),
-      work('Open investigations', bank.investigations, 'investigations'));
+      work('Open investigations', bank.investigations, 'investigations'),
+      nightTile(bank.night));
     const tile = (label, value, note) => el('div', { class: 'tile' }, el('div', { class: 'label' }, label), el('div', { class: 'value' }, value), el('div', { class: 'note plain' }, note));
     document.getElementById('totals').replaceChildren(
       tile('Customers', bank.customers, `${bank.accounts} open accounts · ${bank.atms} ATMs`),
@@ -35,6 +39,74 @@ async function showOverview() {
   } catch (error) {
     say(messageOf('overview'), error.message);
   }
+}
+
+// The last night: silence is a bad sign too, so an old one is not "all right"
+function nightTile(night) {
+  const problem = night.day === null ? 'Not checked yet' : !night.isToday ? `Last time on ${dayText(night.day)}` : night.wrong > 0 ? `${night.wrong} wrong: ${night.firstWrong}` : night.backup === false ? 'No backup today' : undefined;
+  return el('div', { class: `tile ${problem ? 'todo' : ''}`, id: 'night' }, el('div', { class: 'label' }, 'Last night'), el('div', { class: 'value' }, problem ? 'Look at this' : 'All right'),
+    el('div', { class: 'note plain' }, problem ?? `${night.checked} accounts checked, 0 wrong${night.backup ? ', backup made' : ''}`));
+}
+
+// ---------- The bank's own books ----------
+
+async function showBooks() {
+  try {
+    const { books, together, since } = await ask('GET', '/staff/books');
+    const line = (label, key, kind = '') => ({ label, key, kind });
+    const lines = [
+      line('Cash', 'cash'), line('Lent to customers', 'lent'), line('The bank has', 'has', 'strong'),
+      line('On the accounts of customers', 'balances'), line('On hold', 'hold'), line('The bank owes', 'owes', 'strong'),
+      line("The bank's own", 'own', 'strong'), ...(since ? [line(`Changed since ${dayText(since)}`, 'change')] : []),
+      line('It comes from', undefined, 'strong'), line('Cash the machines had at the start', 'start'), line('Missing (−) or too much at counts', 'counted'),
+      line('Interest from loans', 'loanInterest'), line('Interest paid to customers', 'interestPaid'), line('Exchanged with customers', 'exchanged'),
+    ].filter(({ key, kind }) => key === undefined || kind === 'strong' || books.some((book) => book[key] !== 0));
+    const money = (kurus, currency) => `${kurus < 0 ? '−' : ''}${amountText(Math.abs(kurus), currency)}`;
+    document.getElementById('books').replaceChildren(table(books.length === 0 ? [] : lines, [
+      ['', (l) => (l.kind ? el('strong', {}, l.label) : l.label)],
+      ...books.map((book) => [book.currency, (l) => (l.key === undefined ? '' : el(l.kind ? 'strong' : 'span', { class: 'amount' }, money(l.key === 'interestPaid' ? -book[l.key] : book[l.key], book.currency))), 'num']),
+    ], 'No money yet.'),
+    books.length > 1 && together !== null ? el('p', { class: 'muted' }, `All together: ${money(together, 'TRY')}, if everything was exchanged back into lira at the rates of now.`) : '',
+    ...books.filter((book) => !book.fits).map((book) => el('p', { class: 'hold' }, `The ${book.currency} book does not fit: a balance or a loan was changed by hand. Check every account.`)));
+  } catch (error) {
+    say(messageOf('overview'), error.message);
+  }
+}
+
+// ---------- Four eyes ----------
+
+async function showChecks() {
+  try {
+    const { toLook, waiting, mine, alone, notRight } = await ask('GET', '/staff/checks');
+    const who = (r) => r.staff ?? el('span', { class: 'muted' }, 'On the server');
+    const what = (r) => el('span', {}, DID[r.what] ?? r.what, el('span', { class: 'sub' }, r.detail));
+    document.getElementById('check-list').replaceChildren(
+      notRight.length === 0 ? '' : table(notRight, [
+        ['Not right', what], ['Who', who], ['Date', (r) => when(r.date)], ['', (r) => badge(`${r.saidBy} says: not right`, 'bad')],
+      ], ''),
+      table(toLook, [
+        ['What', what], ['Who', who],
+        ['Date', (r) => el('span', {}, when(r.date), r.late && el('span', { class: 'sub hold' }, 'waiting for more than 7 days'))],
+        ['', (r) => el('div', { class: 'buttons right' },
+          el('button', { type: 'button', class: 'small', onclick: () => answerCheck(r, true) }, 'It is right'),
+          el('button', { type: 'button', class: 'small danger', onclick: () => answerCheck(r, false) }, 'Not right')), 'end'],
+      ], 'Nothing to look at.'),
+      waiting > toLook.length ? el('p', { class: 'muted' }, `${waiting - toLook.length} more after these.`) : '',
+      mine.n === 0 ? '' : el('p', { class: 'muted' }, alone
+        ? `Nobody else works here, so nobody has looked at ${mine.n} ${mine.n === 1 ? 'thing' : 'things'} you did.`
+        : `${mine.n} ${mine.n === 1 ? 'thing' : 'things'} you did ${mine.n === 1 ? 'waits' : 'wait'} for somebody else, the oldest since ${when(mine.oldest)}.`));
+  } catch (error) {
+    say(messageOf('overview'), error.message);
+  }
+}
+
+async function answerCheck(row, fine) {
+  if (!await sure(fine ? 'Is this right?' : 'Is something not right?', [['What', DID[row.what] ?? row.what], ['Details', row.detail], ['Who', row.staff ?? 'On the server'],
+    fine ? 'Only say yes if you really know it. Your name stays with it.' : 'Everybody at the bank will see it, also the person who did it. It stays.'], fine ? 'It is right' : 'Not right')) return;
+  let problem;
+  await ask('POST', `/staff/checks/${row.id}`, { fine }).catch((error) => { problem = error.message; });
+  await showOverview();
+  say(messageOf('overview'), problem ?? 'Saved.', problem === undefined ? 'good' : 'bad');
 }
 
 // ---------- Accounts and who is who ----------
@@ -123,7 +195,7 @@ async function newPassword(account) {
 }
 
 const DID = { 'money on hold': 'Money on hold', 'investigation closed': 'Closed an investigation', 'ATM added': 'Added an ATM', 'ATM closed': 'Closed an ATM', 'ATM new key': 'Gave an ATM a new key', 'ATM counted': 'Counted an ATM', 'staff added': 'New staff member',
-  'staff closed': 'Staff member left', 'password given': 'Gave a new password', 'exchange rate': 'Set an exchange rate', 'exchange stopped': 'Stopped exchanging', loan: 'Decided a loan', message: 'Answered a message', looked: 'Looked at', 'boss made': 'Became a boss', 'boss ended': 'Is no boss any more', 'bank restored': 'Went back to a backup' };
+  'staff closed': 'Staff member left', 'password given': 'Gave a new password', 'exchange rate': 'Set an exchange rate', 'exchange stopped': 'Stopped exchanging', loan: 'Decided a loan', 'company added': 'Put a company on the list', 'company ended': 'Took a company off the list', message: 'Answered a message', looked: 'Looked at', 'boss made': 'Became a boss', 'boss ended': 'Is no boss any more', 'bank restored': 'Went back to a backup' };
 
 async function showLog(before) {
   try {

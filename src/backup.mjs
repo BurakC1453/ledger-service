@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 const KEEP = 14; // so many daily backups stay. All others are never deleted by the bank
 // While a backup is being written it is called <name>.part. One that is older than this was cut off
 const PART_MS = 24 * 60 * 60_000;
+const LOCK_MS = 10 * 60_000;
 
 // A name in db/backups that nobody has yet
 export function newBackupName(file, why) {
@@ -16,20 +17,39 @@ export function newBackupName(file, why) {
   return copy;
 }
 
+export const backupFolder = (file) => join(dirname(file), 'backups');
+export const isDaily = (name) => /^bank-[\d-]{10}_[\d-]{8}-daily(-\d+)?\.db$/.test(name);
+const dailyOf = (file) => (existsSync(backupFolder(file)) ? readdirSync(backupFolder(file)) : []).filter(isDaily).sort();
+const localToday = () => new Date().toLocaleDateString('sv-SE');
+export const hasDailyBackup = (file) => dailyOf(file).some((name) => name.startsWith(`bank-${localToday()}_`));
+
 // One backup a day is enough. Gives back its name, or undefined if today has one already or nobody is in the bank yet
 export function dailyBackup(file) {
-  const folder = join(dirname(file), 'backups');
-  const daily = () => (existsSync(folder) ? readdirSync(folder) : []).filter((name) => /^bank-[\d-]{10}_[\d-]{8}-daily(-\d+)?\.db$/.test(name)).sort();
-  const today = new Date().toLocaleDateString('sv-SE');
-  if (daily().some((name) => name.startsWith(`bank-${today}_`))) return undefined;
+  if (hasDailyBackup(file)) return undefined;
   const db = new DatabaseSync(file, { timeout: 5000 });
   const { n } = db.prepare('SELECT COUNT(*) AS n FROM users').get();
   db.close();
   if (n === 0) return undefined;
-  const copy = makeBackup(file, 'daily');
-  // Only now, when the new one is good
-  for (const name of daily().slice(0, -KEEP)) rmSync(join(folder, name));
-  return copy;
+  // Two at the same moment (start.bat and a server, or two servers): only one makes it. A lock that is old was left by a power cut
+  const folder = backupFolder(file);
+  mkdirSync(folder, { recursive: true });
+  const lock = join(folder, 'daily.lock');
+  if (existsSync(lock) && Date.now() - statSync(lock).mtimeMs > LOCK_MS) rmSync(lock, { force: true });
+  try {
+    closeSync(openSync(lock, 'wx'));
+  } catch (error) {
+    if (error.code === 'EEXIST') return undefined;
+    throw error;
+  }
+  try {
+    if (hasDailyBackup(file)) return undefined;
+    const copy = makeBackup(file, 'daily');
+    // Only now, when the new one is good
+    for (const name of dailyOf(file).slice(0, -KEEP)) rmSync(join(folder, name));
+    return copy;
+  } finally {
+    rmSync(lock, { force: true });
+  }
 }
 
 // A copy of the whole bank in db/backups, also while the bank is open.

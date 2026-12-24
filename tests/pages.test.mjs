@@ -276,3 +276,23 @@ pageTest('nothing is cut off, on a big screen, a small one and a phone', { fill:
   await walk();
   assert.deepEqual(problems, []);
 });
+
+pageTest('one staff member says that what a boss did is not right, and the boss sees it too', { fill: true }, async (bank, page) => {
+  await logIn(page, 'can', '1234');
+  await page.until("document.querySelector('#check-list').innerText.includes('Ulus')");
+  await page.until("document.querySelector('#books').innerText.includes('The bank owes')");
+  await page.run("[...[...document.querySelectorAll('#check-list tbody tr')].find((r) => r.innerText.includes('Ulus')).querySelectorAll('button')].find((b) => b.textContent === 'Not right').click()");
+  await page.press('Not right', 'dialog');
+  await page.until("document.querySelector('#check-list').innerText.includes('Can Demir says: not right')");
+  await page.until("document.querySelector('#overview .message-place').innerText === 'Saved.'");
+  for (const [username, expected] of [['zeynep', "document.querySelector('#check-list').innerText.includes('Can Demir says: not right')"], ['ali', "document.querySelector('#upcoming').innerText.includes('Kira')"]]) {
+    const other = await openPage(bank.url);
+    try {
+      await logIn(other, username, '1234');
+      await other.until(expected);
+      assert.deepEqual(other.errors(), []);
+    } finally {
+      await other.close();
+    }
+  }
+});

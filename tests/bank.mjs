@@ -26,7 +26,7 @@ async function freePort() {
 }
 
 // servers: how many copies of the server share the same database
-export async function startBank({ servers = 1, loginLimit = 100_000, messageLimit = 1_000_000, freePerDay = 100_000, orderSeconds = 60, fill = false, wifi = false } = {}) {
+export async function startBank({ servers = 1, loginLimit = 100_000, messageLimit = 1_000_000, freePerDay = 100_000, orderSeconds = 60, fill = false, wifi = false, night = false } = {}) {
   const folder = mkdtempSync(join(tmpdir(), 'bank-test-'));
   const file = join(folder, 'bank.db');
   const db = new DatabaseSync(file, { timeout: 5000 });
@@ -56,7 +56,7 @@ export async function startBank({ servers = 1, loginLimit = 100_000, messageLimi
   while (programs.length < servers) {
     const port = await freePort();
     const program = spawn(process.execPath, [join(root, 'src', 'server.mjs')], {
-      env: { ...process.env, PORT: String(port), BANK_DB: file, LOGIN_LIMIT: String(loginLimit), MESSAGE_LIMIT: String(messageLimit), FREE_PER_DAY: String(freePerDay), ORDER_SECONDS: String(orderSeconds), TEST_BANK: fill || wifi ? '1' : '', ...doors },
+      env: { ...process.env, PORT: String(port), BANK_DB: file, LOGIN_LIMIT: String(loginLimit), MESSAGE_LIMIT: String(messageLimit), FREE_PER_DAY: String(freePerDay), ORDER_SECONDS: String(orderSeconds), TEST_BANK: fill || wifi ? '1' : '', NIGHT: night ? '' : 'off', ...doors },
     });
     program.stderr.on('data', (text) => { bank.errors += text; });
     const started = await Promise.race([once(program.stdout, 'data').then(() => true), once(program, 'close').then(() => false)]);

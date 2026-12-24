@@ -29,12 +29,13 @@ const { nextNumber } = await import('../src/check-log.mjs');
 const { checkAllAccounts } = await import('../src/check-all.mjs');
 const { deposit } = await import('../src/deposit.mjs');
 const { createUser } = await import('../src/create-user.mjs');
-const { setRate } = await import('../src/exchange.mjs');
-const { askLoan } = await import('../src/loans.mjs');
+const { exchange, listExchangeRates, setRate } = await import('../src/exchange.mjs');
+const { askLoan, decideLoan } = await import('../src/loans.mjs');
 const { writeToBank } = await import('../src/messages.mjs');
 const { openAccount } = await import('../src/open-account.mjs');
 const { hashPassword } = await import('../src/password.mjs');
 const { addStaff } = await import('../src/staff.mjs');
+const { addOrder } = await import('../src/standing-orders.mjs');
 const { openTerm } = await import('../src/term-deposits.mjs');
 const { transfer } = await import('../src/transfer.mjs');
 const { withdraw } = await import('../src/withdraw.mjs');
@@ -55,7 +56,7 @@ await setRate(zeynep, 'USD', 421_000, 429_000);
 await setRate(zeynep, 'EUR', 495_000, 504_500);
 const [aliLira, ayseLira, mehmetLira] = [await openAccount(ali, 'TRY'), await openAccount(ayse, 'TRY'), await openAccount(mehmet, 'TRY')];
 await openAccount(ali, 'TRY', true);
-await openAccount(ali, 'USD');
+const aliDollars = await openAccount(ali, 'USD');
 const powerLira = await openAccount(power, 'TRY');
 await addCompany(zeynep, powerLira, 8);
 
@@ -100,6 +101,13 @@ await transfer(ayse, ayseLira, aliLira, 15_000, db.prepare('SELECT balance FROM 
 await openTerm(mehmet, { fromId: mehmetLira, amount: 100_000, months: 6, shownBalance: db.prepare('SELECT balance FROM accounts WHERE id = ?').get(mehmetLira).balance, requestId: randomUUID() });
 await writeToBank(ayse, 'Merhaba, when is the bank open on Saturday?');
 await askLoan(mehmet, { accountId: mehmetLira, amount: 4_000_000, months: 12 });
+
+// For the bank's own books and "Coming up": a loan that runs, a few dollars, and the rent every month
+const balance = (id) => db.prepare('SELECT balance FROM accounts WHERE id = ?').get(id).balance;
+const loanId = await askLoan(ayse, { accountId: ayseLira, amount: 300_000, months: 6 });
+await decideLoan(can, loanId, true);
+await exchange({ fromId: aliLira, toId: aliDollars, amount: 85_800, shownBalance: balance(aliLira), rateId: listExchangeRates().find((rate) => rate.currency === 'USD').id, requestId: randomUUID() }, () => {});
+await addOrder(ali, { senderId: aliLira, receiverId: ayseLira, amount: 120_000, day: 5, note: 'Kira', requestId: randomUUID() }, () => {});
 
 // Work for the staff: 200 lira were missing at the last count, and a power cut left a withdrawal on hold
 const inside = db.prepare("SELECT SUM(CASE type WHEN 'withdrawal' THEN -amount ELSE amount END) AS cash FROM entries WHERE atm_id = ?").get(atmId).cash;

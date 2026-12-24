@@ -115,6 +115,7 @@ let chartCurrency = null; // which currency the chart shows
 
 async function showOverview() {
   showSpending();
+  showUpcoming();
   try {
     const [me, { today, days, latest }] = await Promise.all([ask('GET', '/me'), ask('GET', '/overview'), loadAccounts()]);
     document.getElementById('hello').textContent = `Hello, ${me.name}`;
@@ -137,6 +138,25 @@ async function showOverview() {
     draw();
 
     if (!searching) showMovements(latest, accounts.length === 0 ? 'You have no account yet. Open one on the Accounts page.' : 'Nothing happened yet.');
+  } catch (error) {
+    say(messageOf('overview'), error.message);
+  }
+}
+
+// What the bank will do by itself in the next 31 days
+const PLANNED = { 'time deposit': 'Time deposit ends', 'loan payment': 'Loan instalment', 'standing order': 'Standing order', bill: 'Bill' };
+async function showUpcoming() {
+  try {
+    const { until, rows } = await ask('GET', '/upcoming');
+    document.getElementById('upcoming-part').hidden = rows.length === 0;
+    document.getElementById('upcoming-until').textContent = `Planned until ${dayText(until)}. Payments you make yourself are not in it.`;
+    document.getElementById('upcoming').replaceChildren(table(rows, [
+      ['What', (r) => el('span', {}, el('strong', {}, PLANNED[r.kind]), r.note && el('span', { class: 'sub' }, r.note))],
+      ['Day', (r) => dayText(r.date)],
+      ['Account', (r) => `No. ${r.accountId}${r.receiverId ? ` → No. ${r.receiverId}` : ''}`],
+      ['', (r) => (r.enough ? '' : badge('Not enough money', 'bad'))],
+      ['Amount', (r) => el('span', { class: `amount ${r.way === 'in' ? 'in' : ''}` }, `${r.way === 'in' ? '+' : '−'}${amountText(r.amount, r.currency)}`), 'num'],
+    ], ''));
   } catch (error) {
     say(messageOf('overview'), error.message);
   }

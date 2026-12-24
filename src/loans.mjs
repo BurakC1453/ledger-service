@@ -186,6 +186,21 @@ export function closeLoansOf(accountId) {
   db.prepare("UPDATE loans SET state = 'cancelled' WHERE account_id = ? AND state = 'waiting'").run(accountId);
 }
 
+// The instalments that will be taken until that day, the same sums as payOneInstalment below asks for
+export function comingPayments(userId, until) {
+  return db.prepare("SELECT * FROM loans WHERE user_id = ? AND state = 'active' ORDER BY id").all(userId).flatMap((loan) => {
+    const payments = [];
+    let { remaining } = loan;
+    for (let date = loan.next_date; date <= until && remaining > 0; date = nextDate(loan.day, date)) {
+      const interest = interestOn(remaining, loan.rate);
+      const amount = Math.min(loan.instalment, remaining + interest);
+      remaining -= amount - interest;
+      payments.push({ date, accountId: loan.account_id, amount });
+    }
+    return payments;
+  });
+}
+
 export function listLoans(userId) {
   return {
     offer: LOAN,

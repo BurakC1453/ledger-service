@@ -5,12 +5,12 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { BankError } from './bank-error.mjs';
 import { DAMAGED, isDamaged } from './damaged.mjs';
 
-const TABLES_VERSION = 22; // the same number as in schema.sql
+const TABLES_VERSION = 23; // the same number as in schema.sql
 const MAX_WAIT = 5000;
 const SQLITE_BUSY = 5;
 
 // BANK_DB: the tests use their own temporary database
-const file = process.env.BANK_DB ?? join(import.meta.dirname, '..', 'db', 'bank.db');
+export const file = process.env.BANK_DB ?? join(import.meta.dirname, '..', 'db', 'bank.db');
 // Without this check, a typing mistake in the name would quietly make a new, empty bank
 if (!existsSync(file)) throw new Error(`there is no database at ${file}`);
 

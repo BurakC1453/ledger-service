@@ -2,10 +2,12 @@ import { checkDebt, checkLog } from './check-log.mjs';
 import { isDamaged } from './damaged.mjs';
 import { db } from './db.mjs';
 import { exchanged } from './exchange.mjs';
+import { checkSeals } from './seal.mjs';
 import { checkTerm } from './term-deposits.mjs';
 
 // Everything at once, for npm run check and the staff page: every account and loan with its log, every exchange with
-// its rate, every withdrawal with its end, every time deposit with the transfer that filled it. checked: how many accounts.
+// its rate, every withdrawal with its end, every time deposit with the transfer that filled it,
+// and the seals of all nights. checked: how many accounts.
 // All of it reads the bank of ONE moment. Otherwise a payment in between would look like a mistake
 export function checkAllAccounts() {
   db.exec('BEGIN');
@@ -54,6 +56,7 @@ function lookAtEverything() {
     WHERE (state = 'jammed') <> (back.id IS NOT NULL) OR back.amount <> out.amount OR back.account_id <> out.account_id
   `), wrongWithdrawal);
   look('time deposit', read('SELECT account_id AS id, * FROM term_deposits'), checkTerm);
+  wrong.push(...checkSeals());
   return { checked: accounts.length, wrong };
 }
 

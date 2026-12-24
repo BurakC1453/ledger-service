@@ -302,8 +302,8 @@ form .chips:not(:empty) { margin-bottom: 1rem; }
 button.tile { display: block; text-align: left; white-space: normal; }
 button.tile span { display: block; }
 button.tile .note { color: var(--muted); }
-button.tile.todo { border-color: rgb(245 185 74 / 0.5); }
-button.tile.todo .note { color: var(--hold); }
+.tile.todo { border-color: rgb(245 185 74 / 0.5); }
+.tile.todo .note { color: var(--hold); }
 dl { display: grid; grid-template-columns: auto 1fr; gap: 0.5rem 1.5rem; margin: 0; }
 dt { color: var(--muted); }
 dd { margin: 0; text-align: right; overflow-wrap: anywhere; }

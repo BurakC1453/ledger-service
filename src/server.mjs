@@ -27,7 +27,10 @@ import { answer, conversation, conversations, writeToBank } from './messages.mjs
 import { askForMoney, cancelRequest, listRequests, payRequest, refuseRequest } from './money-requests.mjs';
 import { markSeen, notifications } from './notifications.mjs';
 import { nameAccount, openAccount, setGoal } from './open-account.mjs';
-import { overview, recipients, staffOverview } from './overview.mjs';
+import { overview, recipients, staffOverview, bankBooks } from './overview.mjs';
+import { startNight } from './night.mjs';
+import { checkStaffWork, staffChecks } from './staff-checks.mjs';
+import { upcoming } from './upcoming.mjs';
 import { listResets, resetPassword } from './password-reset.mjs';
 import { RATES, payInterest, savingsOf } from './savings.mjs';
 import { changePassword, endOtherSessions, me } from './security.mjs';
@@ -188,6 +191,11 @@ app.post('/password', async (req, res) => {
 });
 
 // The first page: in and out per day, and the newest movements of all my accounts
+// What the bank will do by itself in the next 31 days
+app.get('/upcoming', (req, res) => {
+  res.json(upcoming(checkSession(tokenFrom(req))));
+});
+
 app.get('/overview', (req, res) => {
   res.json(overview(checkSession(tokenFrom(req))));
 });
@@ -534,8 +542,22 @@ const staffOnly = (req) => checkSession(tokenFrom(req), 'staff');
 
 // The whole bank at a glance
 app.get('/staff/overview', (req, res) => {
+  res.json(staffOverview(staffOnly(req)));
+});
+
+// The bank's own books: what it has, what it owes, what is left
+app.get('/staff/books', (req, res) => {
   staffOnly(req);
-  res.json(staffOverview());
+  res.json(bankBooks());
+});
+
+// Four eyes: what the others did, and is it right?
+app.get('/staff/checks', (req, res) => {
+  res.json(staffChecks(staffOnly(req)));
+});
+app.post('/staff/checks/:id', async (req, res) => {
+  await checkStaffWork(staffOnly(req), Number(req.params.id), req.body?.fine);
+  res.json({});
 });
 
 // Everything about one customer
@@ -712,7 +734,7 @@ app.use((error, req, res, next) => {
 app.listen(PORT, '127.0.0.1', (error) => {
   if (error) throw error;
   // One round after the other, never two at once
-  const pay = () => payInterest().then(payTerms).then(payLoans).then(payOrders).catch((problem) => console.error(problem)).finally(() => setTimeout(pay, ORDER_SECONDS * 1000).unref());
+  const pay = () => payInterest().then(payTerms).then(payLoans).then(payOrders).then(startNight).catch((problem) => console.error(problem)).finally(() => setTimeout(pay, ORDER_SECONDS * 1000).unref());
   pay();
   console.log(`The bank is open: http://127.0.0.1:${PORT}  (open it in the browser to log in)`);
   if (process.env.WIFI === '1') {
