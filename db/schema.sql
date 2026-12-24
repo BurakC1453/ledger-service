@@ -11,7 +11,7 @@ PRAGMA foreign_keys = ON;
 
 -- Make this number 1 higher when the tables change (also in src/db.mjs, tools/check-setup.mjs and
 -- tools/upgrade-db.mjs), and put the change into db/upgrades/<number>.sql too, so an old bank can be upgraded
-PRAGMA user_version = 21;
+PRAGMA user_version = 22;
 
 -- Tables needed (full list of rules: README, "Golden rules"):
 --   users       username (unique, ignoring case), password hash, name (what others see),
@@ -47,6 +47,7 @@ PRAGMA user_version = 21;
 --   bill_orders, guesses: the same (version 19)
 --   long_investigations, atm_counts: the same (version 20)
 --   investigation_sums: the same (version 21)
+--   exchange_stops: the same (version 22)
 --   number (transfers, entries, interest, exchanges and loan_moves): which movement of the whole bank it was, one line for all five.
 --               Two movements can have the same time, but never the same number
 --
@@ -613,3 +614,16 @@ CREATE TABLE investigation_sums
 
 -- what happened to the cash is part of the log too
 CREATE TRIGGER withdrawals_no_delete BEFORE DELETE ON withdrawals BEGIN SELECT RAISE(ABORT, 'logs are never deleted'); END;
+
+-- ---------- Version 22: stop a wrong exchange rate (the same as db/upgrades/22.sql) ----------
+
+-- exchange_stops: somebody stopped exchanging this currency, because this rate is wrong. It opens again with the next rate:
+-- a stop belongs to one rate, so nothing has to be changed or deleted. staff_id empty = a command on the server
+CREATE TABLE exchange_stops
+(
+    rate_id INTEGER PRIMARY KEY REFERENCES exchange_rates(id),
+    staff_id INTEGER REFERENCES users(id),
+    created_date TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TRIGGER exchange_stops_no_update BEFORE UPDATE ON exchange_stops BEGIN SELECT RAISE(ABORT, 'logs are never changed'); END;
+CREATE TRIGGER exchange_stops_no_delete BEFORE DELETE ON exchange_stops BEGIN SELECT RAISE(ABORT, 'logs are never deleted'); END;

@@ -16,7 +16,7 @@ import { createUser } from './create-user.mjs';
 import { listLimits, setLimit } from './daily-limit.mjs';
 import { db } from './db.mjs';
 import { closeInvestigation, deposit, openInvestigations, wasCounted } from './deposit.mjs';
-import { exchange, listExchangeRates, setRate } from './exchange.mjs';
+import { exchange, listExchangeRates, setRate, stopExchange } from './exchange.mjs';
 import { freeze, unfreeze } from './freeze.mjs';
 import { checkOwner, checkSession, endAllSessions, endSession, findSession, startSession } from './guard.mjs';
 import { floodLimit, readLimit } from './limits.mjs';
@@ -577,6 +577,12 @@ app.post('/staff/exchange-rates', async (req, res) => {
   await approve(staffId, tokenFrom(req), req.body.password);
   await setRate(staffId, req.body.currency, req.body.buy, req.body.sell);
   res.status(201).json({ message: 'saved' });
+});
+
+// The rate is wrong: nobody exchanges this currency until there is a new one. Without a password, it has to be quick
+app.post('/staff/exchange-rates/stop', async (req, res) => {
+  await stopExchange(staffOnly(req), req.body.currency);
+  res.json({ message: 'stopped' });
 });
 
 // Loans: who waits, who owes, and yes or no with the staff member's own password

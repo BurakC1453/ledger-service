@@ -311,7 +311,7 @@ function showExchange(rates) {
   document.getElementById('exchange-rates').replaceChildren(rates.length === 0
     ? el('p', { class: 'muted' }, 'The bank has not set a rate yet.')
     : table(rates, [
-      ['Currency', (r) => el('strong', {}, r.currency)],
+      ['Currency', (r) => el('span', {}, el('strong', {}, r.currency), r.stopped && el('span', { class: 'sub' }, 'Stopped for now'))],
       ['You get for one', (r) => `${exchangeRateText(r.buy)} ₺`, 'num'],
       ['You pay for one', (r) => `${exchangeRateText(r.sell)} ₺`, 'num'],
       ['Since', (r) => when(r.date), 'num'],
@@ -336,6 +336,7 @@ exchangeForm.addEventListener('submit', async (event) => {
   if (!from || !to || (from.currency === 'TRY') === (to.currency === 'TRY')) return fail('choose one account in lira and one in dollars or euros');
   const rate = exchangeRates.find((r) => r.currency === (from.currency === 'TRY' ? to.currency : from.currency));
   if (rate === undefined) return fail('the bank has no rate for this currency yet');
+  if (rate.stopped) return fail('the bank has stopped exchanging this currency for now, please try again later');
   // The same sum as in the bank (src/exchange.mjs), rounded down. The bank's own answer is the one that counts
   const received = Number(from.currency === 'TRY' ? BigInt(amount) * 10_000n / BigInt(rate.sell) : BigInt(amount) * BigInt(rate.buy) / 10_000n);
   if (!await sure('Exchange this money?', [['You give', `${amountText(amount, from.currency)} · No. ${from.id}`], ['You get', `${amountText(received, to.currency)} · No. ${to.id}`],

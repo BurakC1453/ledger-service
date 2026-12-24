@@ -12,9 +12,14 @@ const ONE = 10_000; // a rate of 10 000 = 1 lira
 const MIN_SPREAD = 1;
 const MAX_SPREAD = 5;
 
-const newest = (currency) => db.prepare('SELECT id, currency, buy, sell, created_date AS date FROM exchange_rates WHERE currency = ? ORDER BY id DESC LIMIT 1').get(currency);
+const newest = (currency) => {
+  const rate = db.prepare('SELECT id, currency, buy, sell, created_date AS date, id IN (SELECT rate_id FROM exchange_stops) AS stopped FROM exchange_rates WHERE currency = ? ORDER BY id DESC LIMIT 1').get(currency);
+  return rate === undefined ? undefined : { ...rate, stopped: rate.stopped === 1 };
+};
+// 421234 -> "42.1234"
+export const rateText = (rate) => `${Math.floor(rate / ONE)}.${String(rate % ONE).padStart(4, '0')}`;
 
-// The rates of today, for everybody. A currency without a rate can't be exchanged yet
+// The rates of today, for everybody. A currency without a rate can't be exchanged yet, and a stopped one can't be until the next rate
 export function listExchangeRates() {
   return ['USD', 'EUR'].map(newest).filter((rate) => rate !== undefined);
 }
@@ -22,19 +27,65 @@ export function listExchangeRates() {
 // The staff sets a rate. sell is always higher than buy, or people could go around in circles and win every time.
 // And no new rate may let somebody who exchanged at an earlier rate of today come back with more than they had
 export async function setRate(staffId, currency, buy, sell) {
+  checkRate(currency, buy, sell);
+  await change(() => {
+    const { firstUsed } = db.prepare('SELECT MIN(rate_id) AS firstUsed FROM exchanges JOIN exchange_rates ON exchange_rates.id = rate_id WHERE currency = ?').get(currency);
+    // Nothing to compare the first rate with: whoever sets it could sell a dollar for a kuruş. And a stopped currency was
+    // stopped for a reason. As long as nobody has used a rate, a boss can correct a typing mistake freely
+    if (firstUsed === null || newest(currency).stopped) checkRealBoss(staffId);
+    if (firstUsed !== null) checkAgainstToday(staffId, currency, buy, sell, firstUsed);
+    db.prepare('INSERT INTO exchange_rates (currency, buy, sell, staff_id) VALUES (?, ?, ?, ?)').run(currency, buy, sell, staffId);
+    logStaff(staffId, 'exchange rate', `${currency}: buy ${rateText(buy)}, sell ${rateText(sell)}`);
+  });
+}
+
+// npm run rate set: somebody at the server itself corrects a rate. Not compared with today, or a typing mistake that was
+// used once could only be corrected in small steps, for weeks. username: who decided it.
+// Gives back the number of the rate of before, undefined if there was none
+export async function setRateOnServer(username, currency, buy, sell) {
+  checkRate(currency, buy, sell);
+  return change(() => {
+    const staff = db.prepare("SELECT id FROM users WHERE username = ? AND role = 'staff' AND status = 'active'").get(username);
+    if (staff === undefined) throw new BankError('no active staff member with this username');
+    const old = newest(currency);
+    db.prepare('INSERT INTO exchange_rates (currency, buy, sell, staff_id) VALUES (?, ?, ?, ?)').run(currency, buy, sell, staff.id);
+    logStaff(null, 'exchange rate', `${currency}: buy ${rateText(buy)}, sell ${rateText(sell)}, decided by ${username}`);
+    return old?.id;
+  });
+}
+
+// Something is wrong with the rate: nobody exchanges this currency any more until there is a new one.
+// The whole staff may do it, because it only stops money. staffId null = a command on the server
+export async function stopExchange(staffId, currency) {
+  checkCurrency(currency);
+  await change(() => {
+    const rate = newest(currency);
+    if (rate === undefined) throw new BankError('the bank has no rate for this currency yet');
+    if (rate.stopped) return; // stopping it again changes nothing
+    db.prepare('INSERT INTO exchange_stops (rate_id, staff_id) VALUES (?, ?)').run(rate.id, staffId);
+    logStaff(staffId, 'exchange stopped', `${currency}: buy ${rateText(rate.buy)}, sell ${rateText(rate.sell)}`);
+  });
+}
+
+// Who exchanged at this rate, for the person who corrects it
+export function exchangesAt(rateId) {
+  return db.prepare(`
+    SELECT users.username, from_amount AS fromAmount, a.currency AS fromCurrency, to_amount AS toAmount, b.currency AS toCurrency, exchanges.created_date AS date
+    FROM exchanges JOIN accounts AS a ON a.id = from_account_id JOIN accounts AS b ON b.id = to_account_id JOIN users ON users.id = a.user_id
+    WHERE rate_id = ? ORDER BY exchanges.id
+  `).all(rateId);
+}
+
+function checkCurrency(currency) {
   if (currency !== 'USD' && currency !== 'EUR') throw new BankError('currency must be USD or EUR');
+}
+
+function checkRate(currency, buy, sell) {
+  checkCurrency(currency);
   for (const rate of [buy, sell]) if (!Number.isSafeInteger(rate) || rate <= 0 || rate > 10_000 * ONE) throw new BankError('this rate is not valid');
   if (sell * 100 < buy * (100 + MIN_SPREAD) || sell * 100 > buy * (100 + MAX_SPREAD)) {
     throw new BankError(`the bank must sell for at least ${MIN_SPREAD}% and at most ${MAX_SPREAD}% more than it buys`);
   }
-  await change(() => {
-    // As long as nobody has used a rate of this currency, a typing mistake can be corrected freely
-    const { firstUsed } = db.prepare('SELECT MIN(rate_id) AS firstUsed FROM exchanges JOIN exchange_rates ON exchange_rates.id = rate_id WHERE currency = ?').get(currency);
-    if (firstUsed !== null) checkAgainstToday(staffId, currency, buy, sell, firstUsed);
-    db.prepare('INSERT INTO exchange_rates (currency, buy, sell, staff_id) VALUES (?, ?, ?, ?)').run(currency, buy, sell, staffId);
-    const text = (rate) => `${Math.floor(rate / ONE)}.${String(rate % ONE).padStart(4, '0')}`;
-    logStaff(staffId, 'exchange rate', `${currency}: buy ${text(buy)}, sell ${text(sell)}`);
-  });
 }
 
 // Every rate that was IN FORCE in the last 24 hours, not only the ones made then: the newest one
@@ -44,7 +95,7 @@ function checkAgainstToday(staffId, currency, buy, sell, firstUsed) {
   const rates = db.prepare('SELECT buy, sell FROM exchange_rates WHERE currency = ? AND id >= ?').all(currency, Math.max(firstUsed, before ?? 0));
   // For a boss too
   if (rates.some((old) => buy > old.sell || sell < old.buy)) {
-    throw new BankError('the bank must not buy for more than it sold in the last 24 hours, or sell for less than it bought');
+    throw new BankError('the bank must not buy for more than it sold in the last 24 hours, or sell for less than it bought. If the old rate was a typing mistake, stop it and correct it on the server: npm run rate set <USD|EUR> <buy> <sell> <username>');
   }
   // Once a day is enough for the staff. More than that, a boss has to do
   const changedToday = db.prepare("SELECT 1 FROM exchange_rates WHERE currency = ? AND created_date > datetime('now', '-1 day')").get(currency);
@@ -89,6 +140,7 @@ export async function exchange({ fromId, toId, amount, shownBalance, rateId, req
     if (from.balance < amount) throw new BankError('not enough balance');
     const rate = newest(from.currency === 'TRY' ? to.currency : from.currency);
     if (rate === undefined) throw new BankError('the bank has no rate for this currency yet');
+    if (rate.stopped) throw new BankError('the bank has stopped exchanging this currency for now, please try again later', 409);
     if (rate.id !== rateId) throw new BankError('the rate has changed, please look at it and try again', 409);
     const received = exchanged(amount, from.currency, rate);
     if (received === 0) throw new BankError('this is too little to exchange');

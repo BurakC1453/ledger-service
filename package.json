@@ -9,6 +9,7 @@
     "backup": "node tools/backup.mjs",
     "restore": "node tools/restore.mjs",
     "check": "node tools/check.mjs",
+    "rate": "node tools/rate.mjs",
     "investigate": "node tools/investigate.mjs",
     "history": "node tools/history.mjs",
     "staff": "node tools/staff.mjs",

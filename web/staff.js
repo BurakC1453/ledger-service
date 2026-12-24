@@ -123,7 +123,7 @@ async function newPassword(account) {
 }
 
 const DID = { 'money on hold': 'Money on hold', 'investigation closed': 'Closed an investigation', 'ATM added': 'Added an ATM', 'ATM closed': 'Closed an ATM', 'ATM new key': 'Gave an ATM a new key', 'ATM counted': 'Counted an ATM', 'staff added': 'New staff member',
-  'staff closed': 'Staff member left', 'password given': 'Gave a new password', 'exchange rate': 'Set an exchange rate', loan: 'Decided a loan', message: 'Answered a message', looked: 'Looked at', 'boss made': 'Became a boss', 'boss ended': 'Is no boss any more', 'bank restored': 'Went back to a backup' };
+  'staff closed': 'Staff member left', 'password given': 'Gave a new password', 'exchange rate': 'Set an exchange rate', 'exchange stopped': 'Stopped exchanging', loan: 'Decided a loan', message: 'Answered a message', looked: 'Looked at', 'boss made': 'Became a boss', 'boss ended': 'Is no boss any more', 'bank restored': 'Went back to a backup' };
 
 async function showLog(before) {
   try {
@@ -153,10 +153,20 @@ async function showRates() {
       ['We buy for', (r) => `${exchangeRateText(r.buy)} ₺`, 'num'],
       ['We sell for', (r) => `${exchangeRateText(r.sell)} ₺`, 'num'],
       ['Since', (r) => when(r.date), 'num'],
-    ], 'No rates yet. Without one nobody can exchange money.'));
+      ['', (r) => (r.stopped ? badge('Stopped until the next rate', 'bad') : el('button', { type: 'button', class: 'small danger', onclick: () => stopRate(r) }, 'Stop')), 'end'],
+    ], 'No rates yet. A boss sets the first one. Without one nobody can exchange money.'));
   } catch (error) {
     say(messageOf('overview'), error.message);
   }
+}
+
+async function stopRate(rate) {
+  if (!await sure(`Stop exchanging ${rate.currency}?`, [['We buy for', `${exchangeRateText(rate.buy)} ₺`], ['We sell for', `${exchangeRateText(rate.sell)} ₺`], 'For a wrong rate. Nobody can exchange this currency until a boss sets a new rate.'], 'Stop it', true)) return;
+  let problem;
+  await ask('POST', '/staff/exchange-rates/stop', { currency: rate.currency }).catch((error) => { problem = error.message; });
+  await showRates();
+  say(messageOf('overview'), problem ?? `Nobody can exchange ${rate.currency} now, until a boss sets a new rate.`, problem ? 'bad' : 'good');
+  window.scrollTo(0, 0);
 }
 
 document.getElementById('rate-form').addEventListener('submit', async (event) => {
