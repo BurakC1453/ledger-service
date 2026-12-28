@@ -7478,7 +7478,7 @@ attack('only my own payment to another person, for 30 days, and never a bill', a
   assert.deepEqual((await historyOf(bank, ali)).map((row) => row.back), ['can', null, null, null]);
   // Somebody else's payment, also with the right number
   assert.deepEqual(await said(askBack(bank, ayse, ref)), WRONG);
-  assert.ok((await act(bank, ayse, `/accounts/${ali.accountId}/ask-back`, { ref, requestId: randomUUID() })).status >= 400);
+  assert.deepEqual(await said(act(bank, ayse, `/accounts/${ali.accountId}/ask-back`, { ref, requestId: randomUUID() })), [400, 'account not found']);
   assert.equal((await askBack(bank, ali, ref, { requestId: 5 })).status, 400);
   const age = (days) => bank.db.exec(`DROP TRIGGER IF EXISTS transfers_no_update; UPDATE transfers SET created_date = strftime('%Y-%m-%d %H:%M:%f', 'now', '-${days} days', '+1 minute') WHERE request_id = '${ref}'`);
   age(31);
@@ -7502,7 +7502,13 @@ attack('asking back has the limits of every request, and paying back needs the p
   assert.equal((await historyOf(bank, ali))[0].back, 'can', 'a refused question does not count');
   assert.equal((await act(bank, ayse, `/requests/${id}/pay`, { shownBalance: 200_600 })).status, 403);
   await done(await act(bank, ayse, `/requests/${id}/pay`, { shownBalance: 200_600, password: PASSWORD }));
-  bank.db.exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 9)
+  // Two payments that look the same: the number of the first question is not good for the second payment
+  const [twin, other] = [await payTo(bank, ali, ayse, 50), await payTo(bank, ali, ayse, 50)];
+  const number = randomUUID();
+  const { id: asked } = await done(await askBack(bank, ali, twin, { requestId: number }));
+  assert.deepEqual(await said(askBack(bank, ali, other, { requestId: number })), [400, 'this receipt number belongs to something else']);
+  await done(await act(bank, ayse, `/requests/${asked}/refuse`));
+  bank.db.exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 8)
     INSERT INTO money_requests (user_id, request_id, receiver_account_id, payer_account_id, reaches, amount) SELECT (SELECT user_id FROM accounts WHERE id = ${ali.accountId}), 'n' || i, ${ali.accountId}, 900 + i, 0, 1 FROM n`);
   assert.match((await askBack(bank, ali, next)).body.error, /at most 10 times/);
 });
@@ -7541,7 +7547,8 @@ attack('"This wasn\'t me" freezes everything, logs the others out and tells the 
   assert.equal((await done(await get(bank, '/staff/overview', can.token))).reports, 1);
 
   // Unfrozen on purpose: the same report again freezes nothing
-  await done(await act(bank, ali, `/accounts/${ali.accountId}/unfreeze`, { password: PASSWORD }));
+  await done(await bank.send('POST', '/password', { token: ali.token, body: { oldPassword: PASSWORD, newPassword: NEW_PASSWORD } }));
+  await done(await act(bank, ali, `/accounts/${ali.accountId}/unfreeze`, { password: NEW_PASSWORD }));
   await done(await reportIt(bank, ali, rows[1].report.ref));
   assert.deepEqual(frozenOf(bank), [second]);
   await done(await reportIt(bank, ali, rows[0].report.ref));
@@ -7596,16 +7603,18 @@ attack('the staff answers a report once, never whoever gave the customer a passw
   await done(await reportIt(bank, ali, cash));
   await done(await reportIt(bank, mehmet, `sent:${other}`));
   const aliId = idOf(bank, 'ali');
-  bank.db.prepare('INSERT INTO password_resets (user_id, staff_id, changed) VALUES (?, ?, 1)').run(aliId, idOf(bank, 'eve'));
+  bank.db.prepare("INSERT INTO password_resets (user_id, staff_id, changed, created_date) VALUES (?, ?, 1, datetime('now', '-35 days'))").run(aliId, idOf(bank, 'eve'));
+  // After the payments: could not have made them, and is not named
+  bank.db.prepare("INSERT INTO password_resets (user_id, staff_id, changed, created_date) VALUES (?, ?, 1, datetime('now', '+1 minute'))").run(aliId, idOf(bank, 'can'));
 
   const looks = () => bank.db.prepare("SELECT COUNT(*) AS n FROM staff_log WHERE what = 'looked' AND detail LIKE 'reported payment %'").get().n;
   const { open, answered } = await reportsOf(bank, can);
   await reportsOf(bank, can);
   assert.equal(looks(), 4, 'reading the list is written down');
-  assert.deepEqual([open.map((row) => [row.name, row.amount, row.type, row.approved, row.others, row.passwordFrom, row.toAccount, row.atm, row.mayAnswer]), answered], [[
-    ['Test Customer', 100, 'sent', false, 1, 'Eve Ak', ayse.accountId, null, true], ['Test Customer', 200_000, 'sent', true, 1, 'Eve Ak', ayse.accountId, null, true],
-    ['Test Customer', 300, 'withdrawal', false, 0, 'Eve Ak', null, bank.atm.id, true], ['Test Customer', 100, 'sent', false, 1, null, ayse.accountId, null, true]], []]);
-  assert.deepEqual((await reportsOf(bank, eve)).open.map((row) => row.mayAnswer), [false, false, false, true]);
+  assert.deepEqual([open.map((row) => [row.name, row.amount, row.type, row.approved, row.others, row.passwords.map((one) => one.name).join(), row.toAccount, row.atm, row.mayAnswer]), answered], [[
+    ['Test Customer', 100, 'sent', false, 1, 'Eve Ak', ayse.accountId, null, true], ['Test Customer', 100, 'sent', false, 1, '', ayse.accountId, null, true], ['Test Customer', 200_000, 'sent', true, 1, 'Eve Ak', ayse.accountId, null, true],
+    ['Test Customer', 300, 'withdrawal', false, 0, 'Eve Ak', null, bank.atm.id, true]], []]);
+  assert.deepEqual((await reportsOf(bank, eve)).open.map((row) => row.mayAnswer), [false, true, false, false]);
 
   assert.equal((await answerTo(bank, eve, open[0].id, 'come')).status, 403);
   assert.equal((await answerTo(bank, can, open[0].id, 'come', 'wrong')).status, 403);
@@ -7615,7 +7624,7 @@ attack('the staff answers a report once, never whoever gave the customer a passw
   assert.equal((await answerTo(bank, can, 99, 'come')).status, 400);
   const both = await many(2, () => answerTo(bank, can, open[0].id, 'come')); // more at once look like somebody who tries passwords
   assert.deepEqual(both.map((one) => one.status).sort(), [200, 409]);
-  await done(await answerTo(bank, can, open[1].id, 'yours'));
+  await done(await answerTo(bank, can, open[2].id, 'yours'));
   assert.deepEqual((await news(bank, ali)).rows.slice(0, 2).map((row) => [row.type, row.amount, row.name]), [['report yours', 200_000, null], ['report come', 100, null]]);
   assert.deepEqual((await historyOf(bank, ali)).slice(0, 3).map((row) => row.report.state), ['reported', 'yours', 'come']);
   const after = await reportsOf(bank, can);
@@ -7704,4 +7713,97 @@ attack('the books say how much more or less it is since the night, and no sum in
   assert.equal((await now()).together, null, 'nobody knows what a dollar costs');
   await bank.tool('rate', 'set', 'USD', '40', '41', 'zeynep');
   assert.equal((await now()).together, 47_000 + 40_000);
+});
+
+// ---------- Case 88: "This wasn't me" keeps its promise ----------
+
+const NEW = 'Dolmabahce-7-boats';
+const newPassword = (bank, who) => bank.send('POST', '/password', { token: who.token, body: { oldPassword: PASSWORD, newPassword: NEW } });
+const unfreezeIt = (bank, who, password, id = who.accountId) => act(bank, who, `/accounts/${id}/unfreeze`, { password });
+
+attack('after a report the old password unfreezes nothing, a new one does, and a normal freeze stays simple', async (bank) => {
+  const ali = await bank.customer('ali', 1000);
+  const ayse = await bank.customer('ayse', 500);
+  const second = (await done(await act(bank, ali, '/accounts', { currency: 'USD' }))).accountId;
+  const [first, other] = [await payTo(bank, ali, ayse, 100), await payTo(bank, ali, ayse, 100)];
+  // Without a report
+  await done(await act(bank, ali, `/accounts/${ali.accountId}/freeze`));
+  await done(await unfreezeIt(bank, ali, PASSWORD));
+  await done(await reportIt(bank, ali, `sent:${first}`));
+  // The thief logs in again with the password they know
+  const thief = { ...ali, token: (await bank.login('ali', PASSWORD)).body.token };
+  for (const who of [thief, ali]) assert.deepEqual(await said(unfreezeIt(bank, who, PASSWORD)), [409, 'you reported a payment, so somebody may know your password. Change it on the Profile page first, then unfreeze']);
+  assert.deepEqual(frozenOf(bank), [ali.accountId, second]);
+  await done(await newPassword(bank, ali));
+  assert.equal((await get(bank, '/accounts', thief.token)).status, 401);
+  assert.equal((await unfreezeIt(bank, ali, PASSWORD)).status, 403);
+  for (const id of [ali.accountId, second]) await done(await unfreezeIt(bank, ali, NEW, id));
+  assert.deepEqual(frozenOf(bank), []);
+  // A new report needs a new password again
+  await done(await reportIt(bank, ali, `sent:${other}`));
+  assert.equal((await unfreezeIt(bank, ali, NEW)).status, 409);
+});
+
+attack('a report names everybody who gave a password before the payment, and if that is everybody the server command answers', async (bank) => {
+  const can = await bank.staff('can', 'Can Demir');
+  const ali = await bank.customer('ali', 1_000_000);
+  const ayse = await bank.customer('ayse', 500);
+  const gave = (who, when) => bank.db.prepare(`INSERT INTO password_resets (user_id, staff_id, changed, created_date) VALUES (?, ?, 1, datetime('now', '${when}'))`).run(idOf(bank, 'ali'), idOf(bank, who));
+  gave('can', '-80 days');
+  const ref = await payTo(bank, ali, ayse, 200_000, { password: PASSWORD });
+  await done(await reportIt(bank, ali, `sent:${ref}`));
+  // Alone in the bank: nobody else could answer
+  assert.equal((await reportsOf(bank, can)).open[0].mayAnswer, true);
+  const eve = await bank.staff('eve', 'Eve Ak');
+  gave('eve', '-40 days');
+  for (const who of [can, eve]) {
+    const { open: [row] } = await reportsOf(bank, who);
+    assert.deepEqual([row.passwords.map((one) => one.name), row.mayAnswer], [['Eve Ak', 'Can Demir'], false]);
+    const answer = await answerTo(bank, who, row.id, 'yours');
+    assert.equal(answer.status, 403);
+    assert.match(answer.body.error, new RegExp(`npm run reports yours ${row.id} <staff username>`));
+  }
+  const list = await bank.tool('reports');
+  assert.match(list, /report 1: Test Customer \(user \d+, ali\), 2000\.00 TRY to Test Customer \(user \d+\), .* with the password\r?\n {2}Eve Ak gave[^\n]*\n {2}Can Demir gave[^\n]*\n1 open\./);
+  for (const words of [['come', '1'], ['no', '1', 'can'], ['come', '1', 'ali'], ['come', '1', 'nobody'], ['come', '7', 'can'], ['come', 'x', 'can']]) await assert.rejects(bank.tool('reports', ...words), words.join(' '));
+  assert.match(await bank.tool('reports', 'yours', '1', 'can'), /Report 1 is answered/);
+  await assert.rejects(bank.tool('reports', 'come', '1', 'can'), /already answered/);
+  assert.equal((await news(bank, ali)).rows[0].type, 'report yours');
+  const { detail } = bank.db.prepare("SELECT detail FROM staff_log WHERE what = 'report answered'").get();
+  assert.match(detail, /made with the password, on the server$/);
+});
+
+attack('cash that jams after it was reported still gets an answer, and jammed cash is no new report', async (bank) => {
+  const can = await bank.staff('can', 'Can Demir');
+  const ali = await bank.customer('ali', 1000);
+  await bank.cash('withdrawals', ali, 100, 'W-1');
+  await bank.cash('withdrawals', ali, 200, 'W-2');
+  const [second, first] = await historyOf(bank, ali);
+  await done(await reportIt(bank, ali, first.report.ref));
+  await bank.result('W-1', 'jammed');
+  await bank.result('W-2', 'jammed');
+  assert.deepEqual(await said(reportIt(bank, ali, second.report.ref)), [400, 'the cash never came out, and the money is back in your account']);
+  const { open } = await reportsOf(bank, can);
+  assert.deepEqual(open.map((row) => [row.amount, row.jammed, row.mayAnswer]), [[100, true, true]]);
+  assert.equal((await done(await get(bank, '/staff/overview', can.token))).reports, 1);
+  await done(await answerTo(bank, can, open[0].id, 'come'));
+  assert.equal((await done(await get(bank, '/staff/overview', can.token))).reports, 0);
+});
+
+attack('fifty small reports of others do not hide a real one', async (bank) => {
+  const can = await bank.staff('can', 'Can Demir');
+  const ayse = await bank.customer('ayse', 500);
+  const report = (who) => bank.db.prepare('INSERT INTO payment_reports (number, user_id) SELECT number, user_id FROM transfers JOIN accounts ON accounts.id = sender_account_id WHERE sender_account_id = ? ORDER BY number').run(who.accountId);
+  for (let i = 0; i < 5; i++) {
+    const who = await bank.customer(`small${i}`, 1000);
+    for (let n = 0; n < 10; n++) await payTo(bank, who, ayse, 1);
+    report(who);
+  }
+  const ali = await bank.customer('ali', 1_000_000);
+  await payTo(bank, ali, ayse, 200_000, { password: PASSWORD });
+  report(ali);
+  const { open } = await reportsOf(bank, can);
+  assert.equal(open.length, 50);
+  assert.equal(open[5].amount, 200_000, 'the first one of every customer comes first');
+  assert.equal('turn' in open[0], false);
 });

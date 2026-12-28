@@ -622,12 +622,13 @@ function showReports({ open, answered }) {
     ['Payment', (r) => el('span', {}, el('strong', { class: 'amount' }, amountText(r.amount, r.currency)), el('span', { class: 'sub' }, `${when(r.date)} · from No. ${r.accountId}${r.approved ? ' · with the password' : ' · no password was asked'}`))],
     ['To', (r) => (r.toAccount === null ? el('span', {}, `ATM ${r.atm}`, el('span', { class: 'sub' }, r.place)) : person(r.toName, `user ${r.toUser}`, `No. ${r.toAccount}`))],
     ['Look at', (r) => el('span', {}, r.others > 0 ? el('span', { class: 'badge bad' }, `${r.others} other ${r.others === 1 ? 'customer' : 'customers'} reported this receiver`) : '',
-      r.passwordFrom ? el('span', { class: 'sub' }, `${r.passwordFrom} gave a new password on ${when(r.passwordDate)}`) : '')],
+      r.jammed ? el('span', { class: 'sub' }, 'The cash never came out, the money is back') : '',
+      ...r.passwords.map((one) => el('span', { class: 'sub hold' }, `${one.name} gave a password before it, on ${when(one.date)}`)))],
   ];
   document.getElementById('report-list').replaceChildren(table(open, [...columns,
     ['', (r) => (r.mayAnswer ? el('div', { class: 'buttons right' }, el('button', { type: 'button', class: 'small', onclick: () => answerReport(r, 'come') }, 'Come to the bank'),
       r.approved ? el('button', { type: 'button', class: 'small', onclick: () => answerReport(r, 'yours') }, 'It was their password') : '')
-      : el('span', { class: 'muted' }, 'You gave this customer a new password, somebody else has to answer')), 'end'],
+      : el('span', { class: 'muted' }, 'You gave this customer a password before it, somebody else has to answer')), 'end'],
   ], 'Nobody reported a payment.'), ...(answered.length === 0 ? [] : [el('h2', {}, 'Answered'), table(answered, [...columns, ['Answer', (r) => el('span', {}, ANSWERS[r.answer], el('span', { class: 'sub' }, `${r.answeredBy}, ${when(r.answered)}`))]])]));
 }
 

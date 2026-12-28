@@ -48,6 +48,13 @@ export const lastReset = (userId) => db.prepare(`
   WHERE user_id = ? AND password_resets.created_date > datetime('now', '-${LEND_DAYS} days') ORDER BY password_resets.id DESC LIMIT 1
 `).get(userId);
 
+// Everybody who gave this customer a new password before that moment, the newest first. They could have made a payment after it.
+// There is no end after 30 days: a report comes up to 90 days later, and by then the thief would be allowed to answer it
+export const passwordGivers = (userId, date) => db.prepare(`
+  SELECT staff_id AS staffId, users.name, password_resets.created_date AS date FROM password_resets JOIN users ON users.id = staff_id
+  WHERE user_id = ? AND password_resets.created_date <= ? ORDER BY password_resets.id DESC
+`).all(userId, date);
+
 // The password from the staff was not used in time
 export function hasRunOut(userId) {
   const { changed, late } = db.prepare(`

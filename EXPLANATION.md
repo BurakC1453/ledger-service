@@ -254,10 +254,12 @@ A customer can send 10 requests a day, and each ends after 14 days. Paying one f
 | Rule | Why |
 |---|---|
 | all accounts are frozen and all other devices are logged out, in one step | a thief can't be faster than half of it |
+| unfreezing needs a **new** password, chosen after the report (#88) | whoever made the payment may know the old one |
 | pressing it again freezes nothing | maybe the customer unfroze an account on purpose |
 | the window says before what will happen | nobody freezes everything by accident |
-| the staff sees how many others reported the same receiver, and who gave this customer a new password | a thief has more than one victim, and may work in the bank |
-| whoever gave the customer a password can't answer | they could have made the payment |
+| the staff sees how many others reported the same receiver, and everybody who gave this customer a password before the payment (#88) | a thief has more than one victim, and may work in the bank |
+| those people can't answer. If that is everybody, the command on the server can | they could have made the payment |
+| in the list, every customer has their turn | fifty reports of one kuruş can't hide a big one |
 | "it was made with your password" can only be said when that is true | the bank must not guess against its customer |
 | no money comes back by itself, and the receiver hears nothing | the bank can't know who is right |
 

@@ -49,7 +49,7 @@ npm run staff boss <username>
 The second line makes them a boss: only a boss can add an ATM and set the first exchange rate.
 Then log in as staff, open **ATMs**, add one and choose **Use this computer**. Now customers can put in cash on their ATM page.
 
-On another system, with Node.js 24 or newer (only tested on Windows):
+On another system, with Node.js 24 or newer (only tested on Windows). This makes an empty bank, without the made-up people and the crime:
 
 ```sh
 npm install
@@ -154,6 +154,7 @@ Some useful commands:
 | `npm run rate set <USD or EUR> <buy> <sell> <username>` | sets an exchange rate, also after a typing mistake |
 | `npm run atm add <place>` | adds an ATM and shows its key once |
 | `npm run atm count <number> TRY <counted> <left inside>` | compares the real cash in an ATM with what the bank expects |
+| `npm run reports` | shows payments that customers say they did not make. `reports come` and `reports yours <number> <username>` answer one, when nobody on the website may |
 | `npm run safe` | shows the safe and the bags on their way. `safe bag <number> <amount>` counts a bag, `safe in` and `safe out <TRY, USD or EUR> <amount>` move the bank's own cash |
 
 ## What it can't do

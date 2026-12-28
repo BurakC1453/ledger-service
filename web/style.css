@@ -216,6 +216,7 @@ button.quiet:hover { color: var(--ink); }
 .cash .buttons { justify-content: center; margin-top: 1.25rem; }
 .pager { display: flex; gap: 0.6rem; margin-top: 0.9rem; }
 
+.message-place { scroll-margin-top: 90px; }
 .message { padding: 0.75rem 1rem; border-radius: 8px; margin: 0 0 1.25rem; border: 1px solid transparent; }
 .message.good { background: var(--good-soft); color: var(--good); border-color: rgb(61 220 151 / 0.25); }
 .message.hold { background: var(--hold-soft); color: var(--hold); }

@@ -13,6 +13,7 @@
     "rate": "node tools/rate.mjs",
     "investigate": "node tools/investigate.mjs",
     "history": "node tools/history.mjs",
+    "reports": "node tools/reports.mjs",
     "safe": "node tools/safe.mjs",
     "staff": "node tools/staff.mjs",
     "test": "node --test \"tests/*.test.mjs\""

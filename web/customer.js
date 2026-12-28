@@ -520,13 +520,13 @@ function reportButton(account, row) {
   if (row.report.state !== 'can') return el('span', { class: `badge ${REPORTED[row.report.state][1]}` }, REPORTED[row.report.state][0]);
   return el('button', { type: 'button', class: 'quiet', onclick: async () => {
     if (!await sure("This wasn't you?", [[row.name ? 'To' : 'Cash from', row.name ?? 'an ATM'], ['Amount', amountText(row.amount, account.currency)], ['Date', when(row.date)],
-      'All your accounts are frozen at once: no money can leave them until you unfreeze them with your password.', 'All other devices are logged out, and the bank looks at it.',
+      'All your accounts are frozen at once: no transfers, no ATM, no standing orders. Money can still come in.', 'To unfreeze them, you first choose a new password.', 'All other devices are logged out, and the bank looks at it.',
       'The bank does not take money back by itself.'], "It wasn't me", true)) return;
     try {
       await ask('POST', `/accounts/${account.id}/report`, { ref: row.report.ref });
       await showAccounts();
       await showHistory(account);
-      say(messageOf('accounts'), 'Your accounts are frozen and the bank knows it. Change your password on the Profile page now.', 'good');
+      say(messageOf('accounts'), 'Your accounts are frozen and the bank knows it. Now choose a new password on the Profile page. Then you can unfreeze your accounts.', 'good');
     } catch (error) {
       say(messageOf('accounts'), error.message);
     }
@@ -1040,7 +1040,7 @@ const NEWS = {
   'loan late': (n) => [`${amountText(n.amount, n.currency)} for your loan are due, but the bank couldn't take them. Is there enough money, and is the account not frozen? The bank keeps trying`, 'bad'],
   budget: (n) => [`You went over your budget of ${amountText(n.amount, n.currency)} for ${categoryName(n.note)} this month`, 'hold'],
   asked: (n) => [`${n.name} asks you for ${amountText(n.amount, n.currency)}. Answer it on the Send money page`, 'accent'],
-  reported: (n) => [`You reported a payment of ${amountText(n.amount, n.currency)}. Your accounts are frozen, and the bank looks at it`, 'hold'],
+  reported: (n) => [`You reported a payment of ${amountText(n.amount, n.currency)}. Your accounts are frozen, and the bank looks at it. Choose a new password on the Profile page, then you can unfreeze them`, 'hold'],
   'report come': (n) => [`The ${amountText(n.amount, n.currency)} you reported: please come to the bank with your ID card. We look at it together`, 'hold'],
   'report yours': (n) => [`The ${amountText(n.amount, n.currency)} you reported: we looked at it. This payment was made with your login and your password`, 'hold'],
   'asked back': (n) => [`${n.name} wants ${amountText(n.amount, n.currency)} back that came to you. You decide, on the Send money page`, 'accent'],

@@ -184,6 +184,7 @@ export function table(rows, columns, empty = 'Nothing here yet.', look = '') {
 export function say(place, text, kind = 'bad') {
   place.setAttribute('role', 'status');
   place.replaceChildren(text ? el('p', { class: `message ${kind}` }, text) : '');
+  if (text) place.scrollIntoView({ block: 'nearest' }); // the button may be far below it
 }
 
 // A window in the middle of the screen. fill(answer, state) gives its content, answer(value) closes it.
