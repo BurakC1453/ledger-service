@@ -7282,3 +7282,36 @@ attack('old counts come into the safe with the upgrade: never below 0, no old ba
   assert.deepEqual(shape(after), shape(bank.db));
   after.close();
 });
+
+// ---------- Case 84: the bank's days ----------
+
+attack('the days of the bank: 31 at a time, holes are counted, and the books only for people who may see them', async (bank) => {
+  const zeynep = await bank.boss();
+  const can = await bank.staff('can', 'Can Demir');
+  const ali = await bank.customer('ali');
+  assert.deepEqual(await done(await get(bank, '/staff/days', can.token)), { days: [], next: null });
+  const night = (day) => bank.db.prepare('INSERT INTO nights (day, up_to, checked, wrong, seal) VALUES (?, 0, 3, 0, ?)').run(day, 'a'.repeat(64));
+  const book = (day, currency, own) => bank.db.prepare('INSERT INTO night_books (day, currency, has, owes, own) VALUES (?, ?, ?, 0, ?)').run(day, currency, own, own);
+  const first = new Date('2026-10-01T00:00:00Z');
+  const dayAt = (i) => new Date(first.getTime() + i * 86_400_000).toISOString().slice(0, 10);
+  const all = [];
+  for (let i = 0; i < 40; i++) if (i < 20 || i > 24) all.push(dayAt(i));
+  for (const day of all) night(day); // 35 days, five are missing
+  book(dayAt(8), 'TRY', 900);
+  book(dayAt(9), 'TRY', 100); book(dayAt(9), 'USD', -5);
+  const page = await done(await get(bank, '/staff/days', zeynep.token));
+  assert.deepEqual(page.days.map((d) => d.day), all.toReversed().slice(0, 31));
+  assert.equal(page.next, all.toReversed()[30]);
+  assert.deepEqual(page.days.filter((d) => d.notChecked > 0).map((d) => [d.day, d.notChecked]), [[dayAt(25), 5]]);
+  assert.deepEqual(page.days.find((d) => d.day === dayAt(9)).books, [{ currency: 'USD', own: -5, change: -5 }, { currency: 'TRY', own: 100, change: -800 }]);
+  const older = await done(await get(bank, `/staff/days?before=${page.next}`, zeynep.token));
+  assert.deepEqual([older.days.map((d) => d.day), older.next], [all.toReversed().slice(31), null]);
+  // The books of a night say what should be in the machines
+  assert.doesNotMatch(JSON.stringify(await done(await get(bank, '/staff/days', can.token))), /own|change/);
+  for (const before of ['x', '2026-10-1', '2020-01-01', "' OR 1"]) assert.equal((await get(bank, `/staff/days?before=${encodeURIComponent(before)}`, can.token)).status, 400, before);
+  assert.equal((await get(bank, '/staff/days', ali.token)).status, 403);
+  // A day that was closed while the clock was wrong stays where it was closed
+  night('2026-01-01');
+  assert.deepEqual((await done(await get(bank, '/staff/days', can.token))).days.slice(0, 2).map((d) => [d.day, d.notChecked]), [['2026-01-01', 0], [dayAt(39), 0]]);
+  assert.equal(bank.errors, '');
+});

@@ -4,6 +4,7 @@ import { accountHistory } from './account-history.mjs';
 import { approve } from './approval.mjs';
 import { addAtm, checkAtm, closeAtm, findRepeat, newAtmKey } from './atm.mjs';
 import { countAtm } from './atm-count.mjs';
+import { closedDays } from './bank-days.mjs';
 import { BankError } from './bank-error.mjs';
 import { DAMAGED, isDamaged } from './damaged.mjs';
 import { checkBoss } from './boss.mjs';
@@ -550,6 +551,11 @@ app.get('/staff/overview', (req, res) => {
 // The bank's own books: what it has, what it owes, what is left
 app.get('/staff/books', (req, res) => {
   res.json(bankBooks(staffOnly(req)));
+});
+
+// The days the bank closed, 31 at a time
+app.get('/staff/days', (req, res) => {
+  res.json(closedDays(staffOnly(req), req.query.before));
 });
 
 // What the nights found wrong. One answer for each, with the staff member's own password

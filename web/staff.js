@@ -13,16 +13,11 @@ const person = (name, ...ids) => el('span', {}, name, el('span', { class: 'sub' 
 // ---------- Overview ----------
 
 async function showOverview() {
-  showResets();
   showRates();
-  showLog();
-  showBooks();
-  showAlarms();
-  const checks = showChecks();
   try {
     const bank = await ask('GET', '/staff/overview');
     // Work first: what waits for the staff. A click opens that page
-    const work = (label, count, section) => el('button', { type: 'button', class: `tile ${count > 0 ? 'todo' : ''}`, onclick: () => (section === 'overview' ? jumpTo('checks-part') : open(section)) },
+    const work = (label, count, section, card) => el('button', { type: 'button', class: `tile ${count > 0 ? 'todo' : ''}`, onclick: () => openAt(section, card) },
       el('span', { class: 'label' }, label), el('span', { class: 'value' }, count), el('span', { class: 'note' }, count > 0 ? 'waiting for you' : 'nothing to do'));
     // A damaged bank: nothing on this page can be believed, only that it is damaged
     if (bank.customers === undefined) {
@@ -32,7 +27,7 @@ async function showOverview() {
     }
     document.getElementById('work').replaceChildren(
       work('Money on hold', bank.waiting, 'hold'),
-      work('Check each other', bank.toLook, 'overview'),
+      work('Check each other', bank.toLook, 'checks', 'checks-part'),
       work('Messages', bank.messages, 'messages'),
       work('Loans', bank.loans, 'loans'),
       work('Open investigations', bank.investigations, 'investigations'),
@@ -47,7 +42,6 @@ async function showOverview() {
   } catch (error) {
     say(messageOf('overview'), error.message);
   }
-  await checks;
 }
 
 // What is wrong with the daily check, undefined = nothing. The worst first
@@ -70,16 +64,34 @@ function nightNote(night) {
 
 function nightTile(night) {
   const problem = nightProblem(night);
-  return el('button', { type: 'button', class: `tile ${problem ? 'todo' : ''}`, id: 'night', onclick: () => jumpTo('alarms-part') },
+  return el('button', { type: 'button', class: `tile ${problem ? 'todo' : ''}`, id: 'night', onclick: () => openAt('checks', 'alarms-part') },
     el('span', { class: 'label' }, 'Daily check'), el('span', { class: 'value' }, problem ? 'Look at this' : 'All right'), el('span', { class: 'note plain' }, problem ?? nightNote(night)));
 }
 
-// A tile takes the eyes and the keyboard to the card it is about
+// A tile takes the eyes and the keyboard to the card it is about. That card is on another page, so first it has to be there
+let wantedCard;
+function openAt(section, card) {
+  wantedCard = card;
+  open(section);
+}
+
 function jumpTo(id) {
   const card = document.getElementById(id);
   if (card.hidden) return;
   card.scrollIntoView();
   card.querySelector('h2').focus({ preventScroll: true });
+}
+
+// ---------- Checks ----------
+
+async function showChecksPage() {
+  const card = wantedCard;
+  wantedCard = undefined;
+  showBooks();
+  showResets();
+  showLog();
+  await Promise.all([showAlarms(), showChecks(), showDays()]);
+  if (card !== undefined) jumpTo(card);
 }
 
 // ---------- Mistakes the bank found ----------
@@ -99,7 +111,7 @@ async function showAlarms() {
         ['What it was', (a) => a.answer], ['Who', (a) => a.staff], ['Date', (a) => when(a.date)],
       ], ''));
   } catch (error) {
-    say(messageOf('overview'), error.message);
+    say(messageOf('checks'), error.message);
   }
 }
 
@@ -116,9 +128,39 @@ async function answerAlarm(alarm) {
     return undefined;
   });
   if (answered === null) return;
-  await showOverview();
-  say(messageOf('overview'), 'Saved.', 'good');
+  await showChecksPage();
+  say(messageOf('checks'), 'Saved.', 'good');
 }
+
+// ---------- The bank's days ----------
+
+const signed = (kurus, currency) => `${kurus < 0 ? '−' : ''}${amountText(Math.abs(kurus), currency)}`;
+
+async function showDays(before) {
+  try {
+    const { days, next } = await ask('GET', `/staff/days${before ? `?before=${before}` : ''}`);
+    // Days nobody checked are a line of their own, between the two days they are between
+    const lines = days.flatMap((day) => (day.notChecked === 0 ? [day] : [day, { missing: day.notChecked }]));
+    const currencies = ['TRY', 'USD', 'EUR'].filter((currency) => days.some((day) => day.books.some((book) => book.currency === currency)));
+    const own = (day, currency) => {
+      const book = day.books?.find((row) => row.currency === currency);
+      if (book === undefined) return '';
+      const change = book.change === null || book.change === 0 ? '' : el('span', { class: 'sub' }, `${book.change > 0 ? '+' : ''}${signed(book.change, currency)}`);
+      return el('span', { class: 'amount' }, signed(book.own, currency), change);
+    };
+    document.getElementById('days').replaceChildren(table(lines, [
+      ['Day', (d) => (d.missing ? badge(`Not checked: ${d.missing} ${d.missing === 1 ? 'day' : 'days'}`, 'hold') : dayText(d.day))],
+      ['Accounts checked', (d) => d.checked ?? '', 'num'],
+      ['Wrong', (d) => (d.missing ? '' : d.wrong === 0 ? '0' : badge(d.wrong, 'bad')), 'num'],
+      ...currencies.map((currency) => [`The bank's own, ${currency}`, (d) => own(d, currency), 'num']),
+    ], 'No day is closed yet.'), el('div', { class: 'pager' },
+      before ? el('button', { type: 'button', class: 'small', onclick: () => showDays().then(toDays) }, 'Newest') : '',
+      next ? el('button', { type: 'button', class: 'small', onclick: () => showDays(next).then(toDays) }, 'Older') : ''));
+  } catch (error) {
+    say(messageOf('checks'), error.message);
+  }
+}
+const toDays = () => document.getElementById('days-title').scrollIntoView();
 
 // ---------- The bank's own books ----------
 
@@ -134,16 +176,15 @@ async function showBooks() {
       line('It comes from', undefined, 'strong'), line('Own money the bank got', 'ownMoney'), line('Cash the machines had at the start', 'start'), line('Missing (−) or too much at counts', 'counted'),
       line('Interest from loans', 'loanInterest'), line('Interest paid to customers', 'interestPaid'), line('Exchanged with customers', 'exchanged'),
     ].filter(({ key, kind }) => key === undefined || kind === 'strong' || books.some((book) => book[key] !== 0));
-    const money = (kurus, currency) => `${kurus < 0 ? '−' : ''}${amountText(Math.abs(kurus), currency)}`;
     document.getElementById('books').replaceChildren(table(books.length === 0 ? [] : lines, [
       ['', (l) => (l.kind ? el('strong', {}, l.label) : l.label)],
-      ...books.map((book) => [book.currency, (l) => (l.key === undefined ? '' : el(l.kind ? 'strong' : 'span', { class: 'amount' }, money(l.key === 'interestPaid' ? -book[l.key] : book[l.key], book.currency))), 'num']),
+      ...books.map((book) => [book.currency, (l) => (l.key === undefined ? '' : el(l.kind ? 'strong' : 'span', { class: 'amount' }, signed(l.key === 'interestPaid' ? -book[l.key] : book[l.key], book.currency))), 'num']),
     ], 'No money yet.'),
-    books.length > 1 && together !== null ? el('p', { class: 'muted' }, `All together: ${money(together, 'TRY')}, if everything was exchanged back into lira at the rates of now.`) : '',
+    books.length > 1 && together !== null ? el('p', { class: 'muted' }, `All together: ${signed(together, 'TRY')}, if everything was exchanged back into lira at the rates of now.`) : '',
     ...books.filter((book) => !book.fits).map((book) => el('p', { class: 'hold' }, `The ${book.currency} book does not fit: a balance, a loan or the safe was changed by hand. Check every account.`)));
   } catch (error) {
     if (error.status === 403) return document.getElementById('books').replaceChildren(el('p', { class: 'muted' }, 'Only a boss sees the bank\'s own books.'));
-    say(messageOf('overview'), error.message);
+    say(messageOf('checks'), error.message);
   }
 }
 
@@ -177,7 +218,7 @@ async function showChecks() {
         ['', (r) => el('div', { class: 'buttons right' }, r.mayDoubt && answer(r, false), customer(r)), 'end'],
       ], ''));
   } catch (error) {
-    say(messageOf('overview'), error.message);
+    say(messageOf('checks'), error.message);
   }
 }
 
@@ -186,7 +227,7 @@ async function answerCheck(row, fine) {
     fine ? 'Only say yes if you really know it. Your name stays with it.' : 'Everybody at the bank will see it, also the person who did it. It stays.'], fine ? 'It is right' : 'Not right')) return;
   let problem;
   await ask('POST', `/staff/checks/${row.id}`, { fine }).catch((error) => { problem = error.message; });
-  await showOverview();
+  await showChecksPage();
   // The answer is said inside the card, and the keyboard goes on with the next line
   say(document.getElementById('check-message'), problem ?? 'Saved.', problem === undefined ? 'good' : 'bad');
   (document.querySelector('#check-list .to-look button') ?? document.querySelector('#checks-part h2')).focus();
@@ -296,7 +337,7 @@ async function showLog(before) {
       before ? el('button', { type: 'button', class: 'small', onclick: () => showLog().then(toLog) }, 'Newest') : '',
       next ? el('button', { type: 'button', class: 'small', onclick: () => showLog(next).then(toLog) }, 'Older') : ''));
   } catch (error) {
-    say(messageOf('overview'), error.message);
+    say(messageOf('checks'), error.message);
   }
 }
 const toLog = () => document.getElementById('log-title').scrollIntoView();
@@ -438,7 +479,7 @@ async function showResets() {
       ['State', (r) => (r.changed ? badge('Own password chosen', 'good') : badge('Not used yet', 'hold'))],
     ], 'Nobody forgot their password yet.'));
   } catch (error) {
-    say(messageOf('overview'), error.message);
+    say(messageOf('checks'), error.message);
   }
 }
 
@@ -787,5 +828,5 @@ document.getElementById('check-button').addEventListener('click', async () => {
   }
 });
 
-const open = menu({ overview: showOverview, accounts: showAccounts, messages: showMessages, loans: showLoans, hold: showHold, investigations: showInvestigations, atms: showAtms, profile: showProfile }, 'overview');
+const open = menu({ overview: showOverview, checks: showChecksPage, accounts: showAccounts, messages: showMessages, loans: showLoans, hold: showHold, investigations: showInvestigations, atms: showAtms, profile: showProfile }, 'overview');
 document.getElementById('log-out').addEventListener('click', () => logOut());

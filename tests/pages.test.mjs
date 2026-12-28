@@ -244,6 +244,7 @@ pageTest('a bag goes from the machine into the safe, and the page never says bef
   await page.until("location.pathname === '/' && document.querySelector('#login-form') !== null");
   await logIn(page, 'zeynep', '1234');
   await page.until("location.pathname === '/staff.html'");
+  await page.run("location.hash = '#/checks'");
   await page.until("document.querySelector('#books').innerText.includes('Cash in the machines and on its way to the safe')");
   await page.run("location.hash = '#/atms'");
   await page.until("document.querySelector('#atm-list').innerText.includes('cash taken out, on its way to the safe')");
@@ -289,7 +290,7 @@ pageTest('nothing is cut off, on a big screen, a small one and a phone', { fill:
   const problems = [];
   const walk = async () => {
     const sections = await page.run("[...new Set([...document.querySelectorAll('[data-section]')].map((b) => b.dataset.section))]");
-    for (const width of [1366, 1280, 1210, 1120, 1010, 900, 780, 390]) {
+    for (const width of [1450, 1366, 1280, 1210, 1120, 1010, 900, 780, 390]) {
       await page.size(width);
       for (const name of sections) {
         await page.run(`location.hash = ${JSON.stringify(`#/${name}`)}`);
@@ -316,6 +317,8 @@ pageTest('nothing is cut off, on a big screen, a small one and a phone', { fill:
 
 pageTest('one staff member says that what a boss did is not right, and the boss sees it too', { fill: true }, async (bank, page) => {
   await logIn(page, 'can', '1234');
+  await page.until("location.pathname === '/staff.html'");
+  await page.run("location.hash = '#/checks'");
   await page.until("document.querySelector('#check-list').innerText.includes('Ulus')");
   // Can counts the machines, so only the boss sees the books
   await page.until("document.querySelector('#books').innerText === 'Only a boss sees the bank\\'s own books.'");
@@ -327,6 +330,8 @@ pageTest('one staff member says that what a boss did is not right, and the boss 
     const other = await openPage(bank.url);
     try {
       await logIn(other, username, '1234');
+      await other.until("location.pathname !== '/'");
+      if (username === 'zeynep') await other.run("location.hash = '#/checks'");
       await other.until(expected);
       assert.deepEqual(other.errors(), []);
     } finally {
@@ -357,8 +362,9 @@ pageTest('the night tile opens the mistakes, and an answer is saved there', asyn
     await page.type('dialog [name=password]', can.password);
     await page.press('Save the answer', 'dialog');
   }
+  await page.until("document.querySelector('dialog') === null && document.querySelectorAll('#alarm-list button').length === 0 && document.querySelector('#alarm-list').innerText.includes('a typing mistake')");
+  await page.run("location.hash = '#/overview'");
   await page.until(`${tile}.innerText.includes('wrong, already answered') && !${tile}.classList.contains('todo')`);
-  await page.until("document.querySelector('#alarm-list').innerText.includes('a typing mistake')");
 });
 
 pageTest('after an answer the card says so and the keyboard goes on with the next line', async (bank, page) => {
@@ -368,10 +374,11 @@ pageTest('after an answer the card says so and the keyboard goes on with the nex
   await bank.send('POST', `/staff/users/${ali.userId}/password`, { token: zeynep.token, body: { password: zeynep.password } });
   await logIn(page, 'can', can.password);
   const rows = "document.querySelectorAll('#check-list .to-look tbody tr')";
-  await page.until(`${rows}.length === 3 && document.querySelector('#work').innerText.toUpperCase().includes('CHECK EACH OTHER') && !document.body.innerText.includes('Four eyes') && !document.body.innerText.includes('Last night')`);
+  await page.until(`document.querySelector('#work').innerText.toUpperCase().includes('CHECK EACH OTHER') && !document.body.innerText.includes('Four eyes') && !document.body.innerText.includes('Last night')`);
   await page.size(1280, 400);
   await page.run("[...document.querySelectorAll('#work button')].find((b) => b.innerText.toUpperCase().includes('CHECK EACH OTHER')).click()");
   await page.until("document.activeElement.textContent === 'Check each other' && document.activeElement.getBoundingClientRect().top >= document.querySelector('.topbar').getBoundingClientRect().bottom");
+  assert.equal(await page.run('location.hash'), '#/checks');
   for (let left = 3; left > 0; left--) {
     await page.until(`${rows}.length === ${left} && document.querySelector('dialog') === null`);
     await page.run(`${rows}[0].querySelector('button').click()`);
@@ -408,4 +415,28 @@ pageTest('"Coming up" says why a payment will not work on its day, and when it w
   await send(`/accounts/${ali.accountId}/freeze`, {});
   await page.run('location.reload()');
   await page.until("(document.querySelector('#upcoming')?.innerText.match(/This account is frozen/g) ?? []).length === 3");
+});
+
+pageTest('the list of the bank\'s days shows days nobody checked, and "Older" goes on', async (bank, page) => {
+  const zeynep = await bank.boss();
+  const add = bank.db.prepare("INSERT INTO nights (day, up_to, checked, wrong, first_wrong, seal) VALUES (date('2026-12-20', ?), 0, 7, ?, ?, ?)");
+  for (let i = 40; i > 0; i--) if (i !== 3 && i !== 4) add.run(`-${i} days`, i === 2 ? 5 : 0, i === 2 ? 'x' : null, 'a'.repeat(64));
+  const book = bank.db.prepare("INSERT INTO night_books (day, currency, has, owes, own) VALUES (?, 'TRY', ?, 0, ?)");
+  book.run('2026-12-15', 5000, 5000);
+  book.run('2026-12-18', 3000, 3000);
+  await logIn(page, 'zeynep', zeynep.password);
+  await page.until("location.pathname === '/staff.html'");
+  await page.run("location.hash = '#/checks'");
+  const lines = "[...document.querySelectorAll('#days tbody tr')].map((r) => r.innerText.replace(/\\s+/g, ' ').trim())";
+  await page.until(`${lines}.length === 32`); // 31 days and one line for the two that are missing
+  const shown = await page.run(lines);
+  assert.match(shown[0], /^19\.12\.2026 7 0/);
+  assert.match(shown[1], /^18\.12\.2026 7 5 .*30,00.*−20,00/);
+  assert.equal(shown[2], 'Not checked: 2 days');
+  assert.match(shown[3], /^15\.12\.2026/);
+  await page.press('Older', '#days');
+  await page.until(`${lines}.length === 7`);
+  assert.match((await page.run(lines))[0], /^16\.11\.2026/);
+  await page.press('Newest', '#days');
+  await page.until(`${lines}.length === 32`);
 });

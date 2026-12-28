@@ -16,6 +16,7 @@
     <div class="brand"><span class="logo">₺</span> Ledger Bank</div>
     <nav>
       <button type="button" data-section="overview"><svg class="icon" aria-hidden="true"><use href="/icons.svg#home"></use></svg><span>Overview</span></button>
+      <button type="button" data-section="checks"><svg class="icon" aria-hidden="true"><use href="/icons.svg#check"></use></svg><span>Checks</span></button>
       <button type="button" data-section="accounts"><svg class="icon" aria-hidden="true"><use href="/icons.svg#accounts"></use></svg><span>Accounts</span></button>
       <button type="button" data-section="loans"><svg class="icon" aria-hidden="true"><use href="/icons.svg#loan"></use></svg><span>Loans</span></button>
       <button type="button" data-section="hold"><svg class="icon" aria-hidden="true"><use href="/icons.svg#hold"></use></svg><span>On hold</span></button>
@@ -36,30 +37,6 @@
       <div class="message-place" role="status"></div>
       <div id="work" class="tiles"></div>
       <div id="totals" class="tiles"></div>
-      <div class="card gap" id="alarms-part" hidden>
-        <div class="card-head"><div><h2 tabindex="-1">Mistakes the bank found</h2><p class="muted">The daily check found these. Each one stays until somebody says what it was.</p></div></div>
-        <div id="alarm-list"></div>
-      </div>
-      <div class="card" id="checks-part">
-        <div class="card-head"><div><h2 tabindex="-1">Check each other</h2><p class="muted">What the others did that can create money or let somebody in. One of you says if it's right.</p></div></div>
-        <div id="check-message"></div>
-        <div id="check-list"></div>
-      </div>
-      <div class="card gap">
-        <div class="card-head"><div><h2>The bank's own books</h2><p class="muted">What the bank has, minus what it owes to its customers, is its own.</p></div></div>
-        <div id="books"></div>
-      </div>
-      <div class="card gap">
-        <div class="card-head"><h2>Movements per day, last 30 days</h2></div>
-        <div id="chart"></div>
-      </div>
-      <div class="card gap">
-        <div class="card-head">
-          <div><h2>Check the logs</h2><p class="muted">Adds up the log of every account. It must be exactly its balance.</p></div>
-          <button type="button" id="check-button">Check every account</button>
-        </div>
-        <div id="check-result" role="status"></div>
-      </div>
       <h2>Exchange rates</h2>
       <div class="card">
         <div id="rate-list"></div>
@@ -69,6 +46,39 @@
           <input name="sell" inputmode="decimal" placeholder="we sell for, like 42,90" aria-label="We sell for" autocomplete="off" required>
           <button type="submit" class="primary">Set the rate</button>
         </form>
+      </div>
+      <div class="card gap">
+        <div class="card-head"><h2>Movements per day, last 30 days</h2></div>
+        <div id="chart"></div>
+      </div>
+    </section>
+
+    <section id="checks" hidden>
+      <div class="page-head"><div><h1>Checks</h1><p class="muted">What the bank found, what you check for each other, and what everybody did.</p></div></div>
+      <div class="message-place" role="status"></div>
+      <div class="card" id="alarms-part" hidden>
+        <div class="card-head"><div><h2 tabindex="-1">Mistakes the bank found</h2><p class="muted">The daily check found these. Each one stays until somebody says what it was.</p></div></div>
+        <div id="alarm-list"></div>
+      </div>
+      <div class="card gap" id="checks-part">
+        <div class="card-head"><div><h2 tabindex="-1">Check each other</h2><p class="muted">What the others did that can create money or let somebody in. One of you says if it's right.</p></div></div>
+        <div id="check-message"></div>
+        <div id="check-list"></div>
+      </div>
+      <div class="card gap">
+        <div class="card-head"><div><h2 id="days-title">The bank's days</h2><p class="muted">Once a day the bank checks everything, writes down its books and puts a seal on its logs.</p></div></div>
+        <div id="days"></div>
+      </div>
+      <div class="card gap">
+        <div class="card-head"><div><h2>The bank's own books</h2><p class="muted">What the bank has, minus what it owes to its customers, is its own.</p></div></div>
+        <div id="books"></div>
+      </div>
+      <div class="card gap">
+        <div class="card-head">
+          <div><h2>Check the logs</h2><p class="muted">Adds up the log of every account. It must be exactly its balance.</p></div>
+          <button type="button" id="check-button">Check every account</button>
+        </div>
+        <div id="check-result" role="status"></div>
       </div>
       <h2>New passwords given by the staff</h2>
       <div id="reset-list"></div>

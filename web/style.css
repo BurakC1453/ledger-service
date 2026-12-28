@@ -266,6 +266,7 @@ progress.spent::-moz-progress-bar { background: #5b7cfa; }
 progress.over::-webkit-progress-value { background: var(--bad); }
 progress.over::-moz-progress-bar { background: var(--bad); }
 #customer { margin-bottom: 1.25rem; }
+#safe .table-box + .table-box { margin-top: 1rem; }
 .receipt { max-width: 34rem; margin-top: 1.25rem; }
 .receipt .big { font-size: 2rem; margin: 0.25rem 0 1rem; }
 select.small { width: auto; margin: 0; padding: 0.3rem 0.5rem; font-size: 0.85rem; }
@@ -351,7 +352,7 @@ form.inline { align-items: flex-end; }
 
 /* A middle-sized window: the menu keeps its words, the icons go */
 /* The staff has one page more in the menu, so it gets narrow earlier */
-@media (max-width: 1340px) and (min-width: 1201px) {
+@media (max-width: 1440px) and (min-width: 1201px) {
   .staff .topbar { gap: 1rem; }
   .staff .topbar nav .icon, .staff .who .badge { display: none; }
 }
@@ -364,6 +365,18 @@ form.inline { align-items: flex-end; }
   .topbar { gap: 1rem; padding: 0 1rem; }
   .topbar nav .icon, .topbar .who .badge { display: none; }
   .topbar nav button { padding: 0 0.6rem; }
+}
+
+/* The staff has seven entries, two more than a customer has room for here */
+@media (max-width: 1080px) and (min-width: 761px) {
+  .staff .topbar .who .round span { display: none; }
+  .staff .topbar .brand { font-size: 0; gap: 0; }
+  .staff .topbar .brand .logo { font-size: 1.1rem; }
+}
+@media (max-width: 860px) and (min-width: 761px) {
+  .staff .topbar { gap: 0.5rem; }
+  .staff .topbar nav { gap: 0; }
+  .staff .topbar nav button { padding: 0 0.45rem; font-size: 0.85rem; }
 }
 
 /* ---------- The phone ---------- */
@@ -383,7 +396,7 @@ form.inline { align-items: flex-end; }
   }
   .topbar nav button { flex: 1 1 0; min-width: 0; flex-direction: column; justify-content: center; gap: 0.2rem; padding: 0; font-size: 0.72rem; }
   .topbar nav button.active { color: var(--accent); }
-  .staff .topbar nav [data-section=loans] { display: none; } /* no room for six: on a phone it's on the Overview */
+  .staff .topbar nav [data-section=loans], .staff .topbar nav [data-section=investigations] { display: none; } /* no room for seven: on a phone they are on the Overview */
   .topbar nav button.active::after { top: -1px; bottom: auto; }
 
   main { padding: 1.25rem 1rem calc(90px + env(safe-area-inset-bottom)); }
