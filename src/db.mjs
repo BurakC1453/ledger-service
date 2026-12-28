@@ -5,7 +5,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { BankError } from './bank-error.mjs';
 import { DAMAGED, isDamaged } from './damaged.mjs';
 
-const TABLES_VERSION = 25; // the same number as in schema.sql
+const TABLES_VERSION = 26; // the same number as in schema.sql
 const MAX_WAIT = 5000;
 const SQLITE_BUSY = 5;
 

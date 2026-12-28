@@ -1,6 +1,7 @@
 import { accountHistory } from './account-history.mjs';
 import { BankError } from './bank-error.mjs';
 import { books, seesBooks, togetherInLira } from './books.mjs';
+import { strangeDay } from './clock.mjs';
 import { isDamaged, isTooBig } from './damaged.mjs';
 import { atOneMoment, db } from './db.mjs';
 import { listExchangeRates } from './exchange.mjs';
@@ -122,6 +123,7 @@ function wholeBank(staffId) {
     accounts: count("accounts WHERE status = 'active'"),
     atms: count("atms WHERE status = 'active'"),
     toLook: countFor(staffId),
+    strange: strangeDay() ?? null, // the bank asks if today is really today
     // The books of a night give the same numbers away as the books of now
     seesBooks: seesBooks(staffId),
     night: seesBooks(staffId) ? lastNight() : { ...lastNight(), books: [] },

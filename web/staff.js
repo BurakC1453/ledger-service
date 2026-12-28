@@ -25,6 +25,7 @@ async function showOverview() {
       document.getElementById('work').replaceChildren(nightTile(bank.night));
       return;
     }
+    showClock(bank.strange);
     document.getElementById('work').replaceChildren(
       work('Money on hold', bank.waiting, 'hold'),
       work('Check each other', bank.toLook, 'checks', 'checks-part'),
@@ -42,6 +43,25 @@ async function showOverview() {
   } catch (error) {
     say(messageOf('overview'), error.message);
   }
+}
+
+// The day looks wrong: the bank was closed for long, or the clock of its computer jumped. It asks before it pays anything by date
+function showClock(strange) {
+  document.getElementById('clock').replaceChildren(strange === null ? '' : el('div', { class: 'card clock' },
+    el('h2', {}, `Is today really ${longDay(strange.day)}?`),
+    el('p', {}, `The bank was last closed on ${longDay(strange.lastClosed)}. Until somebody says yes, no interest, instalments and standing orders happen.`),
+    el('div', { class: 'buttons' }, el('button', { type: 'button', class: 'primary', onclick: () => sayDayIsRight(strange.day) }, 'Yes, it is')),
+    el('p', { class: 'muted' }, 'No? Set the clock of this computer right and start the bank again.')));
+}
+const longDay = (day) => new Date(`${day}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+
+async function sayDayIsRight(day) {
+  const password = await askPassword(`Is today ${longDay(day)}? Look at a phone or a calendar`, 'Yes, it is');
+  if (password === null) return;
+  let problem;
+  await ask('POST', '/staff/clock', { day, password }).catch((error) => { problem = error.message; });
+  await showOverview();
+  say(messageOf('overview'), problem ?? 'Saved. What waited happens in the next minute.', problem === undefined ? 'good' : 'bad');
 }
 
 // What is wrong with the daily check, undefined = nothing. The worst first
@@ -319,7 +339,7 @@ async function newPassword(account) {
 }
 
 const DID = { 'money on hold': 'Money on hold', 'investigation closed': 'Closed an investigation', 'ATM added': 'Added an ATM', 'ATM closed': 'Closed an ATM', 'ATM new key': 'Gave an ATM a new key', 'ATM counted': 'Counted an ATM', 'bag counted': 'Counted a bag', 'own money': 'Own money of the bank', 'staff added': 'New staff member',
-  'staff closed': 'Staff member left', 'password given': 'Gave a new password', 'exchange rate': 'Set an exchange rate', 'exchange stopped': 'Stopped exchanging', loan: 'Decided a loan', 'company added': 'Put a company on the list', 'company ended': 'Took a company off the list', message: 'Answered a message', 'alarm answered': 'Answered a mistake', looked: 'Looked at', 'boss made': 'Became a boss', 'boss ended': 'Is no boss any more', 'bank restored': 'Went back to a backup' };
+  'staff closed': 'Staff member left', 'password given': 'Gave a new password', 'exchange rate': 'Set an exchange rate', 'exchange stopped': 'Stopped exchanging', loan: 'Decided a loan', 'company added': 'Put a company on the list', 'company ended': 'Took a company off the list', message: 'Answered a message', 'alarm answered': 'Answered a mistake', looked: 'Looked at', 'day confirmed': 'Said that the day is right', 'boss made': 'Became a boss', 'boss ended': 'Is no boss any more', 'bank restored': 'Went back to a backup' };
 
 async function showLog(before) {
   try {

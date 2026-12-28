@@ -11,7 +11,7 @@ PRAGMA foreign_keys = ON;
 
 -- Make this number 1 higher when the tables change (also in src/db.mjs, tools/check-setup.mjs and
 -- tools/upgrade-db.mjs), and put the change into db/upgrades/<number>.sql too, so an old bank can be upgraded
-PRAGMA user_version = 25;
+PRAGMA user_version = 26;
 
 -- Tables needed (full list of rules: README, "Golden rules"):
 --   users       username (unique, ignoring case), password hash, name (what others see),
@@ -51,6 +51,7 @@ PRAGMA user_version = 25;
 --   nights, night_books, staff_checks: the same (version 23)
 --   night_logs, alarms, alarm_answers, staff_doubts: the same (version 24)
 --   safe_moves: the same (version 25)
+--   clock_checks: the same (version 26)
 --   number (transfers, entries, interest, exchanges and loan_moves): which movement of the whole bank it was, one line for all five.
 --               Two movements can have the same time, but never the same number
 --
@@ -772,3 +773,16 @@ DROP TABLE night_logs;
 ALTER TABLE night_logs_new RENAME TO night_logs;
 CREATE TRIGGER night_logs_no_update BEFORE UPDATE ON night_logs BEGIN SELECT RAISE(ABORT, 'logs are never changed'); END;
 CREATE TRIGGER night_logs_no_delete BEFORE DELETE ON night_logs BEGIN SELECT RAISE(ABORT, 'logs are never deleted'); END;
+
+-- ---------- Version 26: is today really today? (the same as db/upgrades/26.sql) ----------
+
+-- clock_checks: the day looked strange (the bank was closed for long, or the clock went back), and somebody looked and said it's right.
+-- staff_id empty = a command on the server
+CREATE TABLE clock_checks
+(
+    day TEXT PRIMARY KEY NOT NULL CHECK (day IS date(day)),
+    staff_id INTEGER REFERENCES users(id),
+    created_date TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TRIGGER clock_checks_no_update BEFORE UPDATE ON clock_checks BEGIN SELECT RAISE(ABORT, 'logs are never changed'); END;
+CREATE TRIGGER clock_checks_no_delete BEFORE DELETE ON clock_checks BEGIN SELECT RAISE(ABORT, 'logs are never deleted'); END;

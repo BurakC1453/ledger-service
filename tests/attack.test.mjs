@@ -1457,14 +1457,14 @@ attack('building the bank on a new computer never touches a bank that is already
   // An old bank is reported, not deleted
   bank.db.exec('PRAGMA user_version = 7');
   const old = await bank.tool('check-setup').then(() => undefined, (error) => error);
-  assert.match(old.stdout, /NO {4}the bank has old tables \(version 7, needs 25\)[\s\S]*reset-db\.bat/);
+  assert.match(old.stdout, /NO {4}the bank has old tables \(version 7, needs 26\)[\s\S]*reset-db\.bat/);
   assert.equal(bank.balance(ali), 1000);
 });
 
 attack('a new bank is built with Node alone, with every table of schema.sql', async (bank) => {
   const fresh = join(bank.dir, 'fresh.db');
   const made = await bank.tool('build-db', '--if-missing', { BANK_DB: fresh });
-  assert.match(made, /An empty bank was built \(tables version 25\)/);
+  assert.match(made, /An empty bank was built \(tables version 26\)/);
   const tables = (file) => {
     const db = new DatabaseSync(file, { readOnly: true });
     const rows = db.prepare("SELECT type, name, sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY name").all().map((row) => ({ ...row }));
@@ -1861,9 +1861,9 @@ attack('an old bank gets the new tables: nothing is lost, and there is a backup'
   assert.equal(before[0].length, 2);
   db.close();
   const check = await refusal(bank.tool('check-setup', { BANK_DB: file }));
-  assert.match(check.stdout, /old tables \(version 8, needs 25\)[\s\S]*nothing is lost/);
+  assert.match(check.stdout, /old tables \(version 8, needs 26\)[\s\S]*nothing is lost/);
 
-  assert.match(await bank.tool('upgrade-db', { BANK_DB: file }), /Upgraded to version 25/);
+  assert.match(await bank.tool('upgrade-db', { BANK_DB: file }), /Upgraded to version 26/);
   const after = new DatabaseSync(file, { readOnly: true });
   assert.deepEqual(contents(after), before);
   assert.deepEqual(shape(after), shape(bank.db), 'an upgraded bank is not the same as a new one');
@@ -6015,7 +6015,8 @@ attack('a clock that was wrong for a day breaks no seal', async (bank) => {
   moveNights(bank, -400); // it was closed "next year"
   await sealAgain(bank);
   await bank.cash('deposits', ali, 500);
-  await bank.tool('night', env);
+  assert.match(await bank.tool('night', env), /NOT SURE WHICH DAY IT IS/);
+  assert.match(await bank.tool('night', 'today-is-right', env), /Closed the day before/);
   assert.deepEqual((await get(bank, '/staff/check', can.token)).body.wrong, []);
   const { night } = (await get(bank, '/staff/overview', can.token)).body;
   assert.deepEqual([night.isToday, night.day], [true, localDay()]);
@@ -6712,7 +6713,7 @@ attack('nights after nights with other seals are one mistake, and a later crime 
   const folder = join(bank.dir, 'backups');
   // A night that happened so many days ago, with the backup of its evening
   const night = async (ago) => {
-    await bank.tool('night', { TEST_BANK: '1' });
+    await bank.tool('night', 'today-is-right', { TEST_BANK: '1' }); // the nights are far apart
     for (const name of dailiesOf(bank).filter((name) => !name.includes('_08-00-00'))) rmSync(join(folder, name));
     bank.db.exec(`DROP TRIGGER IF EXISTS nights_no_update; DROP TRIGGER IF EXISTS night_books_no_update; DROP TRIGGER IF EXISTS night_logs_no_update;
       PRAGMA foreign_keys = OFF; ${['night_books', 'night_logs', 'nights'].map((table) => `UPDATE ${table} SET day = '${localDay(-ago)}' WHERE day = '${localDay()}';`).join(' ')}
@@ -7058,7 +7059,7 @@ async function fourLines(bank) {
 const answers = (file) => read(file, 'SELECT log_id, staff_id, fine FROM staff_checks ORDER BY log_id').map((row) => Object.values(row));
 const doubts = (file) => read(file, 'SELECT log_id, staff_id FROM staff_doubts ORDER BY log_id').map((row) => Object.values(row));
 
-for (const version of [22, 23, 24, 25]) {
+for (const version of [22, 23, 24, 25, 26]) {
   attack(`"not right" is not lost by going back to a backup of version ${version}, and "right" is asked again`, async (bank) => {
     const { can, eve, lines: [first, second, third, fourth] } = await fourLines(bank);
     await done(answerCheck(bank, can, first, true));
@@ -7072,7 +7073,7 @@ for (const version of [22, 23, 24, 25]) {
     places.today();
     const said = await places.go();
     const [canId, eveId] = [idOf(bank, 'can'), idOf(bank, 'eve')];
-    const [kept, lost, actions] = { 22: [0, 3, 6], 23: [2, 1, 3], 24: [3, 0, 2], 25: [3, 0, 2] }[version];
+    const [kept, lost, actions] = { 22: [0, 3, 6], 23: [2, 1, 3], 24: [3, 0, 2], 25: [3, 0, 2], 26: [3, 0, 2] }[version];
     if (kept > 0) assert.match(said, new RegExp(`What somebody said is not right stays not right: ${kept}\\r?\\n`));
     else assert.doesNotMatch(said, /stays not right/);
     if (lost > 0) assert.match(said, new RegExp(`this backup can't remember it: ${lost}\\. Look at "Check each other" in the bank of before`));
@@ -7269,7 +7270,7 @@ attack('old counts come into the safe with the upgrade: never below 0, no old ba
   add('TRY', 100, 40); add('TRY', 40, 540); add('USD', 0, 70); add('TRY', 540, 540); add('TRY', 540, 0); add('USD', 70, 90); add('EUR', 30, 10);
   db.exec(`INSERT INTO nights (day, up_to, checked, wrong, seal) VALUES ('2026-12-01', 0, 0, 0, '${'a'.repeat(64)}'); INSERT INTO night_logs VALUES ('2026-12-01', 'atm_counts', 7, '${'b'.repeat(64)}')`);
   db.close();
-  assert.match(await bank.tool('upgrade-db', { BANK_DB: file }), /Upgraded to version 25/);
+  assert.match(await bank.tool('upgrade-db', { BANK_DB: file }), /Upgraded to version 26/);
   const after = new DatabaseSync(file);
   assert.deepEqual(safeRows(after).slice(0, 2).sort(), [['TRY', 'own money', null, null, 440, null], ['USD', 'own money', null, null, 90, null]]);
   assert.deepEqual(safeRows(after).slice(2), [
@@ -7314,4 +7315,81 @@ attack('the days of the bank: 31 at a time, holes are counted, and the books onl
   night('2026-01-01');
   assert.deepEqual((await done(await get(bank, '/staff/days', can.token))).days.slice(0, 2).map((d) => [d.day, d.notChecked]), [['2026-01-01', 0], [dayAt(39), 0]]);
   assert.equal(bank.errors, '');
+});
+
+// ---------- Case 87: is today really today? ----------
+
+const closedOn = (bank, day) => bank.db.prepare('INSERT INTO nights (day, up_to, checked, wrong, seal) VALUES (?, 0, 0, 0, ?)').run(day, 'x'.repeat(64));
+const strangeNow = async (bank, staff) => (await done(await get(bank, '/staff/overview', staff.token))).strange;
+const sayRight = (bank, staff, day = localDay(), password = staff.password) => bank.send('POST', '/staff/clock', { token: staff.token, body: { day, password } });
+const NOT_SURE = [409, 'the bank is not sure which day it is, a staff member has to look first'];
+
+attack('the bank asks which day it is: more than 10 days after the last closed one, or before it', async (bank) => {
+  const can = await bank.staff('can', 'Can Demir');
+  assert.equal(await strangeNow(bank, can), null, 'a new bank has nothing to compare with');
+  // The newest one counts, not the highest day: a closed day of "next year" is forgotten after the next night
+  for (const [ago, strange] of [[-400, true], [11, true], [10, false], [0, false], [-1, true], [9, false], [30, true]]) {
+    closedOn(bank, localDay(-ago));
+    assert.deepEqual(await strangeNow(bank, can), strange ? { day: localDay(), lastClosed: localDay(-ago) } : null, `closed ${ago} days ago`);
+  }
+});
+
+attack('while the bank is not sure, nothing happens by date, but customers send money and take cash. After a yes everything happens', { orderSeconds: 1, night: true }, async (bank) => {
+  const zeynep = await bank.boss();
+  const can = await bank.staff('can', 'Can Demir');
+  const ali = await bank.customer('ali', 1_000_000);
+  const ayse = await bank.customer('ayse', 50_000);
+  const term = (await done(await lock(bank, ali))).accountId;
+  const { loanId } = await done(await askLoan(bank, ayse));
+  const body = { senderId: ali.accountId, receiverId: ayse.accountId, amount: 700, day: 5, requestId: randomUUID(), password: PASSWORD };
+  await done(await act(bank, ali, '/orders', body));
+  await until(() => nightsOf(bank).length === 1 && readdirSync(join(bank.dir, 'backups')).some((name) => name.endsWith('daily.db')));
+  // First the day is strange, and then everything is due
+  bank.db.exec('PRAGMA foreign_keys = OFF; DROP TRIGGER nights_no_update; DROP TRIGGER night_logs_no_update; DROP TRIGGER night_books_no_update; BEGIN');
+  for (const table of ['nights', 'night_logs', 'night_books']) bank.db.exec(`UPDATE ${table} SET day = date(day, '-11 days')`);
+  bank.db.exec('COMMIT');
+  bank.db.exec(`UPDATE standing_orders SET next_date = '${localDay()}'`);
+  endsIn(bank, term, 0);
+  await new Promise((resolve) => { setTimeout(resolve, 3500); }); // three rounds of the server
+  assert.deepEqual([bank.db.prepare('SELECT state FROM term_deposits').get().state, bank.db.prepare('SELECT next_date FROM standing_orders').get().next_date, nightsOf(bank).length], ['active', localDay(), 1]);
+
+  const answer = async (sent) => { const { status, body: said } = await sent; return [status, said.error]; };
+  assert.deepEqual(await answer(lock(bank, ali)), NOT_SURE);
+  assert.deepEqual(await answer(askLoan(bank, ali)), NOT_SURE);
+  assert.deepEqual(await answer(decide(bank, can, loanId)), NOT_SURE);
+  assert.deepEqual(await answer(act(bank, ali, '/orders', { ...body, requestId: randomUUID() })), NOT_SURE);
+  assert.ok((await act(bank, ali, '/orders', body)).status < 300, 'the same message again is only answered');
+  const { number } = await done(await bank.transfer(ali, { receiverId: ayse.accountId, amount: 100, shownBalance: bank.balance(ali) }));
+  assert.ok(number !== null);
+  assert.ok((await bank.cash('withdrawals', ayse, 1000)).status < 300);
+
+  assert.equal((await sayRight(bank, can, localDay(), 'wrong')).status, 403);
+  assert.equal((await sayRight(bank, ali, localDay(), PASSWORD)).status, 403);
+  // The page was open since yesterday
+  for (const day of [localDay(-1), localDay(1), undefined, 'x']) assert.deepEqual(await answer(sayRight(bank, can, day ?? null)), [409, 'it is another day now, please look again']);
+  assert.notEqual(await strangeNow(bank, can), null);
+  const both = await Promise.all([can, zeynep, can, zeynep].map((who) => sayRight(bank, who)));
+  assert.deepEqual(both.map(({ status, body: said }) => [status, said.day]), Array(4).fill([200, localDay()]));
+  assert.equal(bank.db.prepare('SELECT COUNT(*) AS n FROM clock_checks').get().n, 1);
+  assert.equal(bank.db.prepare("SELECT COUNT(*) AS n FROM staff_log WHERE what = 'day confirmed'").get().n, 1);
+  assert.equal([...(await checksOf(bank, can)).toLook, ...(await checksOf(bank, zeynep)).toLook].filter((row) => row.what === 'day confirmed').length, 1, 'somebody else looks at it');
+  await until(() => bank.db.prepare('SELECT state FROM term_deposits').get().state === 'paid' && bank.db.prepare('SELECT next_date FROM standing_orders').get().next_date > localDay() && nightsOf(bank).length === 2);
+  assert.equal(await strangeNow(bank, can), null);
+  await done(await lock(bank, ali));
+  assert.throws(() => bank.db.exec('DELETE FROM clock_checks'), /never deleted/);
+  // This test moved a closed day by hand, and the night found that
+  await until(() => bank.errors !== '');
+  assert.match(bank.errors, /^THE NIGHTLY CHECK FOUND SOMETHING WRONG: night .*: the seal is broken.*\n$/);
+});
+
+attack('on a strange day the server command makes only a backup, and closes the day after "today-is-right"', async (bank) => {
+  await bank.staff('can', 'Can Demir');
+  closedOn(bank, localDay(3));
+  const first = await bank.tool('night');
+  assert.match(first, new RegExp(`THE BANK IS NOT SURE WHICH DAY IT IS: this computer says ${localDay()}, and the last day the bank closed is ${localDay(3)}[\\s\\S]*If it is right: npm run night today-is-right[\\s\\S]*Today's backup: `));
+  assert.deepEqual([nightsOf(bank).length, readdirSync(join(bank.dir, 'backups')).length], [1, 1]);
+  assert.match(await bank.tool('night', 'today-is-right'), new RegExp(`Today is ${localDay()}\\. What waited happens now\\.[\\s\\S]*Closed the day before ${localDay()}`));
+  assert.deepEqual({ ...bank.db.prepare('SELECT day, staff_id FROM clock_checks').get() }, { day: localDay(), staff_id: null });
+  assert.match(await bank.tool('night', 'today-is-right'), /sure about today already/);
+  assert.equal(nightsOf(bank).length, 2);
 });

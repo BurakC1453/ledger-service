@@ -1,10 +1,11 @@
 import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { addAlarms, countOpenAlarms } from './alarms.mjs';
-import { dailyBackup, hasDailyBackupSince } from './backup.mjs';
+import { dailyBackup, hasDailyBackup, hasDailyBackupSince } from './backup.mjs';
 import { books } from './books.mjs';
 import { checkAllAccounts } from './check-all.mjs';
 import { nextNumberAsItIs } from './check-log.mjs';
+import { strangeDay } from './clock.mjs';
 import { isDamaged, isTooBig } from './damaged.mjs';
 import { change, db, file, readAll, stopChanges } from './db.mjs';
 import { sealLogs, sealOf } from './seal.mjs';
@@ -25,9 +26,12 @@ function hasNightBackup(day) {
 }
 
 // tools/night.mjs. Check, books and seal are saved together, then the backup, so it has the seal of today in it.
-// Gives back what it did; undefined where there was nothing to do any more
+// Gives back what it did; undefined where there was nothing to do any more.
+// strange: nobody knows if today is really today. A day that is closed can't be opened again, so there is only a backup
 export async function closeDay() {
   if (isEmpty()) return {};
+  const strange = strangeDay();
+  if (strange !== undefined) return { strange, backup: needsBackup() ? dailyBackup(file) : undefined };
   const day = today();
   let night;
   try {
@@ -81,8 +85,14 @@ const trouble = { failed: false, damaged: false };
 
 // The server asks this every minute. The work is done by another process, or nobody could use the bank meanwhile
 let nextTry = 0;
+let wasStrange = false;
+// Is there something to do? On a strange day only the backup
+const nightIsDone = (strange) => (strange ? !needsBackup() || hasDailyBackup(file) : isClosed(today()) && (!needsBackup() || hasNightBackup(today())));
 export function startNight() {
-  if (process.env.NIGHT === 'off' || Date.now() < nextTry || isEmpty() || (isClosed(today()) && (!needsBackup() || hasNightBackup(today())))) return;
+  const strange = strangeDay() !== undefined;
+  if (wasStrange && !strange) nextTry = 0; // somebody just said that the day is right: now, not in an hour
+  wasStrange = strange;
+  if (process.env.NIGHT === 'off' || Date.now() < nextTry || isEmpty() || nightIsDone(strange)) return;
   nextTry = Date.now() + TRY_AGAIN;
   const program = spawn(process.execPath, [join(import.meta.dirname, '..', 'tools', 'night.mjs')], { stdio: ['ignore', 'ignore', 'inherit'] });
   program.on('error', (error) => console.error('the night could not start:', error));

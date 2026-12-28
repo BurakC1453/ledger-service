@@ -1,5 +1,6 @@
 import { BankError } from './bank-error.mjs';
 import { checkLog, nextNumber } from './check-log.mjs';
+import { checkClock } from './clock.mjs';
 import { change, db } from './db.mjs';
 import { notify } from './notifications.mjs';
 import { checkRequestId } from './receipt.mjs';
@@ -85,6 +86,7 @@ export async function openTerm(userId, { fromId, amount, months, shownBalance, r
   return change(() => {
     const repeat = findRepeat({ fromId, amount, months, requestId });
     if (repeat !== undefined) return repeat;
+    checkClock();
     if (db.prepare('SELECT currency FROM accounts WHERE id = ?').get(fromId).currency !== TERMS.currency) throw new BankError('a time deposit needs an account in lira');
     const { open, fresh } = db.prepare(`
       SELECT COALESCE(SUM(state = 'active'), 0) AS open, COALESCE(SUM(term_deposits.created_date > datetime('now', '-1 day')), 0) AS fresh

@@ -1,5 +1,6 @@
 import { BankError } from './bank-error.mjs';
 import { billNote, checkBill } from './bills.mjs';
+import { checkClock } from './clock.mjs';
 import { change, db } from './db.mjs';
 import { checkText } from './notes.mjs';
 import { notify } from './notifications.mjs';
@@ -74,6 +75,7 @@ export async function addOrder(userId, { senderId, receiverId, amount, day, date
   return change(() => {
     const repeat = findRepeat();
     if (repeat !== undefined) return repeat;
+    checkClock();
     const sender = db.prepare('SELECT currency, status FROM accounts WHERE id = ?').get(senderId);
     if (sender.status !== 'active') throw new BankError('account is closed');
     checkNotTerm(senderId);

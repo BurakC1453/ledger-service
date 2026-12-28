@@ -440,3 +440,20 @@ pageTest('the list of the bank\'s days shows days nobody checked, and "Older" go
   await page.press('Newest', '#days');
   await page.until(`${lines}.length === 32`);
 });
+
+pageTest('the first page asks if today is really today, and a yes needs the password', async (bank, page) => {
+  const can = await bank.staff('can', 'Can Demir');
+  bank.db.exec(`INSERT INTO nights (day, up_to, checked, wrong, seal) VALUES ('2025-01-02', 0, 0, 0, '${'a'.repeat(64)}')`);
+  await logIn(page, 'can', can.password);
+  const asks = "document.querySelector('#clock')?.innerText.includes('The bank was last closed on Thursday, 2 January 2025') || document.querySelector('#clock')?.innerText.includes('The bank was last closed on Thursday 2 January 2025')";
+  await page.until(asks);
+  await page.press('Yes, it is', '#clock');
+  await page.type('dialog input', 'wrong');
+  await page.press('Yes, it is', 'dialog');
+  await page.until(`${spoken}.includes('password')`);
+  assert.equal(await page.run(`Boolean(${asks})`), true);
+  await page.press('Yes, it is', '#clock');
+  await page.type('dialog input', can.password);
+  await page.press('Yes, it is', 'dialog');
+  await page.until(`document.querySelector('#clock').innerText === '' && ${spoken}.includes('What waited happens')`);
+});

@@ -1,3 +1,4 @@
+import { strangeText } from './strange-text.mjs';
 import express from 'express';
 import { join } from 'node:path';
 import { accountHistory } from './account-history.mjs';
@@ -14,6 +15,7 @@ import { answerAlarm, listAlarms } from './alarms.mjs';
 import { customerPage } from './customer-page.mjs';
 import { transferReceipt } from './transfer-receipt.mjs';
 import { checkAllAccounts } from './check-all.mjs';
+import { sayDayIsRight, strangeDay } from './clock.mjs';
 import { closeAccount } from './close-account.mjs';
 import { createUser } from './create-user.mjs';
 import { listLimits, setLimit } from './daily-limit.mjs';
@@ -553,6 +555,13 @@ app.get('/staff/books', (req, res) => {
   res.json(bankBooks(staffOnly(req)));
 });
 
+// "Yes, today is really this day." With the own password: everything that waited for this day happens after it
+app.post('/staff/clock', async (req, res) => {
+  const staffId = staffOnly(req);
+  await approve(staffId, tokenFrom(req), req.body.password);
+  res.json(await sayDayIsRight(req.body.day, staffId));
+});
+
 // The days the bank closed, 31 at a time
 app.get('/staff/days', (req, res) => {
   res.json(closedDays(staffOnly(req), req.query.before));
@@ -764,7 +773,16 @@ app.use((error, req, res, next) => {
 app.listen(PORT, '127.0.0.1', (error) => {
   if (error) throw error;
   // One round after the other, never two at once
-  const pay = () => payInterest().then(payTerms).then(payLoans).then(payOrders).then(startNight).catch((problem) => console.error(problem)).finally(() => setTimeout(pay, ORDER_SECONDS * 1000).unref());
+  let toldDay;
+  const payAll = async () => {
+    // A strange day: nothing that goes by the date, until somebody says that the day is right. Said once in this window
+    const strange = strangeDay();
+    if (strange !== undefined && strange.day !== toldDay) console.log(strangeText(strange));
+    toldDay = strange?.day;
+    if (strange === undefined) await payInterest().then(payTerms).then(payLoans).then(payOrders);
+    startNight();
+  };
+  const pay = () => payAll().catch((problem) => console.error(problem)).finally(() => setTimeout(pay, ORDER_SECONDS * 1000).unref());
   pay();
   console.log(`The bank is open: http://127.0.0.1:${PORT}  (open it in the browser to log in)`);
   if (process.env.WIFI === '1') {

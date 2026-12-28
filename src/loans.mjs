@@ -1,6 +1,7 @@
 import { BankError } from './bank-error.mjs';
 import { checkRealBoss, isRealBoss } from './boss.mjs';
 import { checkDebt, checkLog, nextNumber } from './check-log.mjs';
+import { checkClock } from './clock.mjs';
 import { change, db } from './db.mjs';
 import { checkNotFrozen } from './freeze.mjs';
 import { notify } from './notifications.mjs';
@@ -58,6 +59,7 @@ export function plan(amount, months) {
 export async function askLoan(userId, { accountId, amount, months }) {
   const { instalment, rate } = plan(amount, months);
   return change(() => {
+    checkClock();
     const account = db.prepare('SELECT currency, status FROM accounts WHERE id = ?').get(accountId);
     if (account.status !== 'active') throw new BankError('account is closed');
     if (account.currency !== LOAN.currency) throw new BankError('a loan needs an account in lira');
@@ -102,6 +104,7 @@ export async function decideLoan(staffId, loanId, yes) {
   await change(() => {
     const loan = db.prepare("SELECT * FROM loans WHERE id = ? AND state = 'waiting'").get(loanId);
     if (loan === undefined) throw new BankError('this loan is not waiting any more', 409);
+    if (yes) checkClock();
     if (yes && gavePassword(staffId, loan.user_id)) throw new BankError('you gave this customer a new password in the last 30 days, so somebody else has to say yes', 403);
     if (yes && lentBy(staffId) + loan.amount > STAFF_MAX) checkRealBoss(staffId);
     const about = { accountId: loan.account_id, amount: loan.amount };
