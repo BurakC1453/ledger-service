@@ -7890,3 +7890,31 @@ attack('a backup with a date from the future is not the backup of tonight', asyn
   assert.match(await bank.tool('night'), /Today's backup: /);
   assert.equal((await get(bank, '/staff/overview', can.token)).body.night.backup, true);
 });
+
+// ---------- Case 91: going back to a backup doesn't lose an open mistake silently ----------
+
+attack('going back to a backup says how many open mistakes of the night it does not know', async (bank) => {
+  const can = await bank.staff('can', 'Can Demir');
+  const ali = await bank.customer('ali', 1000);
+  const places = restoring(bank);
+  // A mistake the backup knows too is not lost
+  bank.db.exec('UPDATE accounts SET balance = 7');
+  await bank.tool('night', { TEST_BANK: '1' });
+  const old = (await alarmsOf(bank, can)).open.map((alarm) => alarm.text);
+  assert.ok(old.length > 0);
+  moveNights(bank, 1);
+  await sealAgain(bank);
+  places.then();
+  bank.db.exec('UPDATE accounts SET balance = 5');
+  await bank.tool('night', { TEST_BANK: '1' });
+  const open = (await alarmsOf(bank, can)).open.filter((alarm) => !old.includes(alarm.text));
+  assert.ok(open.length >= 2, JSON.stringify(open));
+  assert.ok(open.some((alarm) => alarm.text.startsWith(`account ${ali.accountId}:`)));
+  // An answered one is no longer open
+  assert.equal((await answerIt(bank, can, open[0].id)).status, 201);
+  places.today();
+  const text = await places.go();
+  assert.ok(text.includes(`The night found mistakes that nobody answered, and this backup doesn't know them: ${open.length - 1}. Look at "Checks" in the bank of before`), text);
+  const [{ detail }] = read(places.file, "SELECT detail FROM staff_log WHERE what = 'bank restored' ORDER BY id DESC LIMIT 1");
+  assert.ok(detail.includes(`: ${open.length - 1} open mistakes lost`), detail);
+});

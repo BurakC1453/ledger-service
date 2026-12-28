@@ -146,10 +146,11 @@ function compare(copy, today, backupName, instead) {
   const lost = onlyToday(copy, today);
   const actions = actionsOnlyToday(copy, today);
   const reports = reportsOnlyToday(copy, today);
+  const alarms = alarmsOnlyToday(copy, today);
   const where = instead ?? 'the bank of before';
   if (instead !== undefined) log(copy, `${backupName}: compared with ${instead}, not with the bank of today`);
   log(copy, inOneLine(backupName, [
-    [lost, 'movements lost'], [actions, 'staff actions lost'], [closed.length, 'closed'], [passwords, 'new passwords'], [atmKeys.length, 'ATM keys'], [notBoss.length, 'no boss'],
+    [alarms, 'open mistakes lost'], [reports, 'reports lost'], [lost, 'movements lost'], [actions, 'staff actions lost'], [closed.length, 'closed'], [passwords, 'new passwords'], [atmKeys.length, 'ATM keys'], [notBoss.length, 'no boss'],
     [frozen.accounts.length, 'frozen'], [notRight.kept, 'not right'], [companies.length, 'companies'], [orders, 'orders'], [loans, 'loans'], [limits, 'limits'], [requests, 'requests'],
   ]));
 
@@ -176,6 +177,7 @@ function compare(copy, today, backupName, instead) {
       ? `Exchanging ${currency} is stopped, the rate in the backup is not the one of today. A boss sets the new one, or: npm run rate set ${currency} <buy> <sell> <username>`
       : `The backup has an old rate for ${currency}. Set the new one before somebody uses it`)),
     lost > 0 && `${lost} ${lost === 1 ? 'movement is' : 'movements are'} only in ${where}.`,
+    alarms > 0 && `The night found mistakes that nobody answered, and this backup doesn't know them: ${alarms}. Look at "Checks" in ${where}`,
     reports > 0 && `Customers reported payments they did not make, and this backup doesn't know it: ${reports}. Look at "Reported payments" in ${where}`,
     actions > 0 && `${actions} ${actions === 1 ? 'thing' : 'things'} the staff did ${actions === 1 ? 'is' : 'are'} only in ${where}.`,
     instead !== undefined && 'Somebody who was locked out after that backup may be back: look at the ATMs and the staff before you open the bank.',
@@ -401,12 +403,19 @@ function actionsOnlyToday(copy, today) {
   return onlyIn(['staff_log'], logLine) + onlyIn(['staff_checks', 'staff_doubts'], answer);
 }
 
-// How many movements of money the bank of today has and the backup doesn't
 function reportsOnlyToday(copy, today) {
   const known = new Set(rows(copy, 'payment_reports').map((row) => `${row.number} ${row.created_date}`));
   return rows(today, 'payment_reports').filter((row) => !known.has(`${row.number} ${row.created_date}`)).length;
 }
 
+// Mistakes a night found and nobody answered. In the backup the mistake itself may be gone, so no later night would find it again
+function alarmsOnlyToday(copy, today) {
+  const answered = new Set(rows(today, 'alarm_answers').map((row) => row.alarm_id));
+  const known = new Set(rows(copy, 'alarms').map((row) => row.text));
+  return rows(today, 'alarms').filter((row) => !answered.has(row.id) && !known.has(row.text)).length;
+}
+
+// How many movements of money the bank of today has and the backup doesn't
 function onlyToday(copy, today) {
   let count = 0;
   for (const table of ['entries', 'transfers', 'interest', 'exchanges', 'loan_moves']) {

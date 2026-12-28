@@ -527,7 +527,7 @@ Another process does the work, so nobody has to wait. With several servers only 
 
 **A night that doesn't work (#77)** says so on the first page. If the file is damaged, the bank writes nothing any more, but reading still works. It doesn't matter who finds it first: the night, a staff member or a customer who opens a page (#90).
 
-**A mistake it found (#78)** stays until somebody writes down what it was. It never goes quiet by itself: before, the next good night hid the bad one. The same text is only one alarm, so a book that doesn't fit says by how much. Otherwise a second, bigger mistake would be silent (#89).
+**A mistake it found (#78)** stays until somebody writes down what it was. It never goes quiet by itself: before, the next good night hid the bad one. The same text is only one alarm, so a book that doesn't fit says by how much. Otherwise a second, bigger mistake would be silent (#89). Going back to a backup says how many open ones are only in the bank of before (#91).
 
 **Is today really today? (#87)** A wrong clock is dangerous here: one year ahead, and every time deposit is paid and every rent is sent. So when the last closed day is more than 10 days ago, or in the future, the bank asks.
 Until a staff member says yes with their password, nothing happens by date. Payments, cash and the backup go on. A holiday of 11 days costs one click.
@@ -640,6 +640,7 @@ Some mistakes that attacking the bank brought to light. They are all fixed.
 | after "This wasn't me" the old password was enough to unfreeze everything | the thief just logs in again |
 | a dishonest staff member waited 35 days and answered the report about their own theft | "it was made with your password", and it stays |
 | all balances minus all loans, both on the first page, gave the cash in the ATM | the count would prove nothing, again |
+| going back to a backup lost mistakes that nobody had answered yet | after the restore nothing said that they ever existed |
 | the file broke after the day was closed | the page said "nothing was changed", and the next deposit was saved |
 | a test tried to pay from a friend's account that was empty | it failed for the wrong reason, so it proved nothing |
 
