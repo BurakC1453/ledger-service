@@ -6952,3 +6952,161 @@ attack('"Coming up" says for every day what the bank really does, for customers 
   assert.deepEqual(payers.filter((row) => row.problem !== null).map(planOf), [[localDay(3), 1200, 'stopped', null], [localDay(4), 1300, 'stopped', null]]);
   assert.ok(payers.some((row) => row.kind === 'bill' && row.amount === 1100 && row.problem === null));
 });
+
+// ---------- Case 82: going back wakes up nothing the customer ended, and forgets no "not right" ----------
+
+const done = async (answer) => { const { status, body } = await answer; assert.ok(status < 300, `${status} ${body.error}`); return body; };
+const newAccount = async (bank, who, more = {}) => (await done(act(bank, who, '/accounts', { currency: 'TRY', ...more }))).accountId;
+const closeIt = (bank, who, id) => done(act(bank, who, `/accounts/${id}/close`));
+const statusOf = (file, id) => read(file, `SELECT status FROM accounts WHERE id = ${id}`)[0].status;
+const openAgain = /Closed by the customer, but open again because something is still in it in the backup: account ([\d, ]+)/;
+
+attack('a refused or cancelled money request stays that way after going back, and a paid one waits again', async (bank) => {
+  const [ali, ayse, veli] = [await bank.customer('ali', 50_000), await bank.customer('ayse', 50_000), await bank.customer('veli', 50_000)];
+  const ids = [];
+  for (const [who, payer] of [[ali, ayse], [ayse, ali], [veli, ayse], [veli, ali]]) ids.push((await done(askFor(bank, who, payer.accountId))).id);
+  const places = restoring(bank);
+  places.then();
+  await done(act(bank, ayse, `/requests/${ids[0]}/refuse`));
+  await done(act(bank, ayse, `/requests/${ids[1]}/cancel`));
+  await done(act(bank, ayse, `/requests/${ids[2]}/pay`, { shownBalance: 50_000 }));
+  places.today();
+  assert.match(await places.go(), /Money requests that were cancelled or refused stay that way: 2\r?\n/);
+  assert.deepEqual(read(places.file, 'SELECT status FROM money_requests ORDER BY id').map((row) => row.status), ['refused', 'cancelled', 'waiting', 'waiting']);
+  assert.match(places.logged()[0].detail, /, 2 requests$/);
+  // The same number, but another request: nothing is taken over
+  places.today();
+  run(places.file, "UPDATE money_requests SET request_id = 'other-' || id WHERE id = 1; UPDATE money_requests SET created_date = '2000-01-01' WHERE id = 2");
+  assert.doesNotMatch(await places.go(), /Money requests/);
+});
+
+attack('an account the customer closed is closed again when it is empty in the backup too, with everything that ends with it', async (bank) => {
+  const ali = await bank.customer('ali', 50_000);
+  const busy = await newAccount(bank, ali);
+  await done(act(bank, ali, `/accounts/${busy}/goal`, { amount: 900 }));
+  const { orderId } = await done(order(bank, ali, { senderId: busy, receiverId: ali.accountId }));
+  const asked = (await done(askFor(bank, ali, 999, { receiverId: busy }))).id;
+  const { loanId } = await done(askLoan(bank, ali, { accountId: busy }));
+  const places = restoring(bank);
+  places.then();
+  await closeIt(bank, ali, busy);
+  places.today();
+  // The bank of today forgot why these ended: closing the account has to end them too, not only the other rules
+  run(places.file, `UPDATE standing_orders SET status = 'active'; UPDATE money_requests SET status = 'waiting'; UPDATE loans SET state = 'waiting', decided_date = NULL`);
+  const said = await places.go();
+  assert.match(said, new RegExp(`Closed again: account ${busy}\\r?\\n`));
+  assert.doesNotMatch(said, openAgain);
+  assert.deepEqual([statusOf(places.file, busy), statusOf(places.file, ali.accountId)], ['closed', 'active']);
+  assert.deepEqual(read(places.file, `SELECT (SELECT status FROM standing_orders WHERE id = ${orderId}) AS o, (SELECT status FROM money_requests WHERE id = ${asked}) AS r, (SELECT state FROM loans WHERE id = ${loanId}) AS l, (SELECT COUNT(*) FROM savings_goals) AS g`), [{ o: 'closed', r: 'cancelled', l: 'cancelled', g: 0 }]);
+  assert.match(places.logged()[0].detail, /1 closed/);
+  assert.match(await bank.tool('check', { BANK_DB: places.file }), /0 wrong/);
+});
+
+attack('a closed account that still has something in it in the backup is open again, and the bank says which', async (bank) => {
+  const can = await bank.staff('can', 'Can Demir');
+  const [rich, cold, hold, saver, debtor, locker] = await Promise.all([['rich', 1000], ['cold', 1000], ['hold', 1000], ['saver', 1000], ['debtor', 0], ['locker', 200_000]].map(([name, money]) => bank.customer(name, money)));
+  const ids = { rich: rich.accountId, cold: await newAccount(bank, cold), hold: hold.accountId, saver: await newAccount(bank, saver, { savings: true }), debtor: debtor.accountId, locker: await newAccount(bank, locker) };
+  const spare = await newAccount(bank, rich);
+  const other = await newAccount(bank, debtor);
+  await done(act(bank, cold, `/accounts/${ids.cold}/freeze`));
+  await bank.cash('withdrawals', hold, 1000, 'W-hold');
+  bank.db.prepare("UPDATE savings_accounts SET next_month = strftime('%Y-%m', 'now', 'localtime', 'start of month', '-1 day')").run();
+  const { loanId } = await done(askLoan(bank, debtor));
+  await done(decide(bank, can, loanId));
+  await bank.transfer(debtor, { receiverId: other, amount: 1_000_000, shownBalance: 1_000_000 });
+  await bank.transfer(locker, { receiverId: ids.locker, amount: 100_000, shownBalance: 200_000 });
+  const term = (await done(lock(bank, locker, { fromId: ids.locker, shownBalance: 100_000 }))).accountId;
+  const places = restoring(bank);
+  places.then();
+  // Today nothing hangs on them any more
+  await bank.transfer(rich, { receiverId: spare, amount: 1000, shownBalance: 1000 });
+  await done(act(bank, locker, `/terms/${term}/end`, { password: PASSWORD }));
+  await bank.transfer(locker, { senderId: ids.locker, receiverId: locker.accountId, amount: 100_000, shownBalance: 100_000 });
+  bank.db.exec(`DELETE FROM frozen_accounts; UPDATE savings_accounts SET next_month = strftime('%Y-%m', 'now', 'localtime');
+    UPDATE withdrawals SET state = 'paid', decided_by = 'atm', decided_date = CURRENT_TIMESTAMP; UPDATE loans SET state = 'paid', remaining = 0`);
+  for (const [who, id] of [[rich, ids.rich], [cold, ids.cold], [hold, ids.hold], [saver, ids.saver], [debtor, ids.debtor], [locker, ids.locker]]) await closeIt(bank, who, id);
+  places.today();
+  const said = await places.go();
+  assert.deepEqual(openAgain.exec(said)?.[1].split(', ').map(Number), Object.values(ids).sort((a, b) => a - b));
+  assert.doesNotMatch(said, /Closed again/);
+  for (const id of Object.values(ids)) assert.equal(statusOf(places.file, id), 'active');
+  // The time deposit has its money again and runs. The bank closed its account, not the customer, so it is not in the list
+  assert.match(said, /Time deposits that were ended early run again, with their money in them: 1\. The customer can end them again/);
+  assert.deepEqual([read(places.file, 'SELECT state FROM term_deposits')[0].state, statusOf(places.file, term)], ['active', 'active']);
+  assert.match(await bank.tool('check', { BANK_DB: places.file }), /0 wrong/);
+  // One that came to its last day was not ended early
+  places.today();
+  run(places.file, "UPDATE term_deposits SET state = 'paid'");
+  assert.doesNotMatch(await places.go(), /ended early/);
+});
+
+// Four ATMs were added, so there are four lines to answer
+async function fourLines(bank) {
+  const zeynep = await bank.boss();
+  const [can, eve] = [await bank.staff('can', 'Can Demir'), await bank.staff('eve', 'Eve Ak')];
+  for (const place of ['Ulus', 'Kizilay', 'Bahce', 'Cankaya']) await done(newAtm(bank, zeynep, { place }));
+  const lines = (await checksOf(bank, can)).toLook.filter((row) => row.what === 'ATM added').map((row) => row.id);
+  return { can, eve, lines };
+}
+const answers = (file) => read(file, 'SELECT log_id, staff_id, fine FROM staff_checks ORDER BY log_id').map((row) => Object.values(row));
+const doubts = (file) => read(file, 'SELECT log_id, staff_id FROM staff_doubts ORDER BY log_id').map((row) => Object.values(row));
+
+for (const version of [22, 23, 24]) {
+  attack(`"not right" is not lost by going back to a backup of version ${version}, and "right" is asked again`, async (bank) => {
+    const { can, eve, lines: [first, second, third, fourth] } = await fourLines(bank);
+    await done(answerCheck(bank, can, first, true));
+    const places = restoring(bank);
+    writeAsVersion(bank, places.backup, version);
+    await done(answerCheck(bank, eve, first, false)); // a doubt about a "right" of before
+    await done(answerCheck(bank, can, second, false));
+    await done(answerCheck(bank, can, third, true)); // only a "right"
+    await done(answerCheck(bank, can, fourth, true));
+    await done(answerCheck(bank, eve, fourth, false));
+    places.today();
+    const said = await places.go();
+    const [canId, eveId] = [idOf(bank, 'can'), idOf(bank, 'eve')];
+    const [kept, lost, actions] = { 22: [0, 3, 6], 23: [2, 1, 3], 24: [3, 0, 2] }[version];
+    if (kept > 0) assert.match(said, new RegExp(`What somebody said is not right stays not right: ${kept}\\r?\\n`));
+    else assert.doesNotMatch(said, /stays not right/);
+    if (lost > 0) assert.match(said, new RegExp(`this backup can't remember it: ${lost}\\. Look at "Check each other" in the bank of before`));
+    else assert.doesNotMatch(said, /can't remember it/);
+    assert.match(said, new RegExp(`${actions} things the staff did are only in the bank of before`));
+    if (version >= 23) assert.deepEqual(answers(places.file).filter(([id]) => id >= first), [[first, canId, 1], [second, canId, 0], [fourth, eveId, 0]]);
+    if (version === 24) assert.deepEqual(doubts(places.file), [[first, eveId]]);
+  });
+}
+
+attack('"not right" from somebody or about a line the backup does not know is counted as lost, and nothing is said twice', async (bank) => {
+  const { can, lines: [first, second] } = await fourLines(bank);
+  await done(answerCheck(bank, can, second, false));
+  const places = restoring(bank);
+  places.then();
+  const yeni = await bank.staff('yeni', 'Yeni Kisi');
+  await done(answerCheck(bank, yeni, first, false));
+  places.today();
+  const said = await places.go();
+  assert.match(said, /can't remember it: 1\./);
+  assert.doesNotMatch(said, /stays not right/);
+  assert.deepEqual(answers(places.file).map(([id]) => id), [second]);
+  // The same number, but another line
+  places.today();
+  run(places.file, `DROP TRIGGER staff_log_no_update; UPDATE staff_log SET created_date = '2000-01-01' WHERE id = ${first}`);
+  assert.doesNotMatch(await places.go(), /not right/);
+});
+
+attack('the line in the staff log has at most 200 letters, and no number in it is cut', async (bank) => {
+  await bank.staff('can', 'Can Demir');
+  const ali = await bank.customer('ali', 1000);
+  const places = restoring(bank);
+  places.then();
+  await bank.cash('deposits', ali, 100);
+  await bank.tool('staff', 'close', 'can');
+  places.today();
+  // The lost movement still fits, the staff member who left does not
+  const code = `import { keepLockedOut } from ${JSON.stringify(pathToFileURL(join(root, 'tools', 'restore-safety.mjs')).href)};
+    keepLockedOut(${JSON.stringify(places.backup)}, ${JSON.stringify(places.file)}, 'bank-' + 'x'.repeat(160) + '.db');`;
+  const [exitCode] = await once(spawn(process.execPath, ['--input-type=module', '-e', code]), 'close');
+  assert.equal(exitCode, 0);
+  const [{ detail }] = read(places.backup, "SELECT detail FROM staff_log WHERE what = 'bank restored'");
+  assert.equal(detail, `bank-${'x'.repeat(160)}.db: 1 movements lost`);
+});
