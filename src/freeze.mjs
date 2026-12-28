@@ -18,6 +18,12 @@ export async function freeze(accountId) {
   });
 }
 
+// Everything of one customer at once ("This wasn't me", reports.mjs). Use it inside change(). A time deposit is locked anyway
+export function freezeAll(userId) {
+  db.prepare(`INSERT OR IGNORE INTO frozen_accounts (account_id)
+    SELECT id FROM accounts WHERE user_id = ? AND status = 'active' AND id NOT IN (SELECT account_id FROM term_deposits)`).run(userId);
+}
+
 // The server asks for the password first, see server.mjs
 export async function unfreeze(userId, accountId) {
   await change(() => {

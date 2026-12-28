@@ -1115,7 +1115,7 @@ attack('two Ali Yılmaz: Ayşe sees only the name, the staff sees which one it w
   // The customer: names only, no numbers of other people
   const { rows } = (await bank.send('GET', `/accounts/${ayse.accountId}/history`, { token: ayse.token })).body;
   assert.deepEqual(rows.map((row) => [row.type, row.name, row.amount]), [['sent', 'Ali Yılmaz', 50], ['received', 'Ali Yılmaz', 200], ['received', 'Ali Yılmaz', 100]]);
-  for (const row of rows) assert.deepEqual(Object.keys(row), ['type', 'name', 'amount', 'balance', 'date', 'state', 'note', 'ref', 'category', 'back']);
+  for (const row of rows) assert.deepEqual(Object.keys(row), ['type', 'name', 'amount', 'balance', 'date', 'state', 'note', 'ref', 'category', 'back', 'report']);
   assert.doesNotMatch(JSON.stringify(rows), /ali1|ali2/);
 
   // The staff: who is who
@@ -1457,14 +1457,14 @@ attack('building the bank on a new computer never touches a bank that is already
   // An old bank is reported, not deleted
   bank.db.exec('PRAGMA user_version = 7');
   const old = await bank.tool('check-setup').then(() => undefined, (error) => error);
-  assert.match(old.stdout, /NO {4}the bank has old tables \(version 7, needs 27\)[\s\S]*reset-db\.bat/);
+  assert.match(old.stdout, /NO {4}the bank has old tables \(version 7, needs 28\)[\s\S]*reset-db\.bat/);
   assert.equal(bank.balance(ali), 1000);
 });
 
 attack('a new bank is built with Node alone, with every table of schema.sql', async (bank) => {
   const fresh = join(bank.dir, 'fresh.db');
   const made = await bank.tool('build-db', '--if-missing', { BANK_DB: fresh });
-  assert.match(made, /An empty bank was built \(tables version 27\)/);
+  assert.match(made, /An empty bank was built \(tables version 28\)/);
   const tables = (file) => {
     const db = new DatabaseSync(file, { readOnly: true });
     const rows = db.prepare("SELECT type, name, sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY name").all().map((row) => ({ ...row }));
@@ -1861,9 +1861,9 @@ attack('an old bank gets the new tables: nothing is lost, and there is a backup'
   assert.equal(before[0].length, 2);
   db.close();
   const check = await refusal(bank.tool('check-setup', { BANK_DB: file }));
-  assert.match(check.stdout, /old tables \(version 8, needs 27\)[\s\S]*nothing is lost/);
+  assert.match(check.stdout, /old tables \(version 8, needs 28\)[\s\S]*nothing is lost/);
 
-  assert.match(await bank.tool('upgrade-db', { BANK_DB: file }), /Upgraded to version 27/);
+  assert.match(await bank.tool('upgrade-db', { BANK_DB: file }), /Upgraded to version 28/);
   const after = new DatabaseSync(file, { readOnly: true });
   assert.deepEqual(contents(after), before);
   assert.deepEqual(shape(after), shape(bank.db), 'an upgraded bank is not the same as a new one');
@@ -7059,7 +7059,7 @@ async function fourLines(bank) {
 const answers = (file) => read(file, 'SELECT log_id, staff_id, fine FROM staff_checks ORDER BY log_id').map((row) => Object.values(row));
 const doubts = (file) => read(file, 'SELECT log_id, staff_id FROM staff_doubts ORDER BY log_id').map((row) => Object.values(row));
 
-for (const version of [22, 23, 24, 25, 26, 27]) {
+for (const version of [22, 23, 24, 25, 26, 27, 28]) {
   attack(`"not right" is not lost by going back to a backup of version ${version}, and "right" is asked again`, async (bank) => {
     const { can, eve, lines: [first, second, third, fourth] } = await fourLines(bank);
     await done(answerCheck(bank, can, first, true));
@@ -7073,7 +7073,7 @@ for (const version of [22, 23, 24, 25, 26, 27]) {
     places.today();
     const said = await places.go();
     const [canId, eveId] = [idOf(bank, 'can'), idOf(bank, 'eve')];
-    const [kept, lost, actions] = { 22: [0, 3, 6], 23: [2, 1, 3], 24: [3, 0, 2], 25: [3, 0, 2], 26: [3, 0, 2], 27: [3, 0, 2] }[version];
+    const [kept, lost, actions] = { 22: [0, 3, 6], 23: [2, 1, 3], 24: [3, 0, 2], 25: [3, 0, 2], 26: [3, 0, 2], 27: [3, 0, 2], 28: [3, 0, 2] }[version];
     if (kept > 0) assert.match(said, new RegExp(`What somebody said is not right stays not right: ${kept}\\r?\\n`));
     else assert.doesNotMatch(said, /stays not right/);
     if (lost > 0) assert.match(said, new RegExp(`this backup can't remember it: ${lost}\\. Look at "Check each other" in the bank of before`));
@@ -7270,7 +7270,7 @@ attack('old counts come into the safe with the upgrade: never below 0, no old ba
   add('TRY', 100, 40); add('TRY', 40, 540); add('USD', 0, 70); add('TRY', 540, 540); add('TRY', 540, 0); add('USD', 70, 90); add('EUR', 30, 10);
   db.exec(`INSERT INTO nights (day, up_to, checked, wrong, seal) VALUES ('2026-12-01', 0, 0, 0, '${'a'.repeat(64)}'); INSERT INTO night_logs VALUES ('2026-12-01', 'atm_counts', 7, '${'b'.repeat(64)}')`);
   db.close();
-  assert.match(await bank.tool('upgrade-db', { BANK_DB: file }), /Upgraded to version 27/);
+  assert.match(await bank.tool('upgrade-db', { BANK_DB: file }), /Upgraded to version 28/);
   const after = new DatabaseSync(file);
   assert.deepEqual(safeRows(after).slice(0, 2).sort(), [['TRY', 'own money', null, null, 440, null], ['USD', 'own money', null, null, 90, null]]);
   assert.deepEqual(safeRows(after).slice(2), [
@@ -7505,4 +7505,143 @@ attack('asking back has the limits of every request, and paying back needs the p
   bank.db.exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 9)
     INSERT INTO money_requests (user_id, request_id, receiver_account_id, payer_account_id, reaches, amount) SELECT (SELECT user_id FROM accounts WHERE id = ${ali.accountId}), 'n' || i, ${ali.accountId}, 900 + i, 0, 1 FROM n`);
   assert.match((await askBack(bank, ali, next)).body.error, /at most 10 times/);
+});
+
+// ---------- Case 86: "This wasn't me" ----------
+
+const reportIt = (bank, who, ref, accountId = who.accountId) => act(bank, who, `/accounts/${accountId}/report`, { ref });
+const reportsOf = async (bank, staff) => done(await get(bank, '/staff/reports', staff.token));
+const answerTo = (bank, staff, id, answer, password = staff.password) => bank.send('POST', `/staff/reports/${id}`, { token: staff.token, body: { answer, password } });
+const frozenOf = (bank) => bank.db.prepare('SELECT account_id AS id FROM frozen_accounts ORDER BY account_id').all().map((row) => row.id);
+
+attack('"This wasn\'t me" freezes everything, logs the others out and tells the staff, all at once and only once', async (bank) => {
+  const can = await bank.staff('can', 'Can Demir');
+  const ali = await bank.customer('ali', 1_000_000);
+  const ayse = await bank.customer('ayse', 500);
+  const second = (await done(await act(bank, ali, '/accounts', { currency: 'USD' }))).accountId;
+  const term = (await done(await lock(bank, ali))).accountId;
+  const thief = { ...ali, token: (await bank.login('ali', PASSWORD)).body.token };
+  const taken = await payTo(bank, thief, ayse, 5000);
+  await done(await bank.cash('withdrawals', thief, 700));
+  const rows = await historyOf(bank, ali);
+  assert.deepEqual(rows.map((row) => [row.type, row.report?.state ?? null]), [['withdrawal', 'can'], ['sent', 'can'], ['sent', null], ['deposit', null], ['deposit', null]]);
+  assert.equal(rows[1].report.ref, `sent:${taken}`);
+  assert.deepEqual(frozenOf(bank), []);
+
+  const answers = await many(12, () => reportIt(bank, ali, rows[1].report.ref));
+  assert.ok(answers.every((one) => one.status === 201), JSON.stringify(answers[0].body));
+  assert.equal(bank.db.prepare('SELECT COUNT(*) AS n FROM payment_reports').get().n, 1);
+  assert.deepEqual(frozenOf(bank), [ali.accountId, second], 'the time deposit is locked anyway');
+  assert.equal((await get(bank, '/accounts', thief.token)).status, 401, 'the thief is out');
+  assert.equal((await get(bank, '/accounts', ali.token)).status, 200);
+  assert.match((await bank.transfer(ali, { receiverId: ayse.accountId, amount: 1, shownBalance: bank.balance(ali) })).body.error, /frozen/);
+  assert.equal((await news(bank, ali)).rows.filter((row) => row.type === 'reported').length, 1);
+  assert.equal(bank.balance(ayse), 5500, 'no money moves by itself');
+  assert.ok((await news(bank, ayse)).rows.every((row) => row.type === 'received'), 'the receiver hears nothing');
+  assert.equal((await done(await get(bank, '/staff/overview', can.token))).reports, 1);
+
+  // Unfrozen on purpose: the same report again freezes nothing
+  await done(await act(bank, ali, `/accounts/${ali.accountId}/unfreeze`, { password: PASSWORD }));
+  await done(await reportIt(bank, ali, rows[1].report.ref));
+  assert.deepEqual(frozenOf(bank), [second]);
+  await done(await reportIt(bank, ali, rows[0].report.ref));
+  assert.deepEqual(frozenOf(bank), [ali.accountId, second]);
+  assert.deepEqual((await historyOf(bank, ali)).slice(0, 2).map((row) => row.report.state), ['reported', 'reported']);
+  assert.throws(() => bank.db.exec('DELETE FROM payment_reports'), /never deleted/);
+  assert.ok(term > second);
+});
+
+attack('only my own payment to somebody else or my own cash can be reported, for 90 days and 10 a day', async (bank) => {
+  const ali = await bank.customer('ali', 100_000);
+  const ayse = await bank.customer('ayse', 500);
+  const second = (await done(await act(bank, ali, '/accounts', { currency: 'TRY' }))).accountId;
+  const own = randomUUID();
+  await done(await bank.transfer(ali, { receiverId: second, amount: 100, shownBalance: 100_000, requestId: own }));
+  const ref = `sent:${await payTo(bank, ali, ayse, 100)}`;
+  const WRONG = [400, "this payment can't be reported"];
+  const deposit = bank.db.prepare("SELECT atm_id, request_id FROM entries WHERE type = 'deposit' AND account_id = ?").get(ali.accountId);
+  for (const wrong of [`sent:${own}`, `cash:${deposit.atm_id}:${deposit.request_id}`, 'sent:', undefined, 5, null, "' OR 1=1 --"]) assert.deepEqual(await said(reportIt(bank, ali, wrong)), WRONG, String(wrong));
+  // The receiver has no button and can't freeze the sender, and a stranger neither
+  assert.equal((await historyOf(bank, ayse))[0].report, null);
+  assert.deepEqual(await said(reportIt(bank, ayse, ref)), WRONG);
+  assert.deepEqual(await said(reportIt(bank, ayse, ref, ali.accountId)), [400, 'account not found']);
+  assert.equal((await bank.send('POST', `/accounts/${ali.accountId}/report`, { body: { ref } })).status, 401);
+  // A jammed withdrawal: the money is back
+  await done(await bank.cash('withdrawals', ayse, 100));
+  bank.db.exec("UPDATE withdrawals SET state = 'jammed', decided_by = 'staff', decided_date = CURRENT_TIMESTAMP");
+  assert.equal((await historyOf(bank, ayse))[0].report, null);
+  assert.deepEqual(frozenOf(bank), []);
+  const age = (days) => bank.db.exec(`DROP TRIGGER IF EXISTS transfers_no_update; UPDATE transfers SET created_date = strftime('%Y-%m-%d %H:%M:%f', 'now', '-${days} days', '+1 minute')`);
+  age(91);
+  assert.deepEqual([await said(reportIt(bank, ali, ref)), (await historyOf(bank, ali))[0].report], [[400, 'a payment can be reported for 90 days, please go to the bank'], null]);
+  age(90);
+  bank.db.exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 10) INSERT INTO payment_reports (number, user_id) SELECT 1000 + i, (SELECT user_id FROM accounts WHERE id = ${ali.accountId}) FROM n`);
+  assert.match((await reportIt(bank, ali, ref)).body.error, /at most 10 payments in 24 hours/);
+  bank.db.exec("DROP TRIGGER payment_reports_no_delete; DELETE FROM payment_reports WHERE id = 1");
+  await done(await reportIt(bank, ali, ref));
+});
+
+attack('the staff answers a report once, never whoever gave the customer a password, and only what is true', async (bank) => {
+  const can = await bank.staff('can', 'Can Demir');
+  const eve = await bank.staff('eve', 'Eve Ak');
+  const ali = await bank.customer('ali', 1_000_000);
+  const mehmet = await bank.customer('mehmet', 1000);
+  const ayse = await bank.customer('ayse', 500);
+  const small = await payTo(bank, ali, ayse, 100);
+  const big = await payTo(bank, ali, ayse, 200_000, { password: PASSWORD });
+  const other = await payTo(bank, mehmet, ayse, 100);
+  await done(await bank.cash('withdrawals', ali, 300));
+  const cash = (await historyOf(bank, ali))[0].report.ref;
+  for (const ref of [small, big]) await done(await reportIt(bank, ali, `sent:${ref}`));
+  await done(await reportIt(bank, ali, cash));
+  await done(await reportIt(bank, mehmet, `sent:${other}`));
+  const aliId = idOf(bank, 'ali');
+  bank.db.prepare('INSERT INTO password_resets (user_id, staff_id, changed) VALUES (?, ?, 1)').run(aliId, idOf(bank, 'eve'));
+
+  const looks = () => bank.db.prepare("SELECT COUNT(*) AS n FROM staff_log WHERE what = 'looked' AND detail LIKE 'reported payment %'").get().n;
+  const { open, answered } = await reportsOf(bank, can);
+  await reportsOf(bank, can);
+  assert.equal(looks(), 4, 'reading the list is written down');
+  assert.deepEqual([open.map((row) => [row.name, row.amount, row.type, row.approved, row.others, row.passwordFrom, row.toAccount, row.atm, row.mayAnswer]), answered], [[
+    ['Test Customer', 100, 'sent', false, 1, 'Eve Ak', ayse.accountId, null, true], ['Test Customer', 200_000, 'sent', true, 1, 'Eve Ak', ayse.accountId, null, true],
+    ['Test Customer', 300, 'withdrawal', false, 0, 'Eve Ak', null, bank.atm.id, true], ['Test Customer', 100, 'sent', false, 1, null, ayse.accountId, null, true]], []]);
+  assert.deepEqual((await reportsOf(bank, eve)).open.map((row) => row.mayAnswer), [false, false, false, true]);
+
+  assert.equal((await answerTo(bank, eve, open[0].id, 'come')).status, 403);
+  assert.equal((await answerTo(bank, can, open[0].id, 'come', 'wrong')).status, 403);
+  assert.equal((await answerTo(bank, ali, open[0].id, 'come', PASSWORD)).status, 403);
+  assert.match((await answerTo(bank, can, open[0].id, 'yours')).body.error, /nobody typed the password/);
+  for (const wrong of ['no', undefined, null]) assert.equal((await answerTo(bank, can, open[0].id, wrong)).status, 400);
+  assert.equal((await answerTo(bank, can, 99, 'come')).status, 400);
+  const both = await many(2, () => answerTo(bank, can, open[0].id, 'come')); // more at once look like somebody who tries passwords
+  assert.deepEqual(both.map((one) => one.status).sort(), [200, 409]);
+  await done(await answerTo(bank, can, open[1].id, 'yours'));
+  assert.deepEqual((await news(bank, ali)).rows.slice(0, 2).map((row) => [row.type, row.amount, row.name]), [['report yours', 200_000, null], ['report come', 100, null]]);
+  assert.deepEqual((await historyOf(bank, ali)).slice(0, 3).map((row) => row.report.state), ['reported', 'yours', 'come']);
+  const after = await reportsOf(bank, can);
+  assert.deepEqual([after.open.length, after.answered.map((row) => [row.answer, row.answeredBy])], [2, [['yours', 'Can Demir'], ['come', 'Can Demir']]]);
+  assert.equal((await done(await get(bank, '/staff/overview', can.token))).reports, 2);
+  assert.equal((await checksOf(bank, eve)).toLook.filter((row) => row.what === 'report answered').length, 2, 'the others look at the answers');
+  // Nothing that a customer can read says that somebody else reported something, or that there is an investigation
+  for (const who of [ali, ayse, mehmet]) {
+    for (const path of ['/accounts', '/overview', '/notifications', `/accounts/${who.accountId}/history`, '/me', '/requests', '/messages']) {
+      const text = JSON.stringify((await get(bank, path, who.token)).body);
+      assert.doesNotMatch(text, /investigat|others|Can Demir|Eve/i, path);
+      if (who === ayse) assert.doesNotMatch(text, /reported|"come"|"yours"/, path);
+    }
+  }
+});
+
+attack('going back to a backup says how many reported payments it does not know', async (bank) => {
+  await bank.staff('can', 'Can Demir');
+  const ali = await bank.customer('ali', 1000);
+  const ayse = await bank.customer('ayse', 500);
+  const ref = `sent:${await payTo(bank, ali, ayse, 100)}`;
+  const places = restoring(bank);
+  writeAsVersion(bank, places.backup, 27);
+  await done(await reportIt(bank, ali, ref));
+  places.today();
+  const text = await places.go();
+  assert.match(text, /Customers reported payments they did not make, and this backup doesn't know it: 1\. Look at "Reported payments" in the bank of before/);
+  assert.match(text, /Frozen again: account/);
 });

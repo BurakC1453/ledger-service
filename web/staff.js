@@ -31,6 +31,7 @@ async function showOverview() {
       work('Check each other', bank.toLook, 'checks', 'checks-part'),
       work('Messages', bank.messages, 'messages'),
       work('Loans', bank.loans, 'loans'),
+      work('Reported payments', bank.reports, 'investigations', 'reports-part'),
       work('Open investigations', bank.investigations, 'investigations'),
       nightTile(bank.night));
     const tile = (label, value, note) => el('div', { class: 'tile' }, el('div', { class: 'label' }, label), el('div', { class: 'value' }, value), el('div', { class: 'note plain' }, note));
@@ -339,7 +340,7 @@ async function newPassword(account) {
 }
 
 const DID = { 'money on hold': 'Money on hold', 'investigation closed': 'Closed an investigation', 'ATM added': 'Added an ATM', 'ATM closed': 'Closed an ATM', 'ATM new key': 'Gave an ATM a new key', 'ATM counted': 'Counted an ATM', 'bag counted': 'Counted a bag', 'own money': 'Own money of the bank', 'staff added': 'New staff member',
-  'staff closed': 'Staff member left', 'password given': 'Gave a new password', 'exchange rate': 'Set an exchange rate', 'exchange stopped': 'Stopped exchanging', loan: 'Decided a loan', 'company added': 'Put a company on the list', 'company ended': 'Took a company off the list', message: 'Answered a message', 'alarm answered': 'Answered a mistake', looked: 'Looked at', 'day confirmed': 'Said that the day is right', 'boss made': 'Became a boss', 'boss ended': 'Is no boss any more', 'bank restored': 'Went back to a backup' };
+  'staff closed': 'Staff member left', 'password given': 'Gave a new password', 'exchange rate': 'Set an exchange rate', 'exchange stopped': 'Stopped exchanging', loan: 'Decided a loan', 'company added': 'Put a company on the list', 'company ended': 'Took a company off the list', message: 'Answered a message', 'alarm answered': 'Answered a mistake', looked: 'Looked at', 'day confirmed': 'Said that the day is right', 'report answered': 'Answered a reported payment', 'boss made': 'Became a boss', 'boss ended': 'Is no boss any more', 'bank restored': 'Went back to a backup' };
 
 async function showLog(before) {
   try {
@@ -613,8 +614,36 @@ async function decide(withdrawal, result) {
 
 // ---------- Investigations ----------
 
+// "This wasn't me": payments that customers say somebody else made
+const ANSWERS = { come: 'Please come to the bank with your ID card. We look at it together.', yours: 'We looked at it. This payment was made with your login and your password.' };
+function showReports({ open, answered }) {
+  const columns = [
+    ['Customer', (r) => person(r.name, `user ${r.userId}`, r.username)],
+    ['Payment', (r) => el('span', {}, el('strong', { class: 'amount' }, amountText(r.amount, r.currency)), el('span', { class: 'sub' }, `${when(r.date)} · from No. ${r.accountId}${r.approved ? ' · with the password' : ' · no password was asked'}`))],
+    ['To', (r) => (r.toAccount === null ? el('span', {}, `ATM ${r.atm}`, el('span', { class: 'sub' }, r.place)) : person(r.toName, `user ${r.toUser}`, `No. ${r.toAccount}`))],
+    ['Look at', (r) => el('span', {}, r.others > 0 ? el('span', { class: 'badge bad' }, `${r.others} other ${r.others === 1 ? 'customer' : 'customers'} reported this receiver`) : '',
+      r.passwordFrom ? el('span', { class: 'sub' }, `${r.passwordFrom} gave a new password on ${when(r.passwordDate)}`) : '')],
+  ];
+  document.getElementById('report-list').replaceChildren(table(open, [...columns,
+    ['', (r) => (r.mayAnswer ? el('div', { class: 'buttons right' }, el('button', { type: 'button', class: 'small', onclick: () => answerReport(r, 'come') }, 'Come to the bank'),
+      r.approved ? el('button', { type: 'button', class: 'small', onclick: () => answerReport(r, 'yours') }, 'It was their password') : '')
+      : el('span', { class: 'muted' }, 'You gave this customer a new password, somebody else has to answer')), 'end'],
+  ], 'Nobody reported a payment.'), ...(answered.length === 0 ? [] : [el('h2', {}, 'Answered'), table(answered, [...columns, ['Answer', (r) => el('span', {}, ANSWERS[r.answer], el('span', { class: 'sub' }, `${r.answeredBy}, ${when(r.answered)}`))]])]));
+}
+
+async function answerReport(row, answer) {
+  const password = await askPassword(`${row.name} will read: "${ANSWERS[answer]}"`, 'Send the answer');
+  if (password === null) return;
+  const problem = await ask('POST', `/staff/reports/${row.id}`, { answer, password }).then(() => undefined, (error) => error.message);
+  await showInvestigations();
+  say(messageOf('investigations'), problem ?? 'The answer is sent.', problem ? 'bad' : 'good');
+}
+
 async function showInvestigations() {
+  const card = wantedCard;
+  wantedCard = undefined;
   try {
+    showReports(await ask('GET', '/staff/reports'));
     const open = await ask('GET', '/staff/investigations');
     document.getElementById('investigation-list').replaceChildren(table(open, [
       ['No.', (i) => el('strong', {}, i.id)],
@@ -626,6 +655,7 @@ async function showInvestigations() {
       ['', () => stateBadge('open')],
       ['', (i) => (i.mayClose ? el('button', { type: 'button', class: 'small', onclick: () => finish(i) }, 'Done') : el('span', { class: 'muted' }, `You set up this ATM, somebody else has to close this. On the server: npm run investigate done ${i.id}`)), 'end'],
     ], 'No open investigations.'));
+    if (card !== undefined) jumpTo(card);
   } catch (error) {
     say(messageOf('investigations'), error.message);
   }

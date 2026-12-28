@@ -1,6 +1,7 @@
 import { BankError } from './bank-error.mjs';
 import { db } from './db.mjs';
 import { backState } from './payment-returns.mjs';
+import { reportOf } from './reports.mjs';
 
 const PAGE_SIZE = 20;
 
@@ -12,7 +13,7 @@ const PAGE_SIZE = 20;
 // also sees the other person's user and account number, and the ATM.
 // ref and category: only for money I sent to others, so I can say what it was for (spending.mjs). ref is the
 // receipt number my own phone made; our own numbers would tell how busy the bank is.
-// back: can I ask for this payment back, or what became of it (payment-returns.mjs)
+// back: can I ask for this payment back, or what became of it (payment-returns.mjs). report: the same for "This wasn't me" (reports.mjs)
 export function accountHistory(accountId, bookmark, forStaff = false) {
   if (bookmark !== undefined && (typeof bookmark !== 'string' || !/^[0-9]{1,15}$/.test(bookmark))) {
     throw new BankError('this bookmark is not valid');
@@ -25,7 +26,7 @@ export function accountHistory(accountId, bookmark, forStaff = false) {
   return {
     rows: shown.map(({ number, type, name, amount, balance, date, state, otherUser, otherAccount, atm, note, ref, category }) => (forStaff
       ? { number, type, name, otherUser, otherAccount, atm, amount, balance, date, state, note }
-      : { type, name, amount, balance, date, state, note, ref, category, back: backState(accountId, ref) })),
+      : { type, name, amount, balance, date, state, note, ref, category, back: backState(accountId, ref), report: reportOf(accountId, number) })),
     next: rows.length > PAGE_SIZE ? String(shown.at(-1).number) : null,
   };
 }

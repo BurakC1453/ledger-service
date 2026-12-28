@@ -11,7 +11,7 @@ PRAGMA foreign_keys = ON;
 
 -- Make this number 1 higher when the tables change (also in src/db.mjs, tools/check-setup.mjs and
 -- tools/upgrade-db.mjs), and put the change into db/upgrades/<number>.sql too, so an old bank can be upgraded
-PRAGMA user_version = 27;
+PRAGMA user_version = 28;
 
 -- Tables needed (full list of rules: README, "Golden rules"):
 --   users       username (unique, ignoring case), password hash, name (what others see),
@@ -53,6 +53,7 @@ PRAGMA user_version = 27;
 --   safe_moves: the same (version 25)
 --   clock_checks: the same (version 26)
 --   payment_returns: the same (version 27)
+--   payment_reports, report_answers: the same (version 28)
 --   number (transfers, entries, interest, exchanges and loan_moves): which movement of the whole bank it was, one line for all five.
 --               Two movements can have the same time, but never the same number
 --
@@ -800,3 +801,28 @@ CREATE TABLE payment_returns
 );
 CREATE TRIGGER payment_returns_no_update BEFORE UPDATE ON payment_returns BEGIN SELECT RAISE(ABORT, 'logs are never changed'); END;
 CREATE TRIGGER payment_returns_no_delete BEFORE DELETE ON payment_returns BEGIN SELECT RAISE(ABORT, 'logs are never deleted'); END;
+
+-- ---------- Version 28: "This wasn't me" (the same as db/upgrades/28.sql) ----------
+
+-- payment_reports: a customer says that somebody else made this payment. number: the movement in the log of the whole bank (transfers or entries)
+CREATE TABLE payment_reports
+(
+    id INTEGER PRIMARY KEY,
+    number INTEGER NOT NULL UNIQUE,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    created_date TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now'))
+);
+CREATE INDEX payment_reports_user ON payment_reports (user_id, created_date);
+CREATE TRIGGER payment_reports_no_update BEFORE UPDATE ON payment_reports BEGIN SELECT RAISE(ABORT, 'logs are never changed'); END;
+CREATE TRIGGER payment_reports_no_delete BEFORE DELETE ON payment_reports BEGIN SELECT RAISE(ABORT, 'logs are never deleted'); END;
+
+-- report_answers: come = come to the bank, yours = it was made with your password. One answer, and it stays
+CREATE TABLE report_answers
+(
+    report_id INTEGER PRIMARY KEY NOT NULL REFERENCES payment_reports(id),
+    staff_id INTEGER NOT NULL REFERENCES users(id),
+    answer TEXT NOT NULL CHECK (answer IN ('come', 'yours')),
+    created_date TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TRIGGER report_answers_no_update BEFORE UPDATE ON report_answers BEGIN SELECT RAISE(ABORT, 'logs are never changed'); END;
+CREATE TRIGGER report_answers_no_delete BEFORE DELETE ON report_answers BEGIN SELECT RAISE(ABORT, 'logs are never deleted'); END;

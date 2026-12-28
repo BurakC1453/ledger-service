@@ -145,6 +145,7 @@ function compare(copy, today, backupName, instead) {
   const rates = stopOldRates(copy, today);
   const lost = onlyToday(copy, today);
   const actions = actionsOnlyToday(copy, today);
+  const reports = reportsOnlyToday(copy, today);
   const where = instead ?? 'the bank of before';
   if (instead !== undefined) log(copy, `${backupName}: compared with ${instead}, not with the bank of today`);
   log(copy, inOneLine(backupName, [
@@ -175,6 +176,7 @@ function compare(copy, today, backupName, instead) {
       ? `Exchanging ${currency} is stopped, the rate in the backup is not the one of today. A boss sets the new one, or: npm run rate set ${currency} <buy> <sell> <username>`
       : `The backup has an old rate for ${currency}. Set the new one before somebody uses it`)),
     lost > 0 && `${lost} ${lost === 1 ? 'movement is' : 'movements are'} only in ${where}.`,
+    reports > 0 && `Customers reported payments they did not make, and this backup doesn't know it: ${reports}. Look at "Reported payments" in ${where}`,
     actions > 0 && `${actions} ${actions === 1 ? 'thing' : 'things'} the staff did ${actions === 1 ? 'is' : 'are'} only in ${where}.`,
     instead !== undefined && 'Somebody who was locked out after that backup may be back: look at the ATMs and the staff before you open the bank.',
   ].filter(Boolean);
@@ -400,6 +402,11 @@ function actionsOnlyToday(copy, today) {
 }
 
 // How many movements of money the bank of today has and the backup doesn't
+function reportsOnlyToday(copy, today) {
+  const known = new Set(rows(copy, 'payment_reports').map((row) => `${row.number} ${row.created_date}`));
+  return rows(today, 'payment_reports').filter((row) => !known.has(`${row.number} ${row.created_date}`)).length;
+}
+
 function onlyToday(copy, today) {
   let count = 0;
   for (const table of ['entries', 'transfers', 'interest', 'exchanges', 'loan_moves']) {

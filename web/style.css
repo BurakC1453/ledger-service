@@ -448,8 +448,8 @@ form.inline { align-items: flex-end; }
   .table-box.moves td[data-label="State"] { order: 7; }
   .table-box.moves td[data-label="Category"] { order: 5; grid-column: 2; text-align: right; }
   .table-box.moves td[data-label="#"] { display: none; }
-  .table-box.moves td[data-label=""] { order: 8; }
-  .table-box.moves td[data-label=""]:empty { display: none; }
+  .table-box.moves td[data-label=""] { order: 8; grid-column: 1 / -1; }
+  .table-box.moves td[data-label=""]:is(:empty, :has(.buttons:empty)) { display: none; }
 
   body.login-page { align-items: flex-start; }
   .login-card { flex: 1 1 auto; width: 100%; min-height: 100vh; min-height: 100dvh; padding: calc(2.5rem + env(safe-area-inset-top)) 1.25rem 2rem; border: 0; border-radius: 0; box-shadow: none; }

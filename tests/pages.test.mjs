@@ -482,3 +482,31 @@ pageTest('a payment is asked back in the history, and the other one keeps it', a
   assert.deepEqual(other.errors(), []);
   await other.close();
 });
+
+pageTest('"This wasn\'t me" says first what happens, and the staff answers it', async (bank, page) => {
+  const can = await bank.staff('can', 'Can Demir');
+  const ali = await bank.customer('ali', 1000);
+  const ayse = await bank.customer('ayse', 500);
+  await bank.transfer(ali, { receiverId: ayse.accountId, amount: 300, shownBalance: 1000 });
+  await logIn(page, 'ali', PASSWORD);
+  await page.until("location.pathname !== '/'");
+  await page.run("location.hash = '#/accounts'");
+  await page.press('History');
+  await page.press("This wasn't me");
+  await page.until("document.querySelector('dialog')?.innerText.includes('All your accounts are frozen at once') && document.querySelector('dialog').innerText.includes('does not take money back by itself')");
+  assert.equal(bank.db.prepare('SELECT COUNT(*) AS n FROM frozen_accounts').get().n, 0);
+  await page.press("It wasn't me", 'dialog');
+  await page.until("document.querySelector('#details').innerText.includes('the bank looks at it') && document.querySelector('#account-list').innerText.toLowerCase().includes('frozen')");
+  const staff = await openPage(bank.url);
+  await logIn(staff, 'can', can.password);
+  await staff.until("document.querySelector('#work')?.innerText.toLowerCase().includes('reported payments')");
+  await staff.run("[...document.querySelectorAll('#work button')].find((b) => b.innerText.toLowerCase().includes('reported payments')).click()");
+  await staff.press('Come to the bank', '#report-list');
+  await staff.type('dialog input', can.password);
+  await staff.press('Send the answer', 'dialog');
+  await staff.until("document.querySelector('#report-list').innerText.includes('Nobody reported a payment.') && document.querySelector('#report-list').innerText.includes('Can Demir')");
+  assert.deepEqual(staff.errors(), []);
+  await staff.close();
+  await page.run("location.hash = '#/news'");
+  await page.until("document.body.innerText.includes('please come to the bank with your ID card')");
+});

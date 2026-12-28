@@ -29,6 +29,7 @@ import { askLoan, cancelLoan, decideLoan, listLoans, payLoans, payOff, plan, sta
 import { limitTries, login } from './login.mjs';
 import { answer, conversation, conversations, writeToBank } from './messages.mjs';
 import { askBack } from './payment-returns.mjs';
+import { answerReport, listReports, report } from './reports.mjs';
 import { askForMoney, cancelRequest, listRequests, payRequest, refuseRequest } from './money-requests.mjs';
 import { markSeen, notifications } from './notifications.mjs';
 import { nameAccount, openAccount, setGoal } from './open-account.mjs';
@@ -447,6 +448,15 @@ app.post('/accounts/:id/ask-back', async (req, res) => {
   checkOwner(userId, accountId);
   res.status(201).json({ id: await askBack(userId, accountId, req.body) });
 });
+// "This wasn't me": everything of mine is frozen and the other devices are logged out. ref comes from the history
+app.post('/accounts/:id/report', async (req, res) => {
+  const token = tokenFrom(req);
+  const userId = checkSession(token);
+  const accountId = numberFrom(req.params.id);
+  checkOwner(userId, accountId);
+  await report(userId, accountId, req.body.ref, token);
+  res.status(201).json({ message: 'reported' });
+});
 app.post('/requests/:id/pay', async (req, res) => {
   const { shownBalance, password } = req.body;
   const token = tokenFrom(req);
@@ -696,6 +706,17 @@ app.post('/staff/withdrawals/:id', async (req, res) => {
   // Money moves with this answer, so an open page is not enough
   await approve(staffId, tokenFrom(req), req.body.password);
   res.json({ result: await finishWithdrawal(entryId, req.body.result, 'staff', staffId) });
+});
+
+// Payments that customers say they did not make. Reading the list is written down for every customer on it
+app.get('/staff/reports', async (req, res) => {
+  res.json(await listReports(staffOnly(req)));
+});
+app.post('/staff/reports/:id', async (req, res) => {
+  const staffId = staffOnly(req);
+  await approve(staffId, tokenFrom(req), req.body.password);
+  await answerReport(staffId, numberFrom(req.params.id), req.body.answer);
+  res.json({ message: 'saved' });
 });
 
 app.get('/staff/investigations', (req, res) => {

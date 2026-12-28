@@ -6,6 +6,7 @@ import { isDamaged, isTooBig } from './damaged.mjs';
 import { atOneMoment, db } from './db.mjs';
 import { listExchangeRates } from './exchange.mjs';
 import { lastNight } from './night.mjs';
+import { waitingReports } from './reports.mjs';
 import { countFor } from './staff-checks.mjs';
 
 const DAYS = 30; // today and the 29 days before it
@@ -131,6 +132,7 @@ function wholeBank(staffId) {
     messages: count('(SELECT MAX(id) AS id FROM messages GROUP BY user_id) JOIN messages USING (id) WHERE staff_id IS NULL'),
     loans: count("loans WHERE state = 'waiting'"),
     ...moneySums(),
+    reports: waitingReports(),
     investigations: count("investigations WHERE state = 'open'"),
     days: db.prepare(`
       SELECT date(date, 'localtime') AS day, COUNT(*) AS movements FROM (
