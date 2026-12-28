@@ -116,9 +116,12 @@ or a new standing order, the bank asks for the password again. A thief with your
 | say yes to loans | | together up to 25.000 in 30 days, and not to somebody they gave a new password | more, but the password rule stays |
 | set an exchange rate | | once a day. Everybody can stop a wrong one | also the first one, and one that was stopped |
 | count the cash in an ATM | | only if somebody else set it up, with the password | the same |
+| count a bag of cash into the safe | | only if somebody else took it out of the ATM | the same |
+| see the bank's own books | | only who can't count any ATM | yes, and then they don't count |
+| answer a payment a customer reported | | yes, but not for somebody they gave a new password | the same |
 | add an ATM, or give it a new key | | | with the password |
 | companies for bills, reading everything the staff did | | | yes |
-| say if something another one did is right (four eyes) | | yes, never about their own work | the same |
+| say if something another one did is right | | yes, never about their own work | the same |
 
 There is one login page for everybody. The bank looks in its own table who you are. The browser never decides it.
 
@@ -136,13 +139,13 @@ There is one login page for everybody. The bank looks in its own table who you a
 | `tests/pages.test.mjs` | opens the pages in a real browser and uses them | you change something in `web/` |
 | `README.md` | the short version: what the bank can do and how to start it | you want an overview |
 
-About 5800 lines are the server and its commands, 3500 the pages, and 6600 the tests. The tests are the biggest part, and that's normal for a bank.
+About 6700 lines are the server and its commands, 3800 the pages, and 8400 the tests. The tests are the biggest part, and that's normal for a bank.
 
 ## 8. How we know that it works
 
 1. **Attacks.** The rules about money and logins have tests that try to break them. A test starts a small bank with made-up people, attacks it, and looks at the money afterwards. The real bank is never used.
 2. **Breaking the rules on purpose.** A test that always says "fine" is worthless. So a rule is taken out of a copy of the bank, to see if a test notices.
-   If none does, the test was too weak and gets stronger. This was done with about 700 places.
+   If none does, the test was too weak and gets stronger. This was done with about 900 places.
 3. **Using the pages (#69).** A test opens them in the browser that is already on the computer, types, clicks twice and presses Escape. It also looks if something is cut off, on eight sizes of screen.
 4. **Looking at it.** Some mistakes no test can see, for example a black QR code on a dark page. So the pages are also opened and clicked through.
 
@@ -237,6 +240,26 @@ The bank only checks how long a customer number is. Only the company knows if it
 
 **Asking for money (#27).** Asking is free, so somebody could ask account 1, 2, 3... to find out which exist. That's why a wrong number gets exactly the same answer as a right one.
 A customer can send 10 requests a day, and each ends after 14 days. Paying one follows every transfer rule.
+
+**Ask for it back (#85).** The money went to the wrong person. The bank could take it back, but then everybody could buy something and take the money back afterwards. So it only asks, and the receiver decides.
+
+| Rule | Why |
+|---|---|
+| it is a normal money request, with a line that says which payment it is about | one set of rules, not two |
+| once for each payment, also after a no | a no is a no |
+| only for 30 days, not for bills, and not for money that answered a request | two people could ask each other for ever |
+
+**"This wasn't me" (#86).** One click at a payment or a withdrawal, without a password, because every second counts.
+
+| Rule | Why |
+|---|---|
+| all accounts are frozen and all other devices are logged out, in one step | a thief can't be faster than half of it |
+| pressing it again freezes nothing | maybe the customer unfroze an account on purpose |
+| the window says before what will happen | nobody freezes everything by accident |
+| the staff sees how many others reported the same receiver, and who gave this customer a new password | a thief has more than one victim, and may work in the bank |
+| whoever gave the customer a password can't answer | they could have made the payment |
+| "it was made with your password" can only be said when that is true | the bank must not guess against its customer |
+| no money comes back by itself, and the receiver hears nothing | the bank can't know who is right |
 
 **Notes (#24).** A note can't be changed later, or "loan" could become "gift" after a month. Invisible letters are refused, because some of them turn text around on the screen.
 
@@ -372,6 +395,15 @@ If more money comes in while somebody looks at an investigation, closing it is r
 | "too much" is a warning, not good news, and the first count says that money can still be missing (#59) | the bank never knew how much cash was put in at the start |
 | a count is never changed or deleted, and "Please count" comes back after 7 days | |
 
+**The safe (#83).** Cash that was taken out of an ATM used to be nowhere: the count said "10.000 taken out", and nobody asked where it went. Now it is a bag on its way, until it is counted into the safe.
+
+| Rule | Why |
+|---|---|
+| somebody else counts the bag, never who took it out | one person alone could take a note |
+| nobody hears before what should be in it | otherwise it could just be copied |
+| an ATM is only filled with what is in the safe | cash can't come from nowhere |
+| the bank's own cash comes in or goes out only on the server (`npm run safe`) | the website can't invent money |
+
 **Money on hold (#55).** The staff needs the own password to say "it came out" or "it jammed", because that answer moves money. Whoever set up the ATM can't decide about it (#59).
 
 **A lost answer (#62).** If a deposit gets no answer and the computer stops being an ATM in that moment, the page asks the bank and tells the customer if the money was counted. It says "no money was moved" only when that is sure.
@@ -383,10 +415,10 @@ If more money comes in while somebody looks at an investigation, closing it is r
   Two things are not written down: searching for a name, and opening a conversation.
 - **If a look can't be written down, the history isn't shown.** Otherwise a full disk would be a way to look in secret.
 - **A boss (#39)** reads that log, decides about big loans, and adds companies. When the last boss leaves, the others do **not** get these rights. Otherwise getting rid of the boss would be a way to win them.
-- **Four eyes (#75):** whatever can create money or let somebody in is shown to all the others, and one of them says "it is right" or "not right". See below.
+- **Check each other (#75, #79):** whatever can create money or let somebody in is shown to all the others, and one of them says "it is right" or "not right". See below.
 - **Messages (#34):** an answer only works if the staff member saw the newest message, so two colleagues don't both answer.
 
-**Four eyes (#75).** Before this, only a boss could read what the staff did. So nobody read what the boss did.
+**Check each other (#75, #79).** Before this, only a boss could read what the staff did. So nobody read what the boss did.
 
 | Rule | Why |
 |---|---|
@@ -396,6 +428,7 @@ If more money comes in while somebody looks at an investigation, closing it is r
 | it stops nothing | with one person in the bank, everything would stand still |
 | after 7 days it says "waiting for more than 7 days", and it never goes away by itself | otherwise waiting would be a way around it |
 | "not right" stays, for everybody | the person who did it can't make it disappear |
+| "right" is shown with a name, and somebody else can still say "not right" (#79) | two friends could wave everything through |
 
 In a bank with one staff member nobody can do this, and the page says exactly that.
 
@@ -461,7 +494,8 @@ New features get new tables instead of new columns in the tables with the money.
 - everybody has to log in again
 
 It only works in this direction: going back never opens or unfreezes anything. If there is no bank of today, for example after a power cut in the middle of going back, it asks the newest backup that isn't older than the chosen one (#66). If that doesn't help either, it says that nothing could be compared.
-It also counts what is lost: movements of money, and lines of the staff log.
+It also counts what is lost: movements of money, lines of the staff log, and payments that customers reported.
+Whatever the customer ended stays ended (#82): requests, closed accounts. And every "not right" comes along.
 
 **A damaged `bank.db` (#66).** Every program that opens the bank says that it's damaged and names the file to double-click, instead of showing SQLite's own words.
 
@@ -488,10 +522,19 @@ Once on every day the bank is open, it closes the day before, without anybody do
 The staff see it on their first page. "Nothing happened" is a bad sign too: if the last night is from yesterday, or the backup is missing, the tile is orange.
 Another process does the work, so nobody has to wait. With several servers only one closes the day.
 
+**A night that doesn't work (#77)** says so on the first page. If the file is damaged, the bank writes nothing any more, but reading still works.
+
+**A mistake it found (#78)** stays until somebody writes down what it was. It never goes quiet by itself: before, the next good night hid the bad one.
+
+**Is today really today? (#87)** A wrong clock is dangerous here: one year ahead, and every time deposit is paid and every rent is sent. So when the last closed day is more than 10 days ago, or in the future, the bank asks.
+Until a staff member says yes with their password, nothing happens by date. Payments, cash and the backup go on. A holiday of 11 days costs one click.
+
+**The page "Checks" (#84)** shows the days the bank closed, and also the days in between that nobody checked.
+
 **The seal.** A seal is a fingerprint of all the lines and of the seal before. If somebody changes one old line, it doesn't fit any more, and the check says between which two nights.
 This finds something the check can't: somebody changes an old deposit from 1.000 to 9.000 **and** the balance. All sums fit, but the seal doesn't.
 
-Whoever can write into the file can also calculate new seals. That's why the check compares them with the seals in the last three daily backups. Whoever changes those too, or changes something before the first night, isn't found.
+Whoever can write into the file can also calculate new seals. That's why the check compares them with the seals in all daily backups it still has. Whoever changes those too, or changes something before the first night, isn't found.
 
 ## The bank's own books (#73)
 
@@ -502,6 +545,8 @@ Until now the bank only knew what every customer has. The books show the other s
 | the bank **has**: cash, and what customers still owe | 73.300 + 3.000 = 76.300 |
 | the bank **owes**: all balances, and money on hold | 75.342 + 300 = 75.642 |
 | the difference is **its own** | 658 |
+
+Whoever counts cash can't see the books (#80): together with the safe they would tell what should be in a machine.
 
 Then it calculates the same number a second time, from what it won and lost: interest from loans, interest it paid, exchanges, and cash that was missing at a count. If the two are different, somebody changed a balance or a loan by hand.
 
@@ -542,6 +587,8 @@ Every number is made up, and every one can be changed in its file. The tests kno
 | time deposits | 5 open ones, and 5 new ones in 24 hours | `term-deposits.mjs` |
 | standing orders | 20 | `standing-orders.mjs` |
 | asking for money | 10 in 24 hours, each ends after 14 days | `money-requests.mjs` |
+| asking for a payment back | 30 days, once | `payment-returns.mjs` |
+| "This wasn't me" | 90 days, 10 in 24 hours | `reports.mjs` |
 | messages to the bank | 20 in 24 hours | `messages.mjs` |
 | a statement | one year, 1.000 movements | `statement.mjs` |
 | one deposit | 5.000 | `deposit.mjs` |
@@ -551,8 +598,9 @@ Every number is made up, and every one can be changed in its file. The tests kno
 | asking for a loan again after a "no" | 24 hours | `loans.mjs` |
 | loans one staff member says yes to | 25.000 in 30 days | `loans.mjs` |
 | no loan from whoever gave the password | 30 days | `password-reset.mjs` |
-| four eyes: "waiting for more than" | 7 days | `staff-checks.mjs` |
+| check each other: "waiting for more than" | 7 days | `staff-checks.mjs` |
 | the list "Coming up" | 31 days | `upcoming.mjs` |
+| the bank asks which day it is | more than 10 days after the last closed one | `clock.mjs` |
 | the night didn't work: try again | after 1 hour | `night.mjs` |
 | no money leaves after a new password from the staff | 24 hours | `password-reset.mjs` |
 | the bank sells for more than it buys | 1% to 5% | `exchange.mjs` |
@@ -583,6 +631,9 @@ Some mistakes that attacking the bank brought to light. They are all fixed.
 | nothing compared a time deposit with what was agreed | a changed rate paid 3.000.000 interest, and the check said 0 wrong |
 | Escape while a count was being saved closed the window | "50.000 are missing" was never seen |
 | three daily backups at the same moment | three backups instead of one, and older ones were deleted for them |
+| one good night after a bad one made the warning disappear | nobody would have asked what was wrong |
+| whoever counted the cash could read in the books what should be there | the count would prove nothing |
+| the clock one year ahead for a minute paid every time deposit and sent every rent | and the check said 0 wrong |
 | a test tried to pay from a friend's account that was empty | it failed for the wrong reason, so it proved nothing |
 
 The last one is a mistake in a test. That's why the newer rules are also taken out on purpose, one at a time: a test that can't fail is worth nothing.

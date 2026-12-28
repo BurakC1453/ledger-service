@@ -30,12 +30,12 @@ You need Windows for the double-click files. They check your computer and ask be
 
 There is a crime in the test bank. The boss `zeynep` set up a second ATM, and a friend got money that nobody ever put in. Every balance fits its log, so the check finds nothing. Can you prove it?
 
-1. Log in as `can` and press **Check every account** on the overview: 0 wrong.
+1. Log in as `can` and press **Check every account** on the page **Checks**: 0 wrong.
 2. Open **Investigations**: somebody put in 55.000 lira within a day, at one machine.
 3. Open **ATMs** and count that machine. You open it and find 5.000 lira: type `5000` in both fields. The bank says how much is missing.
 4. Log in as `zeynep` and try to count the same machine, or to close the investigation. The bank refuses: whoever set up a machine can't check it.
-5. Still as `zeynep`, look at the staff log on the overview: it says who added the machine and who counted it.
-6. Back as `can`: the overview shows the loss in **the bank's own books**, and under **Four eyes** you can say that this machine is not right. The boss can't take that away.
+5. Still as `zeynep`, open **Checks**: the staff log says who added the machine and who counted it, and **the bank's own books** show the loss.
+6. Back as `can`: under **Checks**, **Check each other**, you can say that this machine is not right. The boss can't take that away. (`can` counts cash, so the books stay hidden from them: they would tell what should be in the machines.)
 
 ![Can counted the machine: 50.000 lira are missing](pictures/caught.png)
 
@@ -64,6 +64,8 @@ Then open http://127.0.0.1:3000.
 **Customers**
 - accounts in lira, dollars and euros, savings accounts with interest, time deposits
 - send money now, on a later day or every month, pay bills, ask somebody for money
+- ask for a payment back that went to the wrong person: the receiver decides
+- "This wasn't me": everything is frozen and the other devices are logged out, in one click
 - loans, currency exchange, savings goals, budgets, spending by category
 - a list of what the bank will do by itself in the next 31 days, and if the money for it will be there
 - history, search, statements and receipts to print
@@ -72,14 +74,17 @@ Then open http://127.0.0.1:3000.
 **Staff**
 - find customers and accounts, answer messages, decide about loans
 - money on hold after an ATM problem, investigations of unusual deposits, counting the cash in an ATM
+- a safe: cash from an ATM is a bag, and somebody else counts it into the safe
+- payments that customers say they did not make
 - set exchange rates and stop a wrong one; a boss can also turn a computer into an ATM
-- four eyes: whatever can create money is shown to the others, and one of them says if it's right
+- check each other: whatever can create money is shown to the others, and one of them says if it's right
 - the bank's own books: what it has, what it owes, and what it won or lost
 - a boss also sees a log of what the staff did, even who opened which account
 
 **The bank by itself**
 - pays interest, instalments and standing orders on their day
 - closes every day: checks everything, puts a seal on the log and makes a backup
+- asks if today is really today, when the clock jumped or the bank was closed for long, before it pays anything by date
 
 The pages also fit a phone screen.
 
@@ -119,8 +124,8 @@ A transfer goes through these checks, and all of it is saved together or not at 
 npm test
 ```
 
-About 300 tests attack the bank: the same payment sent many times at once, four servers on one database, guessed passwords, foreign accounts, broken messages, a changed database file.
-Five more open the pages in a real browser (Edge or Chrome, if there is one) and use them like a person.
+About 400 tests attack the bank: the same payment sent many times at once, four servers on one database, guessed passwords, foreign accounts, broken messages, a changed database file.
+Thirteen more open the pages in a real browser (Edge or Chrome, if there is one) and use them like a person.
 They only use temporary banks, never your own, and take a few minutes.
 
 The newer rules were also taken out one at a time, to see that a test really notices.
@@ -142,12 +147,14 @@ Some useful commands:
 |---|---|
 | `npm run check` | compares every balance and every loan with its log, every exchange with its rate, looks if the money of every jammed withdrawal came back, and if the seals of the log are whole |
 | `npm run night` | closes the day by hand. The bank does it by itself once a day |
+| `npm run night today-is-right` | the bank is not sure which day it is, and you looked: the clock of the computer is right |
 | `npm run backup` | makes a copy of the bank, also while it's open. The bank makes one a day by itself |
 | `npm run restore` | goes back to a backup. The bank must be closed, the one of today is kept too, and what was locked out since then stays locked out |
 | `npm run staff boss <username>` | makes a staff member a boss |
 | `npm run rate set <USD or EUR> <buy> <sell> <username>` | sets an exchange rate, also after a typing mistake |
 | `npm run atm add <place>` | adds an ATM and shows its key once |
 | `npm run atm count <number> TRY <counted> <left inside>` | compares the real cash in an ATM with what the bank expects |
+| `npm run safe` | shows the safe and the bags on their way. `safe bag <number> <amount>` counts a bag, `safe in` and `safe out <TRY, USD or EUR> <amount>` move the bank's own cash |
 
 ## What it can't do
 
