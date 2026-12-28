@@ -1457,14 +1457,14 @@ attack('building the bank on a new computer never touches a bank that is already
   // An old bank is reported, not deleted
   bank.db.exec('PRAGMA user_version = 7');
   const old = await bank.tool('check-setup').then(() => undefined, (error) => error);
-  assert.match(old.stdout, /NO {4}the bank has old tables \(version 7, needs 24\)[\s\S]*reset-db\.bat/);
+  assert.match(old.stdout, /NO {4}the bank has old tables \(version 7, needs 25\)[\s\S]*reset-db\.bat/);
   assert.equal(bank.balance(ali), 1000);
 });
 
 attack('a new bank is built with Node alone, with every table of schema.sql', async (bank) => {
   const fresh = join(bank.dir, 'fresh.db');
   const made = await bank.tool('build-db', '--if-missing', { BANK_DB: fresh });
-  assert.match(made, /An empty bank was built \(tables version 24\)/);
+  assert.match(made, /An empty bank was built \(tables version 25\)/);
   const tables = (file) => {
     const db = new DatabaseSync(file, { readOnly: true });
     const rows = db.prepare("SELECT type, name, sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY name").all().map((row) => ({ ...row }));
@@ -1824,13 +1824,14 @@ attack('after a lost answer the page sends the same receipt number again', async
 
 const schemaText = () => readFileSync(join(root, 'db', 'schema.sql'), 'utf8').replaceAll('\r\n', '\n');
 const upgradeText = (version) => readFileSync(join(root, 'db', 'upgrades', `${version}.sql`), 'utf8').replaceAll('\r\n', '\n').trim();
+const NEWEST = Number(/user_version = (\d+)/.exec(schemaText())[1]);
 // What a bank looks like: every table, index and trigger
 const shape = (db) => db.prepare("SELECT type, name, sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY name").all().map((row) => ({ ...row }));
 
 // schema.sql as it was at that version
 function schemaOf(version) {
-  let text = schemaText().replace('user_version = 24', `user_version = ${version}`);
-  for (let newer = version + 1; newer <= 24; newer++) {
+  let text = schemaText().replace(`user_version = ${NEWEST}`, `user_version = ${version}`);
+  for (let newer = version + 1; newer <= NEWEST; newer++) {
     assert.ok(text.includes(upgradeText(newer)), `schema.sql and upgrades/${newer}.sql are not the same`);
     text = text.replace(upgradeText(newer), '');
   }
@@ -1860,9 +1861,9 @@ attack('an old bank gets the new tables: nothing is lost, and there is a backup'
   assert.equal(before[0].length, 2);
   db.close();
   const check = await refusal(bank.tool('check-setup', { BANK_DB: file }));
-  assert.match(check.stdout, /old tables \(version 8, needs 24\)[\s\S]*nothing is lost/);
+  assert.match(check.stdout, /old tables \(version 8, needs 25\)[\s\S]*nothing is lost/);
 
-  assert.match(await bank.tool('upgrade-db', { BANK_DB: file }), /Upgraded to version 24/);
+  assert.match(await bank.tool('upgrade-db', { BANK_DB: file }), /Upgraded to version 25/);
   const after = new DatabaseSync(file, { readOnly: true });
   assert.deepEqual(contents(after), before);
   assert.deepEqual(shape(after), shape(bank.db), 'an upgraded bank is not the same as a new one');
@@ -1895,7 +1896,7 @@ attack('an upgrade that changes old data is undone', async (bank) => {
   const { db, file } = await oldBank(bank);
   // A copy of the upgrade program, with a mistake in it: everybody gets 1 kuruş
   for (const folder of ['tools', 'src', 'db', 'db/upgrades']) mkdirSync(join(bank.dir, 'copy', folder), { recursive: true });
-  for (const name of ['tools/upgrade-db.mjs', 'src/backup.mjs', 'src/damaged.mjs', 'db/upgrades/9.sql', 'db/upgrades/10.sql', 'db/upgrades/11.sql', 'db/upgrades/12.sql', 'db/upgrades/13.sql', 'db/upgrades/14.sql', 'db/upgrades/15.sql', 'db/upgrades/16.sql', 'db/upgrades/17.sql', 'db/upgrades/18.sql', 'db/upgrades/19.sql', 'db/upgrades/20.sql', 'db/upgrades/21.sql', 'db/upgrades/22.sql', 'db/upgrades/23.sql', 'db/upgrades/24.sql']) copyFileSync(join(root, name), join(bank.dir, 'copy', name));
+  for (const name of ['tools/upgrade-db.mjs', 'src/backup.mjs', 'src/damaged.mjs', ...readdirSync(join(root, 'db', 'upgrades')).map((name) => `db/upgrades/${name}`)]) copyFileSync(join(root, name), join(bank.dir, 'copy', name));
   writeFileSync(join(bank.dir, 'copy', 'db', 'upgrades', '10.sql'), `${upgradeText(10)}\nUPDATE accounts SET balance = balance + 1;`);
   const [before, shapeBefore] = [contents(db), shape(db)];
   const program = spawn(process.execPath, [join(bank.dir, 'copy', 'tools', 'upgrade-db.mjs')], { env: { ...process.env, BANK_DB: file } });
@@ -1915,7 +1916,7 @@ attack('an upgrade that fails in the middle leaves the bank exactly as it was', 
   assert.match((await refusal(bank.tool('upgrade-db', { BANK_DB: file }))).stderr, /did not work, the bank is as it was/);
   assert.deepEqual([contents(db), shape(db), db.prepare('PRAGMA user_version').get().user_version], [before, shapeBefore, 8]);
   // Tables it doesn't know: hands off
-  for (const version of [7, 25]) {
+  for (const version of [7, NEWEST + 1]) {
     db.exec(`PRAGMA user_version = ${version}`);
     assert.match((await refusal(bank.tool('upgrade-db', { BANK_DB: file }))).stderr, /Nothing was changed/);
     assert.deepEqual(shape(db), shapeBefore);
@@ -4051,7 +4052,7 @@ attack('the check finds every loan that does not fit its log', { orderSeconds: 1
   const check = async () => (await get(bank, '/staff/check', zeynep.token)).body;
   assert.deepEqual(await check(), { checked: 2, wrong: [] });
 
-  const unfit = 'the TRY book: it does not fit, a balance or a loan was changed by hand';
+  const unfit = 'the TRY book: it does not fit, a balance, a loan or the safe was changed by hand';
   const good = row();
   // What changes the money that is lent breaks the bank's own books too (#77)
   for (const [change, reason, books] of [
@@ -4355,6 +4356,8 @@ const seenOf = (bank, id) => {
   return `${lastOf(bank, id)}-${lastCount}${waiting.length === 0 ? '' : `:${waiting}`}`;
 };
 const lastOf = (bank, id) => bank.db.prepare('SELECT COALESCE(MAX(id), 0) AS id FROM entries WHERE atm_id = ?').get(id).id;
+// The owner of the bank brings cash: an ATM is only filled from the safe
+const intoSafe = (bank, amount, currency = 'TRY') => bank.db.prepare("INSERT INTO safe_moves (currency, kind, amount) VALUES (?, 'own money', ?)").run(currency, amount);
 const MEANWHILE = 'somebody used or counted this ATM meanwhile, please look at the last count and count again';
 const counts = (bank) => bank.db.prepare('SELECT COUNT(*) AS n FROM atm_counts').get().n;
 const atmRow = async (bank, staff, id) => (await get(bank, '/staff/atms', staff.token)).body.find((atm) => atm.id === id);
@@ -4374,9 +4377,10 @@ attack('money invented with a key is found as missing, and a jammed lie is found
   // In the machine: 1000 real, minus 200 and 100 that came out
   assert.deepEqual(await found(countIt(bank, can, id, { counted: 70_000, leftInside: 50_000 })), [390_000, 70_000, -320_000]);
   const log = bank.db.prepare("SELECT detail FROM staff_log WHERE what = 'ATM counted'").get();
-  assert.equal(log.detail, `ATM ${id}, TRY: 700.00 inside, 3200.00 missing, 200.00 taken out`);
+  assert.equal(log.detail, `ATM ${id}, TRY: 700.00 inside, 3200.00 missing, cash taken out for the safe`);
   // The next count starts from what stayed inside
   await bank.cash('deposits', ali, 5000);
+  intoSafe(bank, 25_000);
   assert.deepEqual(await found(countIt(bank, can, id, { counted: 55_000, leftInside: 80_000 })), [55_000, 55_000, 0]);
   // Somebody filled the machine, and then more was counted than the bank knows of
   assert.deepEqual(await found(countIt(bank, can, id, { counted: 80_100, leftInside: 0 })), [80_000, 80_100, 100]);
@@ -4791,10 +4795,11 @@ attack('what is taken out or put in at a count is written down', async (bank) =>
   const can = await bank.staff('can', 'Can Demir');
   const id = bank.atm.id;
   const last = () => bank.db.prepare('SELECT detail FROM staff_log ORDER BY id DESC LIMIT 1').get().detail;
+  intoSafe(bank, 5_000_000);
   await countIt(bank, can, id, { counted: 0, leftInside: 5_000_000 });
   assert.equal(last(), `ATM ${id}, TRY: 0.00 inside, nothing missing, 50000.00 put in`);
   await countIt(bank, can, id, { counted: 5_000_000, leftInside: 4_950_000 });
-  assert.equal(last(), `ATM ${id}, TRY: 50000.00 inside, nothing missing, 500.00 taken out`);
+  assert.equal(last(), `ATM ${id}, TRY: 50000.00 inside, nothing missing, cash taken out for the safe`);
   await countIt(bank, can, id, { counted: 4_950_000, leftInside: 4_950_000 });
   assert.equal(last(), `ATM ${id}, TRY: 49500.00 inside, nothing missing`);
 });
@@ -5679,9 +5684,9 @@ attack('the check finds a jammed withdrawal whose money never came back, and one
   bank.db.exec('DROP TRIGGER withdrawals_once');
   bank.db.exec(`UPDATE withdrawals SET state = 'jammed' WHERE entry_id = ${paid}`);
   // The money left the account and, says this line, not the machine: then the book does not fit either (#77)
-  assert.deepEqual(await check(), [`withdrawal ${paid}: it jammed, but the money never came back`, 'the TRY book: it does not fit, a balance or a loan was changed by hand']);
+  assert.deepEqual(await check(), [`withdrawal ${paid}: it jammed, but the money never came back`, 'the TRY book: it does not fit, a balance, a loan or the safe was changed by hand']);
   bank.db.exec(`UPDATE withdrawals SET state = 'paid' WHERE entry_id IN (${paid}, ${jammed})`);
-  assert.deepEqual(await check(), [`withdrawal ${jammed}: it is paid with 100 from account ${ali.accountId}, but 100 came back to account ${ali.accountId}`, 'the TRY book: it does not fit, a balance or a loan was changed by hand']);
+  assert.deepEqual(await check(), [`withdrawal ${jammed}: it is paid with 100 from account ${ali.accountId}, but 100 came back to account ${ali.accountId}`, 'the TRY book: it does not fit, a balance, a loan or the safe was changed by hand']);
   bank.db.exec(`UPDATE withdrawals SET state = 'jammed' WHERE entry_id = ${jammed}`);
   assert.deepEqual(await check(), []);
   // The money came back to somebody else, and both logs still add up
@@ -5893,7 +5898,7 @@ async function sealAgain(bank, onlyFirst = false) {
     const { booksOf, logSeal, sealOf } = await import(${JSON.stringify(pathToFileURL(join(root, 'src', 'seal.mjs')).href)});
     db.exec('DROP TRIGGER IF EXISTS night_logs_no_update');
     // The seals of the other logs too
-    for (const log of ['staff_log', 'atm_counts', 'exchange_rates']) {
+    for (const log of ['staff_log', 'atm_counts', 'exchange_rates', 'safe_moves']) {
       let [logBefore, logFrom] = ['', 0];
       for (const night of db.prepare('SELECT night_logs.day, night_logs.up_to FROM night_logs JOIN nights USING (day) WHERE log = ? ORDER BY nights.id').all(log)) {
         logBefore = logSeal(log, night.day, night.up_to, logBefore, logFrom);
@@ -6243,7 +6248,7 @@ attack('a book that does not fit is said by the check, the command and the night
   assert.deepEqual(await check(), []);
   // The cash that left was never there, and every account still adds up
   bank.db.exec('DROP TRIGGER withdrawals_no_delete; DELETE FROM withdrawals');
-  const unfit = 'the TRY book: it does not fit, a balance or a loan was changed by hand';
+  const unfit = 'the TRY book: it does not fit, a balance, a loan or the safe was changed by hand';
   assert.deepEqual(await check(), [unfit]);
   assert.match((await refusal(bank.tool('check'))).stdout, new RegExp(`${unfit}[\\s\\S]*1 wrong`));
   assert.match(await bank.tool('night'), /1 accounts checked, 1 wrong/);
@@ -6441,18 +6446,20 @@ attack('a newer backup that cannot get another name does not stop the restore, a
   assert.match(said, /The bank is back to bank-2026-12-22[\s\S]*Some newer daily backups could not get another name, so the next check may complain about the seals\./);
 });
 
-attack('the staff log, the counts and the exchange rates have seals too', async (bank) => {
+attack('the staff log, the counts, the safe and the exchange rates have seals too', async (bank) => {
   const zeynep = await bank.boss();
   await bank.customer('ali', 100_000);
   await bank.tool('rate', 'set', 'USD', '42', '43', 'zeynep');
   await bank.tool('atm', 'count', String(bank.atm.id), 'TRY', '200', '200');
+  intoSafe(bank, 500);
   await bank.tool('night');
   assert.deepEqual(await wrongNow(bank, zeynep), []);
-  assert.deepEqual(bank.db.prepare('SELECT log, up_to > 0 AS used FROM night_logs ORDER BY log').all().map((row) => [row.log, row.used]), [['atm_counts', 1], ['exchange_rates', 1], ['staff_log', 1]]);
+  assert.deepEqual(bank.db.prepare('SELECT log, up_to > 0 AS used FROM night_logs ORDER BY log').all().map((row) => [row.log, row.used]), [['atm_counts', 1], ['exchange_rates', 1], ['safe_moves', 1], ['staff_log', 1]]);
   const changes = [
     ['the counts of the ATMs', 'atm_counts_no_update', 'UPDATE atm_counts SET counted = expected, left_inside = expected'],
     ['the staff log', 'staff_log_no_update', "UPDATE staff_log SET detail = 'nothing' WHERE what = 'ATM counted'"],
     ['the exchange rates', 'exchange_rates_no_update', 'UPDATE exchange_rates SET buy = buy - 1'],
+    ['the safe', 'safe_moves_no_update', 'UPDATE safe_moves SET amount = amount - 1'],
   ];
   for (const [name, trigger, sql] of changes) bank.db.exec(`DROP TRIGGER ${trigger}; ${sql}`);
   const broken = await wrongNow(bank, zeynep);
@@ -7051,7 +7058,7 @@ async function fourLines(bank) {
 const answers = (file) => read(file, 'SELECT log_id, staff_id, fine FROM staff_checks ORDER BY log_id').map((row) => Object.values(row));
 const doubts = (file) => read(file, 'SELECT log_id, staff_id FROM staff_doubts ORDER BY log_id').map((row) => Object.values(row));
 
-for (const version of [22, 23, 24]) {
+for (const version of [22, 23, 24, 25]) {
   attack(`"not right" is not lost by going back to a backup of version ${version}, and "right" is asked again`, async (bank) => {
     const { can, eve, lines: [first, second, third, fourth] } = await fourLines(bank);
     await done(answerCheck(bank, can, first, true));
@@ -7065,14 +7072,14 @@ for (const version of [22, 23, 24]) {
     places.today();
     const said = await places.go();
     const [canId, eveId] = [idOf(bank, 'can'), idOf(bank, 'eve')];
-    const [kept, lost, actions] = { 22: [0, 3, 6], 23: [2, 1, 3], 24: [3, 0, 2] }[version];
+    const [kept, lost, actions] = { 22: [0, 3, 6], 23: [2, 1, 3], 24: [3, 0, 2], 25: [3, 0, 2] }[version];
     if (kept > 0) assert.match(said, new RegExp(`What somebody said is not right stays not right: ${kept}\\r?\\n`));
     else assert.doesNotMatch(said, /stays not right/);
     if (lost > 0) assert.match(said, new RegExp(`this backup can't remember it: ${lost}\\. Look at "Check each other" in the bank of before`));
     else assert.doesNotMatch(said, /can't remember it/);
     assert.match(said, new RegExp(`${actions} things the staff did are only in the bank of before`));
     if (version >= 23) assert.deepEqual(answers(places.file).filter(([id]) => id >= first), [[first, canId, 1], [second, canId, 0], [fourth, eveId, 0]]);
-    if (version === 24) assert.deepEqual(doubts(places.file), [[first, eveId]]);
+    if (version >= 24) assert.deepEqual(doubts(places.file), [[first, eveId]]);
   });
 }
 
@@ -7109,4 +7116,169 @@ attack('the line in the staff log has at most 200 letters, and no number in it i
   assert.equal(exitCode, 0);
   const [{ detail }] = read(places.backup, "SELECT detail FROM staff_log WHERE what = 'bank restored'");
   assert.equal(detail, `bank-${'x'.repeat(160)}.db: 1 movements lost`);
+});
+
+// ---------- Case 83: the safe ----------
+
+const safeOf = async (bank, staff) => done(await get(bank, '/staff/safe', staff.token));
+const countBag = (bank, staff, id, amount, password = staff.password) => bank.send('POST', `/staff/safe/bags/${id}`, { token: staff.token, body: { amount, password } });
+const inSafe = (bank, currency = 'TRY') => bank.db.prepare('SELECT COALESCE(SUM(amount), 0) AS n FROM safe_moves WHERE currency = ?').get(currency).n;
+const safeRows = (db) => db.prepare('SELECT currency, kind, count_id, expected, amount, staff_id FROM safe_moves ORDER BY id').all().map((row) => Object.values(row));
+
+attack('cash from an ATM is a bag until somebody else counted it into the safe, and nobody hears before what should be in it', async (bank) => {
+  const zeynep = await bank.boss();
+  const [can, eve, deniz] = [await bank.staff('can', 'Can Demir'), await bank.staff('eve', 'Eve Ak'), await bank.staff('deniz', 'Deniz Su')];
+  const id = bank.atm.id;
+  await bank.customer('ali', 100_000);
+  const { bag } = await done(await countIt(bank, can, id, { counted: 100_000, leftInside: 30_000 }));
+  // Nobody may find the 700.00 or the 300.00 that make it, in any list
+  for (const who of [zeynep, can, eve]) {
+    for (const path of ['/staff/safe', '/staff/atms', '/staff/checks', '/staff/overview', ...(who === zeynep ? ['/staff/log', '/staff/books'] : [])]) {
+      const text = JSON.stringify(await done(await get(bank, path, who.token)));
+      assert.doesNotMatch(text, /(?<!\d)[37]0_?000(?!\d)|(?<!\d)[37]00\.00/, `${who.username ?? who.name} ${path}`);
+    }
+  }
+  assert.deepEqual((await atmRow(bank, eve, id)).counts.map((c) => [c.bag, c.leftInside, c.counted]), [[true, null, 100_000]]);
+  assert.deepEqual((await safeOf(bank, eve)).bags.map((b) => [b.id, b.atmId, b.currency, b.staff, b.mayCount]), [[bag, id, 'TRY', 'Can Demir', true]]);
+  assert.deepEqual((await safeOf(bank, can)).bags.map((b) => b.mayCount), [false]);
+  const no = await countBag(bank, can, bag, 70_000);
+  assert.deepEqual([no.status, no.body.error], [403, `you counted this ATM, so somebody else has to count the bag. On the server: npm run safe bag ${bag} <amount>`]);
+  // Whoever counts the machine again hears what stayed inside, and with it what is in the bag
+  await done(await countIt(bank, deniz, id, { counted: 30_000, leftInside: 30_000 }));
+  assert.equal((await countBag(bank, deniz, bag, 70_000)).status, 403);
+  assert.equal((await safeOf(bank, deniz)).bags[0].mayCount, false);
+  // A count of another currency or machine says nothing about it
+  await done(await countIt(bank, eve, id, { currency: 'USD' }));
+  await done(await countIt(bank, eve, bank.addAtm().id));
+
+  assert.equal((await countBag(bank, eve, bag, 69_000, 'wrong')).status, 403);
+  assert.equal(inSafe(bank), 0);
+  assert.deepEqual(await done(await countBag(bank, eve, bag, 69_000)), { atmId: id, currency: 'TRY', expected: 70_000, counted: 69_000, difference: -1000 });
+  const again = await countBag(bank, zeynep, bag, 69_000);
+  assert.deepEqual([again.status, again.body.error, inSafe(bank)], [409, 'this bag is in the safe already', 69_000]);
+  const now = await safeOf(bank, can);
+  assert.deepEqual([now.safe, now.bags, now.moves.map((m) => [m.kind, m.atmId, m.amount, m.difference, m.staff])], [[{ currency: 'TRY', amount: 69_000 }], [], [['from ATM', id, 69_000, -1000, 'Eve Ak']]]);
+  assert.equal(bank.db.prepare("SELECT detail FROM staff_log WHERE what = 'bag counted'").get().detail, `ATM ${id}, TRY: 690.00 in the bag, 10.00 missing`);
+  assert.ok((await checksOf(bank, can)).toLook.some((row) => row.what === 'bag counted'));
+  // And now everybody sees what stayed inside
+  assert.equal((await atmRow(bank, eve, id)).counts.find((c) => c.currency === 'TRY').leftInside, 30_000);
+  assert.throws(() => bank.db.exec('UPDATE safe_moves SET amount = 1'), /never changed/);
+  assert.throws(() => bank.db.exec('DELETE FROM safe_moves'), /never deleted/);
+});
+
+attack('a bag needs a staff login, a good number and a good amount, and two people at once count it once', async (bank) => {
+  const [can, eve, deniz] = [await bank.staff('can', 'Can Demir'), await bank.staff('eve', 'Eve Ak'), await bank.staff('deniz', 'Deniz Su')];
+  const ali = await bank.customer('ali', 100_000);
+  const { bag } = await done(await countIt(bank, can, bank.atm.id, { counted: 100_000 }));
+  const none = await done(await countIt(bank, can, bank.atm.id, { currency: 'USD' }));
+  assert.equal(none.bag, null);
+  assert.equal((await get(bank, '/staff/safe', ali.token)).status, 403);
+  assert.equal((await countBag(bank, ali, bag, 100_000)).status, 403);
+  for (const amount of [-1, 1.5, '100', null, undefined, 9007199254740992]) assert.equal((await countBag(bank, eve, bag, amount)).status, 400, String(amount));
+  for (const id of [999, 'abc', '-1', none.id]) assert.equal((await countBag(bank, eve, id, 100)).status, 400, String(id));
+  const noBag = bank.db.prepare('SELECT MAX(id) AS id FROM atm_counts').get().id;
+  assert.deepEqual([(await countBag(bank, eve, noBag, 100)).body.error, inSafe(bank)], ['there is no bag with this number', 0]);
+  const both = await Promise.all([eve, deniz, eve, deniz].map((who) => countBag(bank, who, bag, 100_000)));
+  assert.deepEqual(both.map((answer) => answer.status).sort(), [201, 409, 409, 409]);
+  assert.equal(inSafe(bank), 100_000);
+  assert.equal(bank.errors, '');
+});
+
+attack('an ATM is filled from the safe, never with more than is in it, and own money comes only over the server', async (bank) => {
+  const zeynep = await bank.boss();
+  const can = await bank.staff('can', 'Can Demir');
+  const id = bank.atm.id;
+  const fill = (leftInside, currency = 'TRY') => found(countIt(bank, can, id, { currency, counted: 0, leftInside }));
+  assert.deepEqual(await fill(100), [409, 'there are only 0.00 TRY in the safe']);
+  assert.match(await bank.tool('safe', 'in', 'TRY', '300,00'), /In the safe now: 300\.00 TRY/);
+  assert.deepEqual(await fill(30_001), [409, 'there are only 300.00 TRY in the safe']);
+  assert.deepEqual(await fill(100, 'USD'), [409, 'there are only 0.00 USD in the safe']);
+  await assert.rejects(bank.tool('atm', 'count', String(id), 'TRY', '0', '300.01'), /only 300\.00 TRY/);
+  assert.equal(counts(bank), 0, 'nothing of a refused count is saved');
+  assert.deepEqual(bank.db.prepare('SELECT what FROM staff_log').all().map((row) => row.what).filter((what) => what === 'ATM counted'), []);
+  assert.deepEqual(await fill(20_000), [0, 0, 0]);
+  assert.equal(inSafe(bank), 10_000);
+  await assert.rejects(bank.tool('safe', 'out', 'TRY', '100.01'), /only 100\.00 TRY/);
+  for (const words of [['in', 'TRY', '0'], ['in', 'GBP', '5'], ['in', 'TRY', '-5'], ['out', 'TRY', 'x'], ['bag', 'x', '5'], ['bag', '1', '5']]) {
+    await assert.rejects(bank.tool('safe', ...words), /Refused, nothing was changed/, words.join(' '));
+  }
+  assert.match(await bank.tool('safe', 'out', 'TRY', '100'), /In the safe now: 0\.00 TRY/);
+  await bank.tool('safe', 'in', 'USD', '7');
+  const { TRY, USD } = await booksNow(bank, zeynep);
+  assert.deepEqual([TRY.machines, TRY.safe, TRY.ownMoney, TRY.own, TRY.fits, TRY.bags], [20_000, 0, 20_000, 20_000, true, 0]);
+  assert.deepEqual([USD.safe, USD.own, USD.fits], [700, 700, true]);
+  assert.deepEqual((await checksOf(bank, can)).toLook.filter((row) => row.what === 'own money').map((row) => [row.staff, row.detail]), [[null, '300.00 TRY into the safe'], [null, '100.00 TRY out of the safe'], [null, '7.00 USD into the safe']]);
+  // One staff member alone: the server command counts the bag
+  assert.match(await bank.tool('atm', 'count', String(id), 'TRY', '200', '50'), /on its way to the safe\. Somebody else counts it: on the staff page, or npm run safe bag (\d+) <amount>/);
+  assert.match(await bank.tool('safe'), /In the safe: 7\.00 USD[\s\S]*Bag (\d+): TRY from ATM \d+ \([^)]+\), taken out by somebody on the server[\s\S]*1 bag is on the way/);
+  assert.match(await bank.tool('safe', 'bag', String((await safeOf(bank, can)).bags[0].id), '151'), /expected 150\.00 TRY, you counted 151\.00: 1\.00 too much/);
+});
+
+attack('the books know where the cash is: machines and bags are one number, and what a bag lost is lost', async (bank) => {
+  const zeynep = await bank.boss();
+  const [can, eve] = [await bank.staff('can', 'Can Demir'), await bank.staff('eve', 'Eve Ak')];
+  const other = bank.addAtm();
+  const ali = await bank.customer('ali', 100_000);
+  await bank.cash('deposits', ali, 20_000, undefined, other.key);
+  const book = async () => { const { TRY } = await booksNow(bank, zeynep); return [TRY.machines, TRY.bags, TRY.safe, TRY.cash, TRY.counted, TRY.own, TRY.fits]; };
+  assert.deepEqual(await book(), [120_000, 0, 0, 120_000, 0, 0, true]);
+  const { bag } = await done(await countIt(bank, can, bank.atm.id, { counted: 100_000, leftInside: 40_000 }));
+  assert.deepEqual(await book(), [120_000, 1, 0, 120_000, 0, 0, true], 'a waiting bag changes nothing');
+  await bank.cash('deposits', ali, 1000);
+  await bank.cash('withdrawals', ali, 3000, 'W-1');
+  await bank.result('W-1', 'paid');
+  await bank.cash('withdrawals', ali, 5000, 'W-2');
+  await bank.result('W-2', 'jammed');
+  assert.deepEqual(await book(), [118_000, 1, 0, 118_000, 0, 0, true]);
+  await done(await countBag(bank, eve, bag, 55_000));
+  assert.deepEqual(await book(), [58_000, 0, 55_000, 113_000, -5000, -5000, true]);
+  // Money from the safe goes into the other machine
+  await done(await countIt(bank, can, other.id, { counted: 20_000, leftInside: 50_000 }));
+  assert.deepEqual(await book(), [88_000, 0, 25_000, 113_000, -5000, -5000, true]);
+  assert.deepEqual((await done(await get(bank, '/staff/check', can.token))).wrong, []);
+  // Somebody changes what should have been in the bag by hand
+  bank.db.exec("DROP TRIGGER safe_moves_no_update; UPDATE safe_moves SET expected = 55000 WHERE kind = 'from ATM'");
+  assert.equal((await book()).at(-1), false);
+  assert.match((await done(await get(bank, '/staff/check', can.token))).wrong.join(), /the TRY book: it does not fit, a balance, a loan or the safe was changed by hand/);
+});
+
+attack('a safe that is too full is refused, and does not break the page', async (bank) => {
+  const [can, eve] = [await bank.staff('can', 'Can Demir'), await bank.staff('eve', 'Eve Ak')];
+  await bank.customer('ali', 100);
+  const { bag } = await done(await countIt(bank, can, bank.atm.id, { counted: 100 }));
+  intoSafe(bank, 5);
+  const no = await countBag(bank, eve, bag, Number.MAX_SAFE_INTEGER);
+  assert.deepEqual([no.status, no.body.error, inSafe(bank)], [400, 'this is more cash than a safe can hold', 5]);
+  assert.equal((await countBag(bank, eve, bag, Number.MAX_SAFE_INTEGER - 5)).status, 201);
+  assert.equal((await safeOf(bank, eve)).safe[0].amount, Number.MAX_SAFE_INTEGER);
+  assert.equal(bank.errors, '');
+});
+
+attack('the safe is in the seal of the night: a changed line is found', { night: true }, async (bank) => {
+  const can = await bank.staff('can', 'Can Demir');
+  intoSafe(bank, 50_000);
+  await bank.tool('night');
+  assert.deepEqual((await done(await get(bank, '/staff/check', can.token))).wrong, []);
+  bank.db.exec('DROP TRIGGER safe_moves_no_update; UPDATE safe_moves SET amount = 40000');
+  assert.match((await done(await get(bank, '/staff/check', can.token))).wrong.join(), /the safe, night \d{4}-\d\d-\d\d: the seal is broken/);
+});
+
+attack('old counts come into the safe with the upgrade: never below 0, no old bag waits, old seals stay right', async (bank) => {
+  const { db, file } = await oldBank(bank, 24);
+  const add = (currency, counted, left) => db.prepare('INSERT INTO atm_counts (atm_id, currency, expected, counted, left_inside, up_to) VALUES (1, ?, 0, ?, ?, 0)').run(currency, counted, left);
+  add('TRY', 100, 40); add('TRY', 40, 540); add('USD', 0, 70); add('TRY', 540, 540); add('TRY', 540, 0); add('USD', 70, 90); add('EUR', 30, 10);
+  db.exec(`INSERT INTO nights (day, up_to, checked, wrong, seal) VALUES ('2026-12-01', 0, 0, 0, '${'a'.repeat(64)}'); INSERT INTO night_logs VALUES ('2026-12-01', 'atm_counts', 7, '${'b'.repeat(64)}')`);
+  db.close();
+  assert.match(await bank.tool('upgrade-db', { BANK_DB: file }), /Upgraded to version 25/);
+  const after = new DatabaseSync(file);
+  assert.deepEqual(safeRows(after).slice(0, 2).sort(), [['TRY', 'own money', null, null, 440, null], ['USD', 'own money', null, null, 90, null]]);
+  assert.deepEqual(safeRows(after).slice(2), [
+    ['TRY', 'from ATM', 1, 60, 60, null], ['TRY', 'to ATM', 2, null, -500, null], ['USD', 'to ATM', 3, null, -70, null],
+    ['TRY', 'from ATM', 5, 540, 540, null], ['USD', 'to ATM', 6, null, -20, null], ['EUR', 'from ATM', 7, 20, 20, null]]);
+  const lowest = after.prepare('SELECT MIN(inside) AS n FROM (SELECT SUM(amount) OVER (PARTITION BY currency ORDER BY id) AS inside FROM safe_moves)').get().n;
+  assert.equal(lowest, 0);
+  assert.deepEqual(Object.values(after.prepare('SELECT * FROM night_logs').get()), ['2026-12-01', 'atm_counts', 7, 'b'.repeat(64)]);
+  assert.throws(() => after.exec('DELETE FROM night_logs'), /never deleted/);
+  assert.deepEqual(shape(after), shape(bank.db));
+  after.close();
 });

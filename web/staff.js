@@ -128,10 +128,10 @@ async function showBooks() {
     if (broken) return document.getElementById('books').replaceChildren(el('p', { class: 'hold' }, broken));
     const line = (label, key, kind = '') => ({ label, key, kind });
     const lines = [
-      line('Cash', 'cash'), line('Lent to customers', 'lent'), line('The bank has', 'has', 'strong'),
+      line(books.some((book) => book.bags > 0) ? 'Cash in the machines and on its way to the safe' : 'Cash in the machines', 'machines'), line('Cash in the safe', 'safe'), line('Lent to customers', 'lent'), line('The bank has', 'has', 'strong'),
       line('On the accounts of customers', 'balances'), line('On hold', 'hold'), line('The bank owes', 'owes', 'strong'),
       line("The bank's own", 'own', 'strong'), ...(since ? [line(`Changed since ${dayText(since)}`, 'change')] : []),
-      line('It comes from', undefined, 'strong'), line('Cash the machines had at the start', 'start'), line('Missing (−) or too much at counts', 'counted'),
+      line('It comes from', undefined, 'strong'), line('Own money the bank got', 'ownMoney'), line('Cash the machines had at the start', 'start'), line('Missing (−) or too much at counts', 'counted'),
       line('Interest from loans', 'loanInterest'), line('Interest paid to customers', 'interestPaid'), line('Exchanged with customers', 'exchanged'),
     ].filter(({ key, kind }) => key === undefined || kind === 'strong' || books.some((book) => book[key] !== 0));
     const money = (kurus, currency) => `${kurus < 0 ? '−' : ''}${amountText(Math.abs(kurus), currency)}`;
@@ -140,7 +140,7 @@ async function showBooks() {
       ...books.map((book) => [book.currency, (l) => (l.key === undefined ? '' : el(l.kind ? 'strong' : 'span', { class: 'amount' }, money(l.key === 'interestPaid' ? -book[l.key] : book[l.key], book.currency))), 'num']),
     ], 'No money yet.'),
     books.length > 1 && together !== null ? el('p', { class: 'muted' }, `All together: ${money(together, 'TRY')}, if everything was exchanged back into lira at the rates of now.`) : '',
-    ...books.filter((book) => !book.fits).map((book) => el('p', { class: 'hold' }, `The ${book.currency} book does not fit: a balance or a loan was changed by hand. Check every account.`)));
+    ...books.filter((book) => !book.fits).map((book) => el('p', { class: 'hold' }, `The ${book.currency} book does not fit: a balance, a loan or the safe was changed by hand. Check every account.`)));
   } catch (error) {
     if (error.status === 403) return document.getElementById('books').replaceChildren(el('p', { class: 'muted' }, 'Only a boss sees the bank\'s own books.'));
     say(messageOf('overview'), error.message);
@@ -277,7 +277,7 @@ async function newPassword(account) {
   }
 }
 
-const DID = { 'money on hold': 'Money on hold', 'investigation closed': 'Closed an investigation', 'ATM added': 'Added an ATM', 'ATM closed': 'Closed an ATM', 'ATM new key': 'Gave an ATM a new key', 'ATM counted': 'Counted an ATM', 'staff added': 'New staff member',
+const DID = { 'money on hold': 'Money on hold', 'investigation closed': 'Closed an investigation', 'ATM added': 'Added an ATM', 'ATM closed': 'Closed an ATM', 'ATM new key': 'Gave an ATM a new key', 'ATM counted': 'Counted an ATM', 'bag counted': 'Counted a bag', 'own money': 'Own money of the bank', 'staff added': 'New staff member',
   'staff closed': 'Staff member left', 'password given': 'Gave a new password', 'exchange rate': 'Set an exchange rate', 'exchange stopped': 'Stopped exchanging', loan: 'Decided a loan', 'company added': 'Put a company on the list', 'company ended': 'Took a company off the list', message: 'Answered a message', 'alarm answered': 'Answered a mistake', looked: 'Looked at', 'boss made': 'Became a boss', 'boss ended': 'Is no boss any more', 'bank restored': 'Went back to a backup' };
 
 async function showLog(before) {
@@ -594,7 +594,8 @@ function showThisAtm() {
 const FIRST_COUNT = 'This was the first count. If somebody filled the machine before it, money can still be missing.';
 
 // What was taken out or put in at a count, empty if the cash stayed as it was
-const movedText = ({ counted, leftInside, currency }) => (counted === leftInside ? ''
+// As long as a bag waits, the bank doesn't say how much is in it
+const movedText = ({ counted, leftInside, currency, bag }) => (bag ? ' · cash taken out, on its way to the safe' : counted === leftInside ? ''
   : ` · ${amountText(Math.abs(counted - leftInside), currency)} ${counted > leftInside ? 'taken out' : 'put in'}`);
 
 // The last count of every currency. It shows what was missing only after the count was saved
@@ -617,18 +618,19 @@ async function countCash(atm) {
   await askForm(`Count the cash of ATM ${atm.id} · ${atm.place}`, [
     ['Currency', el('select', { name: 'currency' }, free.map((code) => el('option', {}, code)))],
     ['How much cash is in the machine?', cash('counted')],
-    ['How much stays inside now?', cash('leftInside')],
+    [['How much stays inside now?', el('span', { class: 'sub' }, 'More than you counted comes out of the safe. Less: the rest goes into a bag, and somebody else counts it into the safe.')], cash('leftInside')],
     ['Your own staff password', el('input', { name: 'password', type: 'password', maxlength: 200, required: true, autocomplete: 'current-password' })],
   ], 'Save the count', async ([currency, countedText, leftText, password]) => {
     const [counted, leftInside] = [parseMoney(countedText), parseMoney(leftText)];
     if (counted === null || leftInside === null) return 'please write the amounts like 1900 or 1900,50';
     try {
-      const { difference, first } = await ask('POST', `/staff/atms/${atm.id}/count`, { currency, counted, leftInside, seen: atm.seen, password });
+      const { difference, first, bag } = await ask('POST', `/staff/atms/${atm.id}/count`, { currency, counted, leftInside, seen: atm.seen, password });
       // Too much is never good news: something is not as the bank thinks
       const found = difference === 0 ? 'nothing missing' : `${amountText(Math.abs(difference), currency)} ${difference < 0 ? 'missing' : 'too much'}`;
-      result = [`ATM ${atm.id} is counted: ${found}.${first && difference > 0 ? ` ${FIRST_COUNT}` : ''}`, difference < 0 ? 'bad' : difference > 0 ? 'hold' : 'good'];
+      result = [`ATM ${atm.id} is counted: ${found}.${first && difference > 0 ? ` ${FIRST_COUNT}` : ''}${bag !== null ? ' Now somebody else counts the bag into the safe.' : ''}`, difference < 0 ? 'bad' : difference > 0 ? 'hold' : 'good'];
     } catch (error) {
-      if (error.status !== 409) return error.message; // a wrong password: the amounts stay in the form
+      // A wrong password, or not enough in the safe: the amounts stay in the form. Somebody was faster: the page is loaded again
+      if (error.status !== 409 || error.message.includes('in the safe')) return error.message;
       result = [error.message, 'bad'];
     }
     return undefined;
@@ -641,6 +643,7 @@ async function countCash(atm) {
 async function showAtms() {
   await checkThisAtm();
   showThisAtm();
+  showSafe();
   try {
     const [atms, { boss }] = [await ask('GET', '/staff/atms'), await ask('GET', '/me')];
     document.getElementById('atm-form').hidden = !boss;
@@ -659,6 +662,57 @@ async function showAtms() {
   } catch (error) {
     say(messageOf('atms'), error.message);
   }
+}
+
+// ---------- The safe ----------
+
+const MOVE = { 'own money': 'Own money of the bank', 'from ATM': 'A bag from an ATM', 'to ATM': 'Put into an ATM' };
+
+async function showSafe() {
+  try {
+    const { safe, bags, moves } = await ask('GET', '/staff/safe');
+    document.getElementById('safe').replaceChildren(
+      safe.length === 0 ? el('p', { class: 'muted' }, 'Nothing is in the safe yet. On the server: npm run safe in TRY <amount>')
+        : el('div', { class: 'tiles' }, safe.map((s) => el('div', { class: 'tile' }, el('div', { class: 'label' }, s.currency), el('div', { class: 'value' }, amountText(s.amount, s.currency))))),
+      bags.length === 0 ? '' : table(bags, [
+        ['On its way', (b) => el('span', {}, `${b.currency} from ATM ${b.atmId}`, el('span', { class: 'sub' }, b.place))],
+        ['Taken out by', (b) => b.staff ?? 'On the server'], ['Date', (b) => when(b.date)],
+        ['', (b) => (b.mayCount ? el('button', { type: 'button', class: 'small', onclick: () => countBag(b) }, 'Count it into the safe')
+          : el('span', { class: 'sub' }, `You counted this ATM, somebody else has to count the bag. On the server: npm run safe bag ${b.id} <amount>`)), 'end'],
+      ], ''),
+      moves.length === 0 ? '' : table(moves, [
+        ['Last moves', (m) => el('span', {}, MOVE[m.kind], m.atmId !== null && el('span', { class: 'sub' }, `ATM ${m.atmId}`))],
+        ['Who', (m) => m.staff ?? 'On the server'], ['Date', (m) => when(m.date)],
+        ['Amount', (m) => el('span', {}, `${m.amount < 0 ? '−' : ''}${amountText(Math.abs(m.amount), m.currency)}`,
+          m.difference !== null && m.difference !== 0 && el('span', { class: 'sub' }, badge(`${amountText(Math.abs(m.difference), m.currency)} ${m.difference < 0 ? 'missing' : 'too much'}`, m.difference < 0 ? 'bad' : 'hold'))), 'num'],
+      ], ''));
+  } catch (error) {
+    say(messageOf('atms'), error.message);
+  }
+}
+
+// What should be in the bag is said only after it was counted
+async function countBag(bag) {
+  let result;
+  await askForm(`Count the bag from ATM ${bag.atmId}`, [
+    [`How much ${bag.currency} is in the bag?`, el('input', { name: 'amount', inputmode: 'decimal', maxlength: 16, required: true, placeholder: '1900,50', autocomplete: 'off' })],
+    ['Your own staff password', el('input', { name: 'password', type: 'password', maxlength: 200, required: true, autocomplete: 'current-password' })],
+  ], 'Put it into the safe', async ([text, password]) => {
+    const amount = parseMoney(text);
+    if (amount === null) return 'please write the amount like 1900 or 1900,50';
+    try {
+      const { difference, currency } = await ask('POST', `/staff/safe/bags/${bag.id}`, { amount, password });
+      result = difference === 0 ? ['The bag is in the safe: nothing missing.', 'good']
+        : [`The bag is in the safe: ${amountText(Math.abs(difference), currency)} ${difference < 0 ? 'missing' : 'too much'}.`, difference < 0 ? 'bad' : 'hold'];
+    } catch (error) {
+      if (error.status !== 409) return error.message;
+      result = [error.message, 'bad'];
+    }
+    return undefined;
+  });
+  if (result === undefined) return; // Cancel
+  await showAtms();
+  say(messageOf('atms'), ...result);
 }
 
 // This computer becomes the ATM, also when nobody kept the key from the day it was added

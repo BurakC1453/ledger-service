@@ -15,6 +15,9 @@ export const logNumber = (kurus) => `${Math.floor(kurus / 100)}.${String(kurus %
 // 12345 -> "123.45 TRY"
 export const logMoney = (kurus, currency) => `${logNumber(kurus)} ${currency}`;
 
+// What a count of cash found
+export const logDifference = (difference) => (difference === 0 ? 'nothing missing' : `${logNumber(Math.abs(difference))} ${difference < 0 ? 'missing' : 'too much'}`);
+
 // Somebody at the bank reads a customer's history. Nothing changes, but it must not happen in secret:
 // a staff member could look at what a neighbour earns.
 // Saved BEFORE they see it. detail: what they looked at, like 'account 7'

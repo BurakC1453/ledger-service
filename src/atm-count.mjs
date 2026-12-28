@@ -2,7 +2,8 @@ import { decidedOnHold, setUpThisAtm } from './atm.mjs';
 import { BankError } from './bank-error.mjs';
 import { isRealBoss } from './boss.mjs';
 import { change, db } from './db.mjs';
-import { logNumber, logStaff } from './staff-log.mjs';
+import { IS_BAG, fromSafeToAtm } from './safe.mjs';
+import { logDifference, logNumber, logStaff } from './staff-log.mjs';
 
 // Whoever has the key of an ATM can invent deposits, and a machine can pay out and then say "jammed".
 // The bank's numbers look right both times. Only counting the real cash finds it
@@ -26,14 +27,15 @@ export function seenNow(atmId) {
   return `${lastEntry(atmId)}-${lastCount}${waiting.length === 0 ? '' : `:${waiting}`}`;
 }
 
-// The last count of each currency. staff is null for a command on the server. first: no count before it
+// The last count of each currency. staff is null for a command on the server. first: no count before it.
+// bag: cash was taken out, and nobody counted it into the safe yet
 export function countsOf(atmId) {
   return db.prepare(`
-    SELECT currency, atm_counts.created_date AS date, users.name AS staff, counted, expected, counted - expected AS difference, left_inside AS leftInside,
+    SELECT currency, atm_counts.created_date AS date, users.name AS staff, counted, expected, counted - expected AS difference, left_inside AS leftInside, ${IS_BAG} AS bag,
       NOT EXISTS (SELECT 1 FROM atm_counts AS earlier WHERE earlier.atm_id = atm_counts.atm_id AND earlier.currency = atm_counts.currency AND earlier.id < atm_counts.id) AS first
     FROM atm_counts LEFT JOIN users ON users.id = staff_id
     WHERE atm_counts.id IN (SELECT MAX(id) FROM atm_counts WHERE atm_id = ? GROUP BY currency) ORDER BY currency DESC
-  `).all(atmId).map((row) => ({ ...row, first: row.first === 1 }));
+  `).all(atmId).map((row) => ({ ...row, first: row.first === 1, bag: row.bag === 1 }));
 }
 
 // moved: the currencies this machine ever had cash of. A closed machine that was emptied needs nothing any more
@@ -74,25 +76,30 @@ export async function countAtm(atmId, { currency, counted, leftInside, seen }, s
 
     const first = db.prepare('SELECT 1 FROM atm_counts WHERE atm_id = ? AND currency = ?').get(atmId, currency) === undefined;
     const expected = expectedInside(atmId, currency);
-    db.prepare('INSERT INTO atm_counts (atm_id, currency, staff_id, expected, counted, left_inside, up_to) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    const { lastInsertRowid } = db.prepare('INSERT INTO atm_counts (atm_id, currency, staff_id, expected, counted, left_inside, up_to) VALUES (?, ?, ?, ?, ?, ?, ?)')
       .run(atmId, currency, staffId, expected, counted, leftInside, upTo);
     const difference = counted - expected;
-    const found = difference === 0 ? 'nothing missing' : `${logNumber(Math.abs(difference))} ${difference < 0 ? 'missing' : 'too much'}`;
-    // What was taken out or put in at this count
-    const moved = counted === leftInside ? '' : `, ${logNumber(Math.abs(counted - leftInside))} ${counted > leftInside ? 'taken out' : 'put in'}`;
-    logStaff(staffId, 'ATM counted', `ATM ${atmId}, ${currency}: ${logNumber(counted)} inside, ${found}${moved}`);
-    return { expected, counted, difference, first };
+    const countId = Number(lastInsertRowid);
+    if (leftInside > counted) fromSafeToAtm(countId, currency, leftInside - counted, staffId);
+    const bag = counted > leftInside;
+    // How much was taken out is not said: somebody else counts the bag into the safe, and must not know it before
+    const moved = bag ? ', cash taken out for the safe' : leftInside > counted ? `, ${logNumber(leftInside - counted)} put in` : '';
+    logStaff(staffId, 'ATM counted', `ATM ${atmId}, ${currency}: ${logNumber(counted)} inside, ${logDifference(difference)}${moved}`);
+    return { expected, counted, difference, first, bag: bag ? countId : null };
   });
 }
 
-// What stayed inside at the last count, plus what came in since, minus what was paid out.
+// What stayed inside at the last count, plus what came in since, minus what was paid out. atmId null = all machines together.
 // A jammed withdrawal and its "money back" moved no cash
-function expectedInside(atmId, currency) {
-  const last = db.prepare('SELECT left_inside, up_to FROM atm_counts WHERE atm_id = ? AND currency = ? ORDER BY id DESC LIMIT 1').get(atmId, currency);
-  const { moved } = db.prepare(`
-    SELECT COALESCE(SUM(CASE WHEN type = 'deposit' THEN amount WHEN type = 'withdrawal' AND state = 'paid' THEN -amount ELSE 0 END), 0) AS moved
-    FROM entries JOIN accounts ON accounts.id = account_id LEFT JOIN withdrawals ON entry_id = entries.id
-    WHERE atm_id = ? AND currency = ? AND entries.id > ?
-  `).get(atmId, currency, last?.up_to ?? 0);
-  return (last?.left_inside ?? 0) + moved;
+export function expectedInside(atmId, currency) {
+  return db.prepare(`
+    WITH last AS (
+      SELECT atm_id, left_inside, up_to FROM atm_counts
+      WHERE id IN (SELECT MAX(id) FROM atm_counts WHERE currency = :currency AND (:atmId IS NULL OR atm_id = :atmId) GROUP BY atm_id)
+    )
+    SELECT (SELECT COALESCE(SUM(left_inside), 0) FROM last)
+      + COALESCE(SUM(CASE WHEN type = 'deposit' THEN amount WHEN type = 'withdrawal' AND state = 'paid' THEN -amount ELSE 0 END), 0) AS cash
+    FROM entries JOIN accounts ON accounts.id = account_id LEFT JOIN withdrawals ON entry_id = entries.id LEFT JOIN last ON last.atm_id = entries.atm_id
+    WHERE (:atmId IS NULL OR entries.atm_id = :atmId) AND currency = :currency AND entries.id > COALESCE(last.up_to, 0)
+  `).get({ atmId, currency }).cash;
 }

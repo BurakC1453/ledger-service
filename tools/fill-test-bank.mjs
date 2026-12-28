@@ -22,6 +22,7 @@ if (db.prepare('SELECT 1 FROM users UNION ALL SELECT 1 FROM atms LIMIT 1').get()
 // Only a bank that was empty gets the mark of a test bank, and only when everything is in it (at the end)
 db.exec(`PRAGMA application_id = ${FILLING_MARK}`);
 const { addAtm } = await import('../src/atm.mjs');
+const { moveOwnMoney } = await import('../src/safe.mjs');
 const { countAtm, seenNow } = await import('../src/atm-count.mjs');
 const { addCompany } = await import('../src/bills.mjs');
 const { setBoss } = await import('../src/boss.mjs');
@@ -51,6 +52,7 @@ await setBoss('zeynep', true);
 const easy = await hashPassword(PASSWORD);
 await change(() => db.prepare('UPDATE users SET password_hash = ?').run(easy));
 
+await moveOwnMoney('TRY', 10_000_000);
 const { atmId } = await addAtm('Kızılay Metro', zeynep);
 await setRate(zeynep, 'USD', 421_000, 429_000);
 await setRate(zeynep, 'EUR', 495_000, 504_500);
@@ -109,9 +111,9 @@ await decideLoan(can, loanId, true);
 await exchange({ fromId: aliLira, toId: aliDollars, amount: 85_800, shownBalance: balance(aliLira), rateId: listExchangeRates().find((rate) => rate.currency === 'USD').id, requestId: randomUUID() }, () => {});
 await addOrder(ali, { senderId: aliLira, receiverId: ayseLira, amount: 120_000, day: 5, note: 'Kira', requestId: randomUUID() }, () => {});
 
-// Work for the staff: 200 lira were missing at the last count, and a power cut left a withdrawal on hold
+// Work for the staff: 200 lira were missing at the last count, the cash that was taken out waits for somebody else to count it, and a power cut left a withdrawal on hold
 const inside = db.prepare("SELECT SUM(CASE type WHEN 'withdrawal' THEN -amount ELSE amount END) AS cash FROM entries WHERE atm_id = ?").get(atmId).cash;
-await countAtm(atmId, { currency: 'TRY', counted: inside - 20_000, leftInside: inside - 20_000, seen: seenNow(atmId) }, can);
+await countAtm(atmId, { currency: 'TRY', counted: inside - 20_000, leftInside: inside - 220_000, seen: seenNow(atmId) }, can);
 await withdraw(ali, aliLira, 30_000, atmId, randomUUID(), true);
 
 // A crime to solve (README, "Catch the cheating boss"): the boss set up a machine and a friend "put in" 55 000 there.

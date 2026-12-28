@@ -40,6 +40,9 @@ export function accountOwner(accountId) {
   return owner;
 }
 
+// As long as a bag waits, nobody is told what should be in it: counted minus what stayed inside
+const hideBag = (count) => (count.bag ? { ...count, leftInside: null } : count);
+
 // The last count of every currency. mayCount: false = this staff member set up the machine, or is a boss. cantCount: the currencies
 // they decided about money on hold in. No sums of the cash here: whoever counts could work out what should be inside
 export function listAtms(staffId) {
@@ -49,7 +52,7 @@ export function listAtms(staffId) {
       const moved = CURRENCIES.filter((currency) => had.get(atm.id, currency).yes === 1).map((currency) => ({ currency }));
       const counts = countsOf(atm.id);
       const cantCount = CURRENCIES.filter((currency) => decidedOnHold(staffId, atm.id, currency));
-      return { ...atm, counts, seen: seenNow(atm.id), mayCount: !setUpThisAtm(staffId, atm.id) && !isRealBoss(staffId), seesBooks: isRealBoss(staffId), cantCount, pleaseCount: needsCount(atm, moved, counts) };
+      return { ...atm, counts: counts.map(hideBag), seen: seenNow(atm.id), mayCount: !setUpThisAtm(staffId, atm.id) && !isRealBoss(staffId), seesBooks: isRealBoss(staffId), cantCount, pleaseCount: needsCount(atm, moved, counts) };
     });
 }
 

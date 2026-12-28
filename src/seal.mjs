@@ -7,7 +7,7 @@ import { db, file, readAll } from './db.mjs';
 
 // A seal over the logs. The check adds up every account, but somebody who changes an old line AND the balance leaves no mistake
 // to find. So every night gets a fingerprint of all movements since the night before, and of the seal before.
-// The staff log, the counts of the ATMs and the exchange rates get one of their own
+// The staff log, the counts of the ATMs, the safe and the exchange rates get one of their own
 // Whoever can change the file can also calculate new seals. But every daily backup has the old ones, and those are compared too
 
 // The seal reads WHOLE rows of these five: a new column in one of them would break every old seal. New things get new tables
@@ -18,6 +18,7 @@ const LOGS = ['entries', 'transfers', 'interest', 'exchanges', 'loan_moves'];
 const OTHER_LOGS = {
   staff_log: { name: 'the staff log', columns: 'id, staff_id, what, user_id, detail, created_date' },
   atm_counts: { name: 'the counts of the ATMs', columns: 'id, atm_id, currency, staff_id, expected, counted, left_inside, up_to, created_date' },
+  safe_moves: { name: 'the safe', columns: 'id, currency, kind, count_id, expected, amount, staff_id, created_date' },
   exchange_rates: { name: 'the exchange rates', columns: 'id, currency, buy, sell, staff_id, created_date' },
 };
 

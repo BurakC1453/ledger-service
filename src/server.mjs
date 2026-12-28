@@ -35,6 +35,7 @@ import { upcoming } from './upcoming.mjs';
 import { listResets, resetPassword } from './password-reset.mjs';
 import { RATES, payInterest, savingsOf } from './savings.mjs';
 import { changePassword, endOtherSessions, me } from './security.mjs';
+import { countBag, safeNow } from './safe.mjs';
 import { search } from './search.mjs';
 import { logLook, staffLog } from './staff-log.mjs';
 import { accountOwner, findAccounts, listAtms, numberFrom } from './staff.mjs';
@@ -191,12 +192,12 @@ app.post('/password', async (req, res) => {
   res.json({ message: 'the password is changed' });
 });
 
-// The first page: in and out per day, and the newest movements of all my accounts
 // What the bank will do by itself in the next 31 days
 app.get('/upcoming', (req, res) => {
   res.json(upcoming(checkSession(tokenFrom(req))));
 });
 
+// The first page: in and out per day, and the newest movements of all my accounts
 app.get('/overview', (req, res) => {
   res.json(overview(checkSession(tokenFrom(req))));
 });
@@ -706,6 +707,17 @@ app.post('/staff/atms/:id/count', async (req, res) => {
   const atmId = numberFrom(req.params.id);
   await approve(staffId, tokenFrom(req), req.body.password);
   res.status(201).json(await countAtm(atmId, req.body, staffId));
+});
+
+// The bank's safe, and the bags that are on their way to it
+app.get('/staff/safe', (req, res) => {
+  res.json(safeNow(staffOnly(req)));
+});
+app.post('/staff/safe/bags/:id', async (req, res) => {
+  const staffId = staffOnly(req);
+  const countId = numberFrom(req.params.id);
+  await approve(staffId, tokenFrom(req), req.body.password);
+  res.status(201).json(await countBag(countId, req.body.amount, staffId));
 });
 
 // A new machine: for a boss, with the own password. Its key is in this answer only, the bank keeps just the fingerprint

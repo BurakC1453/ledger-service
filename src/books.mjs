@@ -1,8 +1,10 @@
+import { expectedInside } from './atm-count.mjs';
 import { setUpThisAtm } from './atm.mjs';
 import { isRealBoss } from './boss.mjs';
 import { tooBig } from './damaged.mjs';
 import { db } from './db.mjs';
 import { exchanged } from './exchange.mjs';
+import { IS_BAG, inSafe } from './safe.mjs';
 
 // The bank's own books. Until now the bank only knew what every customer has. Here is the other side: what the bank has, what it
 // owes to everybody, and what is left for itself. Nothing is saved for it, everything comes from the logs.
@@ -25,20 +27,25 @@ export function books() {
 
 function bookOf(currency) {
   const sum = (sql) => db.prepare(`SELECT COALESCE(SUM(${sql}`).get({ currency }).n;
-  // Real cash: what the machines took in, minus what they paid out, and then what somebody really counted in them.
-  // The first count of a machine also finds the cash it got at the start. That is the bank's own money, nobody won it
-  const start = sum(`counted - expected), 0) AS n FROM atm_counts WHERE currency = :currency AND counted > expected
-    AND NOT EXISTS (SELECT 1 FROM atm_counts AS earlier WHERE earlier.atm_id = atm_counts.atm_id AND earlier.currency = atm_counts.currency AND earlier.id < atm_counts.id)`);
-  const counted = sum('counted - expected), 0) AS n FROM atm_counts WHERE currency = :currency') - start;
-  const moved = sum(`CASE WHEN type = 'deposit' THEN amount WHEN state = 'paid' THEN -amount ELSE 0 END), 0) AS n
-    FROM entries JOIN accounts ON accounts.id = account_id LEFT JOIN withdrawals ON entry_id = entries.id WHERE currency = :currency`);
-  const cash = moved + start + counted;
+  // Real cash: in the machines, in bags on their way to the safe, and in the safe. Machines and bags are one number:
+  // with two, a boss could work out what should be in a bag before somebody counted it
+  const machines = expectedInside(null, currency) + sum(`counted - left_inside), 0) AS n FROM atm_counts WHERE currency = :currency AND ${IS_BAG}`);
+  const bags = db.prepare(`SELECT COUNT(*) AS n FROM atm_counts WHERE currency = ? AND ${IS_BAG}`).get(currency).n;
+  const safe = inSafe(currency);
+  const cash = machines + safe;
   const lent = sum("remaining), 0) AS n FROM loans JOIN accounts ON accounts.id = account_id WHERE loans.state = 'active' AND currency = :currency");
 
   const balances = sum('balance), 0) AS n FROM accounts WHERE currency = :currency');
   // It left the account, but nobody knows yet if the cash came out
   const hold = sum("amount), 0) AS n FROM entries JOIN withdrawals ON entry_id = entries.id JOIN accounts ON accounts.id = account_id WHERE state = 'waiting' AND currency = :currency");
 
+  // What counts found missing or too much, in machines and in bags.
+  // The first count of a machine also finds the cash it got at the start. That is the bank's own money, nobody won it
+  const start = sum(`counted - expected), 0) AS n FROM atm_counts WHERE currency = :currency AND counted > expected
+    AND NOT EXISTS (SELECT 1 FROM atm_counts AS earlier WHERE earlier.atm_id = atm_counts.atm_id AND earlier.currency = atm_counts.currency AND earlier.id < atm_counts.id)`);
+  const counted = sum('counted - expected), 0) AS n FROM atm_counts WHERE currency = :currency') - start
+    + sum("amount - expected), 0) AS n FROM safe_moves WHERE kind = 'from ATM' AND currency = :currency");
+  const ownMoney = sum("amount), 0) AS n FROM safe_moves WHERE kind = 'own money' AND currency = :currency");
   const loanInterest = sum('interest), 0) AS n FROM loan_moves JOIN accounts ON accounts.id = account_id WHERE currency = :currency');
   const interestPaid = sum('amount), 0) AS n FROM interest JOIN accounts ON accounts.id = account_id WHERE currency = :currency');
   const exchangedIn = sum('from_amount), 0) AS n FROM exchanges JOIN accounts ON accounts.id = from_account_id WHERE currency = :currency');
@@ -46,9 +53,9 @@ function bookOf(currency) {
 
   const [has, owes] = [cash + lent, balances + hold];
   const own = has - owes;
-  // The same number a second time, from what the bank won and lost. If the two are different, a balance or a loan was changed by hand
-  const why = start + counted + loanInterest - interestPaid + exchangedIn - exchangedOut;
-  const book = { currency, cash, lent, has, balances, hold, owes, own, start, counted, loanInterest, interestPaid, exchanged: exchangedIn - exchangedOut };
+  // The same number a second time, from what the bank won and lost. If the two are different, a balance, a loan or the safe was changed by hand
+  const why = ownMoney + start + counted + loanInterest - interestPaid + exchangedIn - exchangedOut;
+  const book = { currency, machines, bags, safe, cash, lent, has, balances, hold, owes, own, ownMoney, start, counted, loanInterest, interestPaid, exchanged: exchangedIn - exchangedOut };
   // Two numbers that can each be counted may not be countable together
   if ([why, ...Object.values(book).slice(1)].some((number) => !Number.isSafeInteger(number))) throw tooBig();
   return { ...book, fits: own === why };

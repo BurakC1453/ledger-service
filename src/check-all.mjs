@@ -14,7 +14,7 @@ export const checkAllAccounts = () => atOneMoment(lookAtEverything);
 // The same money counted twice, once as what the bank has and once as what it won and lost
 function wrongBooks() {
   try {
-    return books().filter((book) => !book.fits).map((book) => `the ${book.currency} book: it does not fit, a balance or a loan was changed by hand`);
+    return books().filter((book) => !book.fits).map((book) => `the ${book.currency} book: it does not fit, a balance, a loan or the safe was changed by hand`);
   } catch (error) {
     if (!isTooBig(error)) throw error;
     return ['the books: a number in them is too big to be real'];

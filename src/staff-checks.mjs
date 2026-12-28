@@ -6,7 +6,7 @@ import { change, db } from './db.mjs';
 
 const LATE_DAYS = 7;
 const SHOWN = 50;
-const WATCHED = ['ATM added', 'ATM new key', 'ATM closed', 'ATM counted', 'exchange rate', 'company added', 'loan', 'money on hold', 'password given', 'investigation closed', 'boss made', 'staff added', 'bank restored', 'alarm answered'];
+const WATCHED = ['ATM added', 'ATM new key', 'ATM closed', 'ATM counted', 'bag counted', 'own money', 'exchange rate', 'company added', 'loan', 'money on hold', 'password given', 'investigation closed', 'boss made', 'staff added', 'bank restored', 'alarm answered'];
 const waiting = `staff_log LEFT JOIN staff_checks ON log_id = staff_log.id WHERE log_id IS NULL AND what IN (${WATCHED.map((what) => `'${what}'`)})`;
 
 // A line is mine when I did it, or when it is about me: a command on the server has no staff_id, but says who it is about

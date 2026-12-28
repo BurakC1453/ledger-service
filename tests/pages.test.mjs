@@ -225,6 +225,43 @@ pageTest('the staff counts an ATM in one form, and a typing mistake loses nothin
   assert.equal(bank.db.prepare('SELECT COUNT(*) AS n FROM atm_counts').get().n, 1);
 });
 
+pageTest('a bag goes from the machine into the safe, and the page never says before what should be in it', { fill: true }, async (bank, page) => {
+  await logIn(page, 'can', '1234');
+  await page.until("location.pathname === '/staff.html'");
+  await page.run("location.hash = '#/atms'");
+  // Can took the cash out, so there is only the reason and no button
+  await page.until("document.querySelector('#safe').innerText.includes('You counted this ATM, somebody else has to count the bag')");
+  assert.equal(await page.run("document.querySelectorAll('#safe button').length"), 0);
+  // Not enough in the safe: the form stays open with everything in it
+  await page.run("[...[...document.querySelectorAll('#atm-list tbody tr')].find((r) => r.innerText.includes('Ulus')).querySelectorAll('button')].find((b) => b.textContent === 'Count the cash').click()");
+  for (const [name, text] of [['counted', '0'], ['leftInside', '900000'], ['password', '1234']]) await page.type(`dialog [name=${name}]`, text);
+  await page.press('Save the count', 'dialog');
+  await page.until(`${spoken}.includes('in the safe')`);
+  assert.equal(await page.run("document.querySelector('dialog [name=leftInside]').value"), '900000');
+  await page.press('Cancel', 'dialog');
+
+  await page.run("document.getElementById('log-out').click()");
+  await page.until("location.pathname === '/' && document.querySelector('#login-form') !== null");
+  await logIn(page, 'zeynep', '1234');
+  await page.until("location.pathname === '/staff.html'");
+  await page.until("document.querySelector('#books').innerText.includes('Cash in the machines and on its way to the safe')");
+  await page.run("location.hash = '#/atms'");
+  await page.until("document.querySelector('#atm-list').innerText.includes('cash taken out, on its way to the safe')");
+  await page.press('Count it into the safe', '#safe');
+  await page.until("document.querySelector('dialog[open]') !== null");
+  const should = "['2.000,00', '2000,00', '2000.00']"; // what is in the bag of the test bank
+  assert.equal(await page.run(`${should}.some((text) => document.body.innerText.includes(text))`), false);
+  await page.type('dialog [name=amount]', '1990');
+  await page.type('dialog [name=password]', 'wrong-password');
+  await page.press('Put it into the safe', 'dialog');
+  await page.until(`${spoken}.includes('password')`);
+  assert.equal(await page.run("document.querySelector('dialog [name=amount]').value"), '1990');
+  await page.type('dialog [name=password]', '1234');
+  await page.press('Put it into the safe', 'dialog');
+  await page.until(`document.querySelector('dialog') === null && ${spoken}.includes('The bag is in the safe: ') && ${spoken}.includes('10,00') && ${spoken}.includes('missing')`);
+  await page.until("document.querySelector('#safe').innerText.includes('A bag from an ATM') && document.querySelectorAll('#safe button').length === 0");
+});
+
 pageTest('every page of the staff and of a customer opens without an error', async (bank, page) => {
   const zeynep = await bank.boss();
   await bank.customer('ali', 100_000);
