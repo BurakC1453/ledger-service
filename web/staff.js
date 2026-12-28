@@ -281,7 +281,6 @@ async function showAccounts() {
   }
 }
 
-// The customer forgot the password and stands here with an ID card
 // ---------- Companies for bills ----------
 
 async function showCompanies() {
@@ -320,6 +319,7 @@ async function endCompany(company) {
   window.scrollTo(0, 0);
 }
 
+// The customer forgot the password and stands here with an ID card
 async function newPassword(account) {
   if (!await sure(`New password for ${account.name}?`, [['Customer', `user ${account.userId} · ${account.username}`],
     'Only if they stand in front of you with their ID card.', 'They are logged out everywhere, and no money can leave for 24 hours. Your name stays in the log and the customer is told.'], 'Continue')) return;

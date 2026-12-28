@@ -6655,6 +6655,10 @@ attack('who said right is seen, and somebody else may still say that it is not, 
 attack('the list of what was called right holds 20 lines of 30 days', async (bank) => {
   const zeynep = await bank.boss();
   const can = await bank.staff('can', 'Can Demir');
+  // Alone in the list, or the 20 lines would hide it anyway
+  bank.db.exec("INSERT INTO staff_log (staff_id, what, detail) SELECT id, 'own money', 'old' FROM users WHERE username = 'zeynep'");
+  bank.db.exec("INSERT INTO staff_checks (log_id, staff_id, fine, created_date) SELECT MAX(staff_log.id), users.id, 1, datetime('now', '-31 days') FROM staff_log, users WHERE username = 'can'");
+  assert.deepEqual((await checksOf(bank, zeynep)).right, []);
   for (let i = 0; i < 22; i++) bank.db.prepare("INSERT INTO staff_log (staff_id, what, detail) VALUES ((SELECT id FROM users WHERE username = 'zeynep'), 'loan', ?)").run(`loan ${i}`);
   const ids = bank.db.prepare("SELECT id FROM staff_log WHERE what = 'loan' ORDER BY id").all().map((row) => row.id);
   const by = bank.db.prepare("SELECT id FROM users WHERE username = 'can'").get().id;
@@ -6686,7 +6690,9 @@ attack('a closed investigation says its numbers, and leads to the customer witho
   const zeynep = await bank.boss();
   const can = await bank.staff('can', 'Can Demir');
   const ali = await bank.customer('ali');
-  for (let i = 0; i < 20; i++) await bank.cash('deposits', ali, 100);
+  for (let i = 0; i < 19; i++) await bank.cash('deposits', ali, 100);
+  assert.equal((await bank.cash('withdrawals', ali, 100)).status, 201); // is no deposit
+  await bank.cash('deposits', ali, 100);
   const [{ seen }] = (await get(bank, '/staff/investigations', can.token)).body;
   assert.equal((await bank.send('POST', '/staff/investigations/1/done', { token: can.token, body: { seen } })).status, 200);
   const line = (await checksOf(bank, zeynep)).toLook.find((row) => row.what === 'investigation closed');
@@ -6807,6 +6813,9 @@ attack('a boss sees the books and does not count, everybody else counts and does
   // Not a boss any more: the bank had one, so only a boss
   await bank.tool('staff', 'no-boss', 'zeynep');
   assert.deepEqual([await sees(bank, zeynep), await sees(bank, can)], [false, false]);
+  // Also not somebody who can't count any machine
+  bank.db.prepare("INSERT INTO staff_log (staff_id, what, detail) VALUES (?, 'ATM new key', ?)").run(idOf(bank, 'can'), `ATM ${hers.id}, x`);
+  assert.equal(await sees(bank, can), false);
 });
 
 attack('without a boss ever, only somebody who cannot count any machine sees the books', async (bank) => {
@@ -6948,7 +6957,18 @@ attack('"Coming up" says for every day what the bank really does, for customers 
   assert.equal((await act(bank, zeynep, `/staff/companies/${water.accountId}/end`)).status, 200);
   assert.equal((await act(bank, gone, `/accounts/${gone.accountId}/close`)).status, 200);
 
-  const people = [limited, late, saver, tired, payer];
+  // 6. What the bank pays today still counts for the limit just after midnight
+  const careful = await bank.customer('careful', 400_000);
+  await act(bank, careful, '/limits', { currency: 'TRY', amount: 50_000 });
+  await once(careful, 30_001, 1);
+  await once(careful, 25_001, 1);
+  bank.db.exec("UPDATE standing_orders SET next_date = date('now', 'localtime') WHERE amount = 30001");
+  // 7. An order gives up after three tries, and money that comes later is too late for it
+  const broke = await bank.customer('broke', 100_000);
+  endsIn(bank, (await lock(bank, broke)).body.accountId, 10);
+  await once(broke, 4000, 1);
+
+  const people = [limited, late, saver, tired, payer, careful, broke];
   const lists = await Promise.all(people.map((who) => comingUp(bank, who)));
   const before = bank.balance(limited);
   const happened = await liveOn(bank, 31);
@@ -6957,7 +6977,9 @@ attack('"Coming up" says for every day what the bank really does, for customers 
   assert.notEqual(bank.balance(limited), before);
 
   // The words for it, so the comparison above can't be right for two empty lists
-  const [limits, lates, savers, tireds, payers] = lists;
+  const [limits, lates, savers, tireds, payers, carefuls, brokes] = lists;
+  assert.deepEqual(carefuls.map(planOf), [[localDay(), 30_001, null, null], [localDay(1), 25_001, 'limit', localDay(2)]]);
+  assert.deepEqual([brokes.length, planOf(brokes[0])], [2, [localDay(1), 4000, 'money', null]]);
   assert.deepEqual(limits.slice(0, 5).map(planOf), [[localDay(1), 25_000, 'limit', localDay(2)], [localDay(4), 40_000, null, null], [localDay(4), 20_000, 'limit', localDay(5)], [localDay(6), 90_000, null, null], [localDay(8), 60_000, 'limit', null]]);
   assert.deepEqual(lates.slice(0, 3).map(planOf), [[localDay(1), instalment, 'money', localDay(end)], [localDay(end), 100_000 + earns(termOf(bank, term)), null, null], [localDay(end + 1), 90_000, 'money', null]]);
   assert.deepEqual(savers.slice(0, 2).map(planOf), [[localDay(), two, 'money', localDay(2)], [localDay(), two, 'money', localDay(5)]]);
@@ -7769,6 +7791,12 @@ attack('a report names everybody who gave a password before the payment, and if 
     assert.equal(answer.status, 403);
     assert.match(answer.body.error, new RegExp(`npm run reports yours ${row.id} <staff username>`));
   }
+  // A password given after the payment has nothing to do with it
+  const deniz = await bank.staff('deniz', 'Deniz Su');
+  gave('deniz', '+1 minutes');
+  const { open: [late] } = await reportsOf(bank, deniz);
+  assert.deepEqual([late.passwords.length, late.mayAnswer], [2, true]);
+  bank.db.exec("UPDATE users SET status = 'closed' WHERE username = 'deniz'");
   const list = await bank.tool('reports');
   assert.match(list, /report 1: Test Customer \(user \d+, ali\), 2000\.00 TRY to Test Customer \(user \d+\), .* with the password\r?\n {2}Eve Ak gave[^\n]*\n {2}Can Demir gave[^\n]*\n1 open\./);
   for (const words of [['come', '1'], ['no', '1', 'can'], ['come', '1', 'ali'], ['come', '1', 'nobody'], ['come', '7', 'can'], ['come', 'x', 'can']]) await assert.rejects(bank.tool('reports', ...words), words.join(' '));
@@ -7789,6 +7817,8 @@ attack('cash that jams after it was reported still gets an answer, and jammed ca
   await bank.result('W-1', 'jammed');
   await bank.result('W-2', 'jammed');
   assert.deepEqual(await said(reportIt(bank, ali, second.report.ref)), [400, 'the cash never came out, and the money is back in your account']);
+  // No button for it either
+  assert.deepEqual((await historyOf(bank, ali)).filter((row) => row.type === 'withdrawal' && row.amount === 200).map((row) => row.report), [null]);
   const { open } = await reportsOf(bank, can);
   assert.deepEqual(open.map((row) => [row.amount, row.jammed, row.mayAnswer]), [[100, true, true]]);
   assert.equal((await done(await get(bank, '/staff/overview', can.token))).reports, 1);
@@ -7891,6 +7921,17 @@ attack('a backup with a date from the future is not the backup of tonight', asyn
   assert.equal((await get(bank, '/staff/overview', can.token)).body.night.backup, true);
 });
 
+attack('the first page of the staff also stops a damaged bank, when it is the first one to find it', async (bank) => {
+  const can = await bank.staff('can', 'Can Demir');
+  const ali = await bank.customer('ali', 1000);
+  await done(await act(bank, ali, '/messages', { text: 'Hello', requestId: randomUUID() }));
+  await bank.tool('night');
+  damage(bank, 'messages');
+  assert.equal((await bank.cash('deposits', ali, 100)).status, 201);
+  assert.equal((await get(bank, '/staff/overview', can.token)).body.night.damaged, true);
+  assert.equal((await bank.cash('deposits', ali, 100)).status, 503);
+});
+
 // ---------- Case 91: going back to a backup doesn't lose an open mistake silently ----------
 
 attack('going back to a backup says how many open mistakes of the night it does not know', async (bank) => {
@@ -7917,4 +7958,53 @@ attack('going back to a backup says how many open mistakes of the night it does 
   assert.ok(text.includes(`The night found mistakes that nobody answered, and this backup doesn't know them: ${open.length - 1}. Look at "Checks" in the bank of before`), text);
   const [{ detail }] = read(places.file, "SELECT detail FROM staff_log WHERE what = 'bank restored' ORDER BY id DESC LIMIT 1");
   assert.ok(detail.includes(`: ${open.length - 1} open mistakes lost`), detail);
+});
+
+attack('every column of the staff log, the counts, the safe and the exchange rates is in its seal', async (bank) => {
+  const zeynep = await bank.boss();
+  const can = await bank.staff('can', 'Can Demir');
+  const eve = await bank.staff('eve', 'Eve Ak');
+  const ali = await bank.customer('ali', 100_000);
+  await giveNew(bank, zeynep, ali.userId);
+  const { bag } = await done(await countIt(bank, can, bank.atm.id, { counted: 100_000, leftInside: 30_000 }));
+  await done(await countBag(bank, eve, bag, 69_000));
+  await bank.tool('rate', 'set', 'USD', '40', '41', 'zeynep');
+  bank.db.exec("INSERT INTO exchange_rates (currency, buy, sell, staff_id) SELECT 'USD', 400000, 410000, id FROM users WHERE username = 'zeynep'");
+  await bank.tool('night', { TEST_BANK: '1' });
+  const seals = { staff_log: 'the staff log', atm_counts: 'the counts of the ATMs', safe_moves: 'the safe', exchange_rates: 'the exchange rates' };
+  const broken = async (name) => (await wrongNow(bank, zeynep)).some((line) => line.startsWith(name) && line.includes('seal'));
+  const other = { currency: 'EUR', kind: 'to ATM' };
+  bank.db.exec('PRAGMA foreign_keys = OFF; PRAGMA ignore_check_constraints = ON');
+  for (const [table, name] of Object.entries(seals)) {
+    bank.db.exec(`DROP TRIGGER ${table}_no_update`);
+    // The columns come from the table itself: a new one that nobody seals is found here
+    for (const { name: column } of bank.db.prepare(`PRAGMA table_info(${table})`).all()) {
+      const row = bank.db.prepare(`SELECT rowid AS row, ${column} AS value FROM ${table} WHERE ${column} IS NOT NULL ORDER BY rowid DESC LIMIT 1`).get();
+      assert.ok(row !== undefined, `${table}.${column} is empty, so this proves nothing`);
+      const changed = other[column] ?? (typeof row.value === 'number' ? row.value + 1000 : `${row.value}x`);
+      const at = column === 'id' ? changed : row.row;
+      bank.db.prepare(`UPDATE ${table} SET ${column} = ? WHERE rowid = ?`).run(changed, row.row);
+      assert.equal(await broken(name), true, `${table}.${column}`);
+      bank.db.prepare(`UPDATE ${table} SET ${column} = ? WHERE rowid = ?`).run(row.value, at);
+      assert.equal(await broken(name), false, `${table}.${column} back again`);
+    }
+  }
+});
+
+// What a second person looks at, and what nobody has to. A new word in the staff log has to be in one of the two lists
+const LOOKED_AT = ['ATM added', 'ATM new key', 'ATM closed', 'ATM counted', 'bag counted', 'own money', 'exchange rate', 'company added', 'loan', 'money on hold',
+  'password given', 'investigation closed', 'boss made', 'staff added', 'bank restored', 'alarm answered', 'day confirmed', 'report answered'];
+const NOT_LOOKED_AT = ['company ended', 'exchange stopped', 'boss ended', 'staff closed', 'message', 'looked'];
+
+attack('everything the staff does waits for a second look, or is on the list of what does not', async (bank) => {
+  const can = await bank.staff('can', 'Can Demir');
+  await bank.staff('eve', 'Eve Ak');
+  const add = bank.db.prepare("INSERT INTO staff_log (staff_id, what, detail) SELECT id, ?, 'x' FROM users WHERE username = 'eve'");
+  for (const what of [...LOOKED_AT, ...NOT_LOOKED_AT]) add.run(what);
+  const seen = (await checksOf(bank, can)).toLook.filter((row) => row.staff === 'Eve Ak').map((row) => row.what);
+  assert.deepEqual(seen.sort(), [...LOOKED_AT].sort());
+  const code = ['src', 'tools'].flatMap((folder) => readdirSync(folder).filter((name) => name.endsWith('.mjs')).map((name) => readFileSync(join(folder, name), 'utf8'))).join('\n');
+  const words = [...code.matchAll(/logStaff\([^,]+, ([^,]+),/g)].flatMap(([, what]) => [...what.matchAll(/'([^']+)'/g)].map(([, word]) => word));
+  assert.ok(words.length >= 20, String(words.length));
+  for (const word of words) assert.ok([...LOOKED_AT, ...NOT_LOOKED_AT].includes(word), `${word} is in no list`);
 });
