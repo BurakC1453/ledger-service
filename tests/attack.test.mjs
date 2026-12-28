@@ -7645,3 +7645,63 @@ attack('going back to a backup says how many reported payments it does not know'
   assert.match(text, /Customers reported payments they did not make, and this backup doesn't know it: 1\. Look at "Reported payments" in the bank of before/);
   assert.match(text, /Frozen again: account/);
 });
+
+// ---------- Again #73 to #81: rules that no test looked at ----------
+
+attack('every log, every book and the night itself are in the seal', { fill: true }, async (bank) => {
+  const staff = { token: (await bank.login('zeynep', '1234')).body.token };
+  const [{ account }] = bank.db.prepare('SELECT id AS account FROM accounts LIMIT 1').all();
+  const { last } = bank.db.prepare('SELECT MAX(number) AS last FROM (SELECT number FROM entries UNION ALL SELECT number FROM transfers UNION ALL SELECT number FROM exchanges UNION ALL SELECT number FROM loan_moves)').get();
+  bank.db.exec(`INSERT INTO interest (number, account_id, month, rate, amount, balance_before, balance_after) VALUES (${last + 1}, ${account}, '2026-01', 2000, 5, 0, 5)`);
+  await bank.tool('night', { TEST_BANK: '1' });
+  const broken = async () => (await wrongNow(bank, staff)).some((line) => line.startsWith(`night ${localDay()}: the seal is broken`));
+  assert.equal(await broken(), false);
+  for (const table of ['entries', 'transfers', 'interest', 'exchanges', 'loan_moves', 'nights', 'night_books']) bank.db.exec(`DROP TRIGGER ${table}_no_update`);
+  const changes = [
+    ...['entries', 'transfers', 'interest', 'exchanges', 'loan_moves'].map((table) => [table, ['created_date'], ["'2026-01-01 00:00:00.000'"]]),
+    ['night_books', ['has', 'own'], ['has + 1', 'own + 1']], ['night_books', ['owes', 'own'], ['owes + 1', 'own - 1']],
+    ['nights', ['checked'], ['checked + 1']], ['nights', ['wrong', 'first_wrong'], ['7', "'something'"]], ['nights', ['first_wrong'], ["'nothing'"]],
+  ];
+  for (const [table, columns, values] of changes) {
+    const before = bank.db.prepare(`SELECT rowid AS row, ${columns} FROM ${table} LIMIT 1`).get();
+    assert.ok(before !== undefined, `${table} is empty, so this proves nothing`);
+    bank.db.exec(`UPDATE ${table} SET ${columns.map((column, i) => `${column} = ${values[i]}`)} WHERE rowid = ${before.row}`);
+    assert.equal(await broken(), true, `${table} ${columns}`);
+    bank.db.prepare(`UPDATE ${table} SET ${columns.map((column) => `${column} = ?`)} WHERE rowid = ?`).run(...columns.map((column) => before[column]), before.row);
+    assert.equal(await broken(), false, `${table} ${columns} back again`);
+  }
+});
+
+attack('every single number of a count is in its seal', async (bank) => {
+  const can = await bank.staff('can', 'Can Demir');
+  await bank.customer('ali', 100_000);
+  await bank.tool('atm', 'count', String(bank.atm.id), 'TRY', '900', '900');
+  await bank.tool('night', { TEST_BANK: '1' });
+  bank.db.exec('DROP TRIGGER atm_counts_no_update');
+  for (const column of ['expected', 'counted', 'left_inside']) {
+    assert.deepEqual((await wrongNow(bank, can)).filter((line) => line.startsWith('the counts')), []);
+    bank.db.exec(`UPDATE atm_counts SET ${column} = ${column} - 1`);
+    assert.equal((await wrongNow(bank, can)).filter((line) => line.startsWith('the counts')).length, 1, column);
+    bank.db.exec(`UPDATE atm_counts SET ${column} = ${column} + 1`);
+  }
+});
+
+attack('the books say how much more or less it is since the night, and no sum in lira without every rate', async (bank) => {
+  const zeynep = await bank.boss();
+  await bank.customer('ali', 1000);
+  await bank.tool('safe', 'in', 'TRY', '500');
+  const now = async () => done(await booksFor(bank, zeynep));
+  const lira = async () => (await now()).books.find((book) => book.currency === 'TRY');
+  assert.equal((await lira()).change, null, 'no night yet');
+  assert.equal((await now()).together, 50_000);
+  await bank.tool('night', { TEST_BANK: '1' });
+  assert.equal((await lira()).change, 0);
+  await bank.tool('safe', 'in', 'TRY', '20');
+  assert.equal((await lira()).change, 2000);
+  await bank.tool('safe', 'out', 'TRY', '50');
+  assert.equal((await lira()).change, -3000);
+  await bank.tool('safe', 'in', 'USD', '10');
+  assert.equal((await now()).together, null, 'nobody knows what a dollar costs');
+  await bank.tool('rate', 'set', 'USD', '40', '41', 'zeynep');
+  assert.equal((await now()).together, 47_000 + 40_000);
+});
