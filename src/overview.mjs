@@ -5,7 +5,7 @@ import { strangeDay } from './clock.mjs';
 import { isDamaged, isTooBig } from './damaged.mjs';
 import { atOneMoment, db } from './db.mjs';
 import { listExchangeRates } from './exchange.mjs';
-import { lastNight } from './night.mjs';
+import { fileIsDamaged, lastNight } from './night.mjs';
 import { waitingReports } from './reports.mjs';
 import { countFor } from './staff-checks.mjs';
 
@@ -112,6 +112,7 @@ export function staffOverview(staffId) {
     return atOneMoment(() => wholeBank(staffId));
   } catch (error) {
     if (!isDamaged(error)) throw error;
+    fileIsDamaged();
     const night = { day: null, isToday: false, backup: null, alarms: 0, books: [], failed: true, damaged: true };
     return { today: today(), night, totals: [], lent: null, days: [] };
   }

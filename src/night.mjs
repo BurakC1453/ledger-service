@@ -6,7 +6,7 @@ import { books } from './books.mjs';
 import { checkAllAccounts } from './check-all.mjs';
 import { nextNumberAsItIs } from './check-log.mjs';
 import { strangeDay } from './clock.mjs';
-import { isDamaged, isTooBig } from './damaged.mjs';
+import { DAMAGED, isDamaged, isTooBig } from './damaged.mjs';
 import { change, db, file, readAll, stopChanges } from './db.mjs';
 import { sealLogs, sealOf } from './seal.mjs';
 
@@ -25,10 +25,18 @@ function hasNightBackup(day) {
   return night !== undefined && hasDailyBackupSince(file, night.saved);
 }
 
+// Reads every page of the file. SQLite itself only sees a broken page when somebody needs it
+function checkFile() {
+  const { quick_check: result } = db.prepare('PRAGMA quick_check(1)').get();
+  if (result !== 'ok') throw new Error(DAMAGED);
+}
+
 // tools/night.mjs. Check, books and seal are saved together, then the backup, so it has the seal of today in it.
 // Gives back what it did; undefined where there was nothing to do any more.
 // strange: nobody knows if today is really today. A day that is closed can't be opened again, so there is only a backup
 export async function closeDay() {
+  // Also when today is closed already: the file can break after that, and then nobody would look before tomorrow
+  checkFile();
   if (isEmpty()) return {};
   const strange = strangeDay();
   if (strange !== undefined) return { strange, backup: needsBackup() ? dailyBackup(file) : undefined };
@@ -83,6 +91,12 @@ function booksTonight() {
 // What happened to the last night this server started. It is for the staff page
 const trouble = { failed: false, damaged: false };
 
+// Whoever finds it first, the night or a customer who opens a page: from now on nothing is changed any more
+export function fileIsDamaged() {
+  trouble.damaged = true;
+  stopChanges();
+}
+
 // The server asks this every minute. The work is done by another process, or nobody could use the bank meanwhile
 let nextTry = 0;
 let wasStrange = false;
@@ -98,9 +112,7 @@ export function startNight() {
   program.on('error', (error) => console.error('the night could not start:', error));
   program.on('exit', (code) => {
     trouble.failed = code !== 0;
-    if (code !== 2) return; // 2 = the file is damaged, see tools/night.mjs
-    trouble.damaged = true;
-    stopChanges();
+    if (code === 2) fileIsDamaged(); // 2 = the file is damaged, see tools/night.mjs
   });
 }
 

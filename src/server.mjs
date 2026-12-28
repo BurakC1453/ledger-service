@@ -34,7 +34,7 @@ import { askForMoney, cancelRequest, listRequests, payRequest, refuseRequest } f
 import { markSeen, notifications } from './notifications.mjs';
 import { nameAccount, openAccount, setGoal } from './open-account.mjs';
 import { overview, recipients, staffOverview, bankBooks } from './overview.mjs';
-import { startNight } from './night.mjs';
+import { fileIsDamaged, startNight } from './night.mjs';
 import { checkStaffWork, staffChecks } from './staff-checks.mjs';
 import { upcoming } from './upcoming.mjs';
 import { listResets, resetPassword } from './password-reset.mjs';
@@ -794,7 +794,10 @@ app.use((error, req, res, next) => {
   if (error instanceof BankError) return res.status(error.status).json({ error: error.message });
   if (error.status >= 400 && error.status < 500) return res.status(error.status).json({ error: 'the message is not valid' });
   console.error(error);
-  if (isDamaged(error)) return res.status(500).json({ error: DAMAGED });
+  if (isDamaged(error)) {
+    fileIsDamaged();
+    return res.status(500).json({ error: DAMAGED });
+  }
   res.status(500).json({ error: 'something went wrong, please try again later' });
 });
 

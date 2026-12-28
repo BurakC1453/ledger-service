@@ -7,11 +7,13 @@ const KEEP = 14; // so many daily backups stay. All others are never deleted by 
 const PART_MS = 24 * 60 * 60_000;
 const LOCK_MS = 10 * 60_000;
 
+const localStamp = () => new Date().toLocaleString('sv-SE').replace(' ', '_').replaceAll(':', '-');
+
 // A name in db/backups that nobody has yet
 export function newBackupName(file, why) {
   const folder = join(dirname(file), 'backups');
   mkdirSync(folder, { recursive: true });
-  const stamp = new Date().toLocaleString('sv-SE').replace(' ', '_').replaceAll(':', '-');
+  const stamp = localStamp();
   let copy = join(folder, `bank-${stamp}-${why}.db`);
   for (let i = 2; existsSync(copy) || existsSync(`${copy}.part`); i++) copy = join(folder, `bank-${stamp}-${why}-${i}.db`);
   return copy;
@@ -23,7 +25,8 @@ const dailyOf = (file) => (existsSync(backupFolder(file)) ? readdirSync(backupFo
 const localToday = () => new Date().toLocaleDateString('sv-SE');
 export const hasDailyBackup = (file) => dailyOf(file).some((name) => name.startsWith(`bank-${localToday()}_`));
 // time: like in the names of the backups, '2026-12-24_10-00-00', the clock of this computer
-export const hasDailyBackupSince = (file, time) => dailyOf(file).some((name) => name.slice(5, 24) >= time);
+// One from a clock that was ahead has a name from the future. It would count as "made since" until that day comes, so it doesn't count
+export const hasDailyBackupSince = (file, time) => dailyOf(file).some((name) => name.slice(5, 24) >= time && name.slice(5, 24) <= localStamp());
 
 // Gives back its name, or undefined if isEnough says that there is one already, or nobody is in the bank yet.
 // Without isEnough: one a day is enough

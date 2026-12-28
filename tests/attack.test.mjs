@@ -6311,7 +6311,7 @@ for (const [table, whole] of [['investigations', false], ['money_requests', true
   attack(`a damaged file (${table}): the server changes nothing any more, and the staff page still says why`, { orderSeconds: 1, night: true }, async (bank) => {
     fakeNight(bank);
     mkdirSync(join(bank.dir, 'backups'));
-    const later = join(bank.dir, 'backups', 'bank-2099-01-01_00-00-00-daily.db');
+    const later = join(bank.dir, 'backups', `bank-${new Date().toLocaleString('sv-SE').replace(' ', '_').replaceAll(':', '-')}-daily.db`);
     writeFileSync(later, 'x');
     const can = await bank.staff('can', 'Can Demir');
     const ali = await bank.customer('ali', 1000);
@@ -7859,4 +7859,34 @@ attack('a second mistake in the same book is a new alarm, also after the first o
   moveNights(bank, 1);
   await bank.tool('night', { TEST_BANK: '1' });
   assert.deepEqual((await alarmsOf(bank, can)).open.filter((row) => row.text.includes('book')).map((row) => row.text.slice(0, 45)), ['the TRY book: it does not fit by 90005.00 TRY']);
+});
+
+// ---------- Case 90: the bad day ----------
+
+attack('a file that breaks after the day was closed: whoever finds it first stops the bank, and the night finds it too', async (bank) => {
+  const can = await bank.staff('can', 'Can Demir');
+  const ali = await bank.customer('ali', 1000);
+  await done(await act(bank, ali, '/messages', { text: 'Hello', requestId: randomUUID() }));
+  assert.match(await bank.tool('night'), /Closed the day before/);
+  assert.match(await bank.tool('night'), /Nothing to close/);
+  damage(bank, 'messages');
+  assert.equal((await bank.cash('deposits', ali, 100)).status, 201, 'nobody knows it yet');
+  const { stderr, code } = await refusal(bank.tool('night'));
+  assert.equal(code, 2);
+  assert.match(stderr, /The bank is damaged/);
+  assert.match((await get(bank, '/messages', ali.token)).body.error, /The bank is damaged/);
+  assert.equal((await bank.cash('deposits', ali, 100)).status, 503);
+  assert.equal(bank.balance(ali), 1100);
+  assert.equal((await get(bank, '/staff/overview', can.token)).body.night.damaged, true);
+});
+
+attack('a backup with a date from the future is not the backup of tonight', async (bank) => {
+  const can = await bank.staff('can', 'Can Demir');
+  await bank.customer('ali', 1000);
+  fakeNight(bank);
+  mkdirSync(join(bank.dir, 'backups'));
+  writeFileSync(join(bank.dir, 'backups', 'bank-2099-12-28_10-00-00-daily.db'), 'x');
+  assert.equal((await get(bank, '/staff/overview', can.token)).body.night.backup, false);
+  assert.match(await bank.tool('night'), /Today's backup: /);
+  assert.equal((await get(bank, '/staff/overview', can.token)).body.night.backup, true);
 });

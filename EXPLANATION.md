@@ -525,7 +525,7 @@ Once on every day the bank is open, it closes the day before, without anybody do
 The staff see it on their first page. "Nothing happened" is a bad sign too: if the last night is from yesterday, or the backup is missing, the tile is orange.
 Another process does the work, so nobody has to wait. With several servers only one closes the day.
 
-**A night that doesn't work (#77)** says so on the first page. If the file is damaged, the bank writes nothing any more, but reading still works.
+**A night that doesn't work (#77)** says so on the first page. If the file is damaged, the bank writes nothing any more, but reading still works. It doesn't matter who finds it first: the night, a staff member or a customer who opens a page (#90).
 
 **A mistake it found (#78)** stays until somebody writes down what it was. It never goes quiet by itself: before, the next good night hid the bad one. The same text is only one alarm, so a book that doesn't fit says by how much. Otherwise a second, bigger mistake would be silent (#89).
 
@@ -637,6 +637,10 @@ Some mistakes that attacking the bank brought to light. They are all fixed.
 | one good night after a bad one made the warning disappear | nobody would have asked what was wrong |
 | whoever counted the cash could read in the books what should be there | the count would prove nothing |
 | the clock one year ahead for a minute paid every time deposit and sent every rent | and the check said 0 wrong |
+| after "This wasn't me" the old password was enough to unfreeze everything | the thief just logs in again |
+| a dishonest staff member waited 35 days and answered the report about their own theft | "it was made with your password", and it stays |
+| all balances minus all loans, both on the first page, gave the cash in the ATM | the count would prove nothing, again |
+| the file broke after the day was closed | the page said "nothing was changed", and the next deposit was saved |
 | a test tried to pay from a friend's account that was empty | it failed for the wrong reason, so it proved nothing |
 
 The last one is a mistake in a test. That's why the newer rules are also taken out on purpose, one at a time: a test that can't fail is worth nothing.
@@ -647,6 +651,9 @@ The last one is a mistake in a test. That's why the newer rules are also taken o
 - **Whoever can edit the database file can cheat.** A changed balance is noticed. A changed old line is noticed by its seal (#74), as long as the daily backups still know the old seals. A false new line, written today with everything that belongs to it, isn't.
 - **A stolen ATM key** can still create up to 100.000 of each currency a day. It's found when somebody else counts the cash, not before.
 - **A dishonest boss** can do more: add several machines, set the first exchange rate, say yes to big loans. The bank writes it all down, shows it to all the others and somebody else has to count. But a person has to look.
+- **A staff member who adds up all balances by hand**, customer by customer, can still work out what should be in the ATMs. Every look is in the staff log.
+- **Nobody counts the safe.** The bank knows what should be in it, but no command compares it with the real cash.
+- **A wrong clock that is a few days ahead** can close a day too early. When that day really comes, it isn't checked again.
 - **A count is only as honest as the person who counts.** Two people who cheat together aren't found.
 - **The ID card** for a new password is checked by a person, not by the program.
 - **The exchange rate can still be moved slowly**, a few percent a day. Over several weeks a dishonest staff member can help a friend win with it. Every change is in the staff log.
