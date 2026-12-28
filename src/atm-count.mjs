@@ -67,6 +67,11 @@ export async function countAtm(atmId, { currency, counted, leftInside, seen }, s
     }
     const upTo = lastEntry(atmId);
     if (staffId !== null && seen !== seenNow(atmId)) throw new BankError('somebody used or counted this ATM meanwhile, please look at the last count and count again', 409);
+    // The next count says what stayed inside. Together with the count before, that is what should be in the bag
+    const bag = db.prepare(`SELECT id FROM atm_counts WHERE atm_id = ? AND currency = ? AND ${IS_BAG}`).get(atmId, currency);
+    if (staffId !== null && bag !== undefined) {
+      throw new BankError(`first somebody has to count the bag of this ATM into the safe. On the server: npm run safe bag ${bag.id} <amount>`, 409);
+    }
     // Nobody knows yet if this cash is still inside
     const waiting = db.prepare(`
       SELECT 1 FROM withdrawals JOIN entries ON entries.id = entry_id JOIN accounts ON accounts.id = account_id
@@ -81,11 +86,11 @@ export async function countAtm(atmId, { currency, counted, leftInside, seen }, s
     const difference = counted - expected;
     const countId = Number(lastInsertRowid);
     if (leftInside > counted) fromSafeToAtm(countId, currency, leftInside - counted, staffId);
-    const bag = counted > leftInside;
+    const isBag = counted > leftInside;
     // How much was taken out is not said: somebody else counts the bag into the safe, and must not know it before
-    const moved = bag ? ', cash taken out for the safe' : leftInside > counted ? `, ${logNumber(leftInside - counted)} put in` : '';
+    const moved = isBag ? ', cash taken out for the safe' : leftInside > counted ? `, ${logNumber(leftInside - counted)} put in` : '';
     logStaff(staffId, 'ATM counted', `ATM ${atmId}, ${currency}: ${logNumber(counted)} inside, ${logDifference(difference)}${moved}`);
-    return { expected, counted, difference, first, bag: bag ? countId : null };
+    return { expected, counted, difference, first, bag: isBag ? countId : null };
   });
 }
 

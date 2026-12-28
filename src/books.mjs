@@ -58,7 +58,7 @@ function bookOf(currency) {
   const book = { currency, machines, bags, safe, cash, lent, has, balances, hold, owes, own, ownMoney, start, counted, loanInterest, interestPaid, exchanged: exchangedIn - exchangedOut };
   // Two numbers that can each be counted may not be countable together
   if ([why, ...Object.values(book).slice(1)].some((number) => !Number.isSafeInteger(number))) throw tooBig();
-  return { ...book, fits: own === why };
+  return { ...book, fits: own === why, off: own - why };
 }
 
 // All books in one number, in lira: what the bank would have after exchanging everything back at its own rates of now.

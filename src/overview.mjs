@@ -104,6 +104,8 @@ function moneySums() {
   }
 }
 
+const withoutSums = (sums, sees) => (sees || sums.broken ? sums : { lent: { n: sums.lent.n, late: sums.lent.late }, totals: [] });
+
 // The staff's first page. In a damaged file some of it can't be read: then at least the page says that it is damaged
 export function staffOverview(staffId) {
   try {
@@ -131,7 +133,8 @@ function wholeBank(staffId) {
     waiting: count("withdrawals WHERE state = 'waiting'"),
     messages: count('(SELECT MAX(id) AS id FROM messages GROUP BY user_id) JOIN messages USING (id) WHERE staff_id IS NULL'),
     loans: count("loans WHERE state = 'waiting'"),
-    ...moneySums(),
+    // All balances minus what is lent and what interest cost: with one ATM that is the cash that should be in it
+    ...withoutSums(moneySums(), seesBooks(staffId)),
     reports: waitingReports(),
     investigations: count("investigations WHERE state = 'open'"),
     days: db.prepare(`

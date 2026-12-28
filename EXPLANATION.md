@@ -403,6 +403,7 @@ If more money comes in while somebody looks at an investigation, closing it is r
 |---|---|
 | somebody else counts the bag, never who took it out | one person alone could take a note |
 | nobody hears before what should be in it | otherwise it could just be copied |
+| the machine isn't counted again while its bag waits (#89) | the two counts together would say what is in the bag |
 | an ATM is only filled with what is in the safe | cash can't come from nowhere |
 | the bank's own cash comes in or goes out only on the server (`npm run safe`) | the website can't invent money |
 
@@ -526,7 +527,7 @@ Another process does the work, so nobody has to wait. With several servers only 
 
 **A night that doesn't work (#77)** says so on the first page. If the file is damaged, the bank writes nothing any more, but reading still works.
 
-**A mistake it found (#78)** stays until somebody writes down what it was. It never goes quiet by itself: before, the next good night hid the bad one.
+**A mistake it found (#78)** stays until somebody writes down what it was. It never goes quiet by itself: before, the next good night hid the bad one. The same text is only one alarm, so a book that doesn't fit says by how much. Otherwise a second, bigger mistake would be silent (#89).
 
 **Is today really today? (#87)** A wrong clock is dangerous here: one year ahead, and every time deposit is paid and every rent is sent. So when the last closed day is more than 10 days ago, or in the future, the bank asks.
 Until a staff member says yes with their password, nothing happens by date. Payments, cash and the backup go on. A holiday of 11 days costs one click.
@@ -548,7 +549,7 @@ Until now the bank only knew what every customer has. The books show the other s
 | the bank **owes**: all balances, and money on hold | 75.342 + 300 = 75.642 |
 | the difference is **its own** | 658 |
 
-Whoever counts cash can't see the books (#80): together with the safe they would tell what should be in a machine.
+Whoever counts cash can't see the books (#80): together with the safe they would tell what should be in a machine. The sums on the first page are hidden from them too (#89), because all balances minus all loans is almost the same number.
 
 Then it calculates the same number a second time, from what it won and lost: interest from loans, interest it paid, exchanges, and cash that was missing at a count. If the two are different, somebody changed a balance or a loan by hand.
 

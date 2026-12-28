@@ -4,6 +4,7 @@ import { isDamaged, isTooBig } from './damaged.mjs';
 import { atOneMoment, readAll as read } from './db.mjs';
 import { exchanged } from './exchange.mjs';
 import { checkSeals } from './seal.mjs';
+import { logMoney } from './staff-log.mjs';
 import { checkTerm } from './term-deposits.mjs';
 
 // Everything at once, for npm run check and the staff page: every account and loan with its log, every exchange with
@@ -11,10 +12,11 @@ import { checkTerm } from './term-deposits.mjs';
 // the bank's own books and the seals of all nights. checked: how many accounts
 export const checkAllAccounts = () => atOneMoment(lookAtEverything);
 
-// The same money counted twice, once as what the bank has and once as what it won and lost
+// The same money counted twice, once as what the bank has and once as what it won and lost. The sum has to be in the text:
+// the same text is only one alarm (alarms.mjs), so after an answer a new, bigger mistake would be silent
 function wrongBooks() {
   try {
-    return books().filter((book) => !book.fits).map((book) => `the ${book.currency} book: it does not fit, a balance, a loan or the safe was changed by hand`);
+    return books().filter((book) => !book.fits).map((book) => `the ${book.currency} book: it does not fit by ${logMoney(Math.abs(book.off), book.currency)}, a balance, a loan or the safe was changed by hand`);
   } catch (error) {
     if (!isTooBig(error)) throw error;
     return ['the books: a number in them is too big to be real'];

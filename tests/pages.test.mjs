@@ -200,6 +200,8 @@ pageTest('the staff counts an ATM in one form, and a typing mistake loses nothin
   await page.until(`${spoken}.includes('nothing missing')`);
   assert.deepEqual({ ...bank.db.prepare('SELECT counted, left_inside FROM atm_counts').get() }, { counted: 190_050, left_inside: 50_000 });
 
+  // Its bag is in the safe now, or nobody could count this machine again
+  bank.db.exec("INSERT INTO safe_moves (currency, kind, count_id, expected, amount) VALUES ('TRY', 'from ATM', 1, 140050, 140050)");
   // The bank is slow, and somebody presses Escape: the window stays until the answer is here. Otherwise nobody would hear that money is missing
   await page.press('Count the cash');
   await page.until("document.querySelector('dialog[open]') !== null");

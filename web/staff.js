@@ -38,7 +38,8 @@ async function showOverview() {
     document.getElementById('totals').replaceChildren(
       tile('Customers', bank.customers, `${bank.accounts} open accounts · ${bank.atms} ATMs`),
       bank.broken ? tile('The sums of money', 'Look at this', 'A number is too big to be real. Press "Check every account"')
-        : tile('Lent to customers', amountText(bank.lent.amount, 'TRY'), `${bank.lent.n} open ${bank.lent.n === 1 ? 'loan' : 'loans'} · ${bank.lent.late} late`),
+        : bank.seesBooks ? tile('Lent to customers', amountText(bank.lent.amount, 'TRY'), `${bank.lent.n} open ${bank.lent.n === 1 ? 'loan' : 'loans'} · ${bank.lent.late} late`)
+          : tile('Open loans', bank.lent.n, `${bank.lent.late} late`),
       ...bank.totals.map((t) => tile(`All ${t.currency} together`, amountText(t.balance, t.currency), `${t.accounts} ${t.accounts === 1 ? 'account' : 'accounts'} · ${amountText(t.interest, t.currency)} interest paid`)));
     dayChart(document.getElementById('chart'), { today: bank.today, rows: bank.days, series: [{ key: 'movements', name: 'Movements' }], text: String });
   } catch (error) {
