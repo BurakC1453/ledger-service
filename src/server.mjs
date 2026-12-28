@@ -28,6 +28,7 @@ import { floodLimit, readLimit } from './limits.mjs';
 import { askLoan, cancelLoan, decideLoan, listLoans, payLoans, payOff, plan, staffLoans } from './loans.mjs';
 import { limitTries, login } from './login.mjs';
 import { answer, conversation, conversations, writeToBank } from './messages.mjs';
+import { askBack } from './payment-returns.mjs';
 import { askForMoney, cancelRequest, listRequests, payRequest, refuseRequest } from './money-requests.mjs';
 import { markSeen, notifications } from './notifications.mjs';
 import { nameAccount, openAccount, setGoal } from './open-account.mjs';
@@ -438,6 +439,13 @@ app.post('/requests', async (req, res) => {
   const userId = checkSession(tokenFrom(req));
   checkOwner(userId, req.body.receiverId);
   res.status(201).json({ id: await askForMoney(userId, req.body) });
+});
+// "I sent this to the wrong person": ref = the receipt number of the payment
+app.post('/accounts/:id/ask-back', async (req, res) => {
+  const userId = checkSession(tokenFrom(req));
+  const accountId = numberFrom(req.params.id);
+  checkOwner(userId, accountId);
+  res.status(201).json({ id: await askBack(userId, accountId, req.body) });
 });
 app.post('/requests/:id/pay', async (req, res) => {
   const { shownBalance, password } = req.body;

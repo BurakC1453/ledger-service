@@ -493,6 +493,26 @@ async function showReceipt(account, ref) {
   }
 }
 
+const dayOf = (date) => when(date).split(' ')[0];
+// "I sent this to the wrong person." Once for each payment, and the other one decides
+const BACK = { asked: ['Asked back', 'hold'], 'given back': ['Given back', 'good'], kept: ['They keep it', 'bad'], cancelled: ['Asked, then cancelled', ''], 'no answer': ['Asked, no answer', ''] };
+function backButton(account, row) {
+  if (row.back === null) return '';
+  if (row.back !== 'can') return el('span', { class: `badge ${BACK[row.back][1]}` }, BACK[row.back][0]);
+  const requestId = newRequestId(); // one for this button: a double click asks once
+  return el('button', { type: 'button', class: 'small', onclick: async () => {
+    if (!await sure('Ask for this payment back?', [['From', row.name], ['Amount', amountText(row.amount, account.currency)], ['Sent', when(row.date)],
+      "They decide. The bank can't take back money that has arrived, and you can ask only once for each payment."], 'Ask for it back')) return;
+    try {
+      await ask('POST', `/accounts/${account.id}/ask-back`, { ref: row.ref, requestId });
+      await showHistory(account);
+      say(messageOf('accounts'), `${row.name} was asked. You see the answer here and on the Send money page.`, 'good');
+    } catch (error) {
+      say(messageOf('accounts'), error.message);
+    }
+  } }, 'Ask for it back');
+}
+
 async function showHistory(account, before) {
   const place = details;
   try {
@@ -505,7 +525,7 @@ async function showHistory(account, before) {
       ['State', (r) => (r.state ? stateBadge(r.state) : '')],
       ['Amount', (r) => signed(r, account.currency), 'num'],
       ['Balance after', (r) => el('span', { class: 'amount' }, amountText(r.balance, account.currency)), 'num'],
-      ['', (r) => (r.ref ? el('button', { type: 'button', class: 'small', onclick: () => showReceipt(account, r.ref) }, 'Receipt') : ''), 'end'],
+      ['', (r) => (r.ref ? el('div', { class: 'buttons right' }, backButton(account, r), el('button', { type: 'button', class: 'small', onclick: () => showReceipt(account, r.ref) }, 'Receipt')) : ''), 'end'],
     ], 'Nothing happened on this account yet.', 'moves');
     place.replaceChildren(
       el('h2', {}, `History · account No. ${account.id} (${account.currency})`), rows,
@@ -721,18 +741,20 @@ billForm.addEventListener('submit', async (event) => {
 const requestForm = document.getElementById('request-form');
 let askId = newRequestId(); // like sendId: a double click asks only once
 
+const BACK_OF = { waiting: 'asked', paid: 'given back', refused: 'kept', cancelled: 'cancelled', 'no answer': 'no answer' };
 function showRequests({ forMe, mine }) {
   document.getElementById('requests-for-me').replaceChildren(...(forMe.length === 0 ? [] : [el('h2', {}, 'Somebody asks you'), table(forMe, [
-    ['Who', (r) => withNote(el('span', {}, el('strong', {}, r.name), el('span', { class: 'sub' }, `No. ${r.receiverId}`)), r.note)],
+    ['Who', (r) => withNote(el('span', {}, el('strong', {}, r.name), el('span', { class: 'sub' }, `No. ${r.receiverId}`),
+      r.backFrom && el('span', { class: 'sub' }, `wants money back that came on ${dayOf(r.backFrom)}. You don't have to.`)), r.note)],
     ['From my account', (r) => `No. ${r.payerId}`],
     ['Amount', (r) => el('span', { class: 'amount' }, amountText(r.amount, r.currency)), 'num'],
     ['', (r) => el('div', { class: 'buttons right' },
-      el('button', { type: 'button', class: 'small', onclick: () => answerRequest(r, 'refuse') }, 'Refuse'),
-      el('button', { type: 'button', class: 'small primary', onclick: () => pay(r) }, 'Pay')), 'end'],
+      el('button', { type: 'button', class: 'small', onclick: () => answerRequest(r, 'refuse') }, r.backFrom ? 'Keep it' : 'Refuse'),
+      el('button', { type: 'button', class: 'small primary', onclick: () => pay(r) }, r.backFrom ? 'Give it back' : 'Pay')), 'end'],
   ])]));
   document.getElementById('my-requests').replaceChildren(el('h2', {}, 'I asked for'), table(mine, [
     ['From', (r) => withNote(`No. ${r.payerId}`, r.note)],
-    ['Status', (r) => (r.status === 'waiting' ? el('span', { class: 'badge hold' }, 'Waiting') : stateBadge(r.status))],
+    ['Status', (r) => (r.backFrom ? el('span', { class: `badge ${BACK[BACK_OF[r.status]][1]}` }, BACK[BACK_OF[r.status]][0]) : r.status === 'waiting' ? el('span', { class: 'badge hold' }, 'Waiting') : stateBadge(r.status))],
     ['Amount', (r) => el('span', { class: 'amount' }, amountText(r.amount, r.currency)), 'num'],
     ['', (r) => (r.status === 'waiting' ? el('button', { type: 'button', class: 'small', onclick: () => answerRequest(r, 'cancel') }, 'Cancel') : ''), 'end'],
   ], 'Nothing yet.'));
@@ -742,15 +764,15 @@ async function answerRequest(request, what) {
   let problem;
   await ask('POST', `/requests/${request.id}/${what}`).catch((error) => { problem = error.message; });
   await showSend();
-  say(messageOf('send'), problem ?? (what === 'refuse' ? 'You refused it. No money moved.' : 'The request is cancelled.'), problem ? 'bad' : 'good');
+  say(messageOf('send'), problem ?? (what === 'refuse' ? request.backFrom ? 'You keep it. No money moved.' : 'You refused it. No money moved.' : 'The request is cancelled.'), problem ? 'bad' : 'good');
 }
 
 async function pay(request) {
   const from = accounts.find((a) => a.id === request.payerId);
-  if (!await sure('Pay this request?', [
+  if (!await sure(request.backFrom ? 'Give this money back?' : 'Pay this request?', [
     ['To', `${request.name} · No. ${request.receiverId}`], ...(request.note ? [['For', request.note]] : []), ['From', `No. ${request.payerId}`], ['Amount', amountText(request.amount, request.currency)],
-    "Only pay people you know. Anybody can ask, and a transfer can't be taken back.",
-  ], 'Pay')) return;
+    request.backFrom ? `It is the money that came on ${dayOf(request.backFrom)}. You don't have to, and a transfer can't be taken back.` : "Only pay people you know. Anybody can ask, and a transfer can't be taken back.",
+  ], request.backFrom ? 'Give it back' : 'Pay')) return;
   const body = { shownBalance: from.balance };
   let answer;
   let problem;
@@ -998,6 +1020,8 @@ const NEWS = {
   'loan late': (n) => [`${amountText(n.amount, n.currency)} for your loan are due, but the bank couldn't take them. Is there enough money, and is the account not frozen? The bank keeps trying`, 'bad'],
   budget: (n) => [`You went over your budget of ${amountText(n.amount, n.currency)} for ${categoryName(n.note)} this month`, 'hold'],
   asked: (n) => [`${n.name} asks you for ${amountText(n.amount, n.currency)}. Answer it on the Send money page`, 'accent'],
+  'asked back': (n) => [`${n.name} wants ${amountText(n.amount, n.currency)} back that came to you. You decide, on the Send money page`, 'accent'],
+  kept: (n) => [`The ${amountText(n.amount, n.currency)} you asked back: they keep it`, 'bad'],
   refused: (n) => [`Your request for ${amountText(n.amount, n.currency)} was refused`, 'bad'],
   'password reset': () => ['The bank gave you a new password, because somebody asked for it with your ID card. Was it not you? Go to the bank at once', 'hold'],
   unfrozen: () => ['The account was unfrozen with your password. Was it not you? Go to the bank at once', 'hold'],

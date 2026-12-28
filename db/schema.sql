@@ -11,7 +11,7 @@ PRAGMA foreign_keys = ON;
 
 -- Make this number 1 higher when the tables change (also in src/db.mjs, tools/check-setup.mjs and
 -- tools/upgrade-db.mjs), and put the change into db/upgrades/<number>.sql too, so an old bank can be upgraded
-PRAGMA user_version = 26;
+PRAGMA user_version = 27;
 
 -- Tables needed (full list of rules: README, "Golden rules"):
 --   users       username (unique, ignoring case), password hash, name (what others see),
@@ -52,6 +52,7 @@ PRAGMA user_version = 26;
 --   night_logs, alarms, alarm_answers, staff_doubts: the same (version 24)
 --   safe_moves: the same (version 25)
 --   clock_checks: the same (version 26)
+--   payment_returns: the same (version 27)
 --   number (transfers, entries, interest, exchanges and loan_moves): which movement of the whole bank it was, one line for all five.
 --               Two movements can have the same time, but never the same number
 --
@@ -786,3 +787,16 @@ CREATE TABLE clock_checks
 );
 CREATE TRIGGER clock_checks_no_update BEFORE UPDATE ON clock_checks BEGIN SELECT RAISE(ABORT, 'logs are never changed'); END;
 CREATE TRIGGER clock_checks_no_delete BEFORE DELETE ON clock_checks BEGIN SELECT RAISE(ABORT, 'logs are never deleted'); END;
+
+-- ---------- Version 27: ask for it back (the same as db/upgrades/27.sql) ----------
+
+-- payment_returns: "I sent this to the wrong person, please send it back." The request itself is a normal line in money_requests.
+-- One for each payment, for ever: a no is a no
+CREATE TABLE payment_returns
+(
+    request_id INTEGER PRIMARY KEY NOT NULL REFERENCES money_requests(id),
+    transfer_id INTEGER NOT NULL UNIQUE REFERENCES transfers(id),
+    created_date TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TRIGGER payment_returns_no_update BEFORE UPDATE ON payment_returns BEGIN SELECT RAISE(ABORT, 'logs are never changed'); END;
+CREATE TRIGGER payment_returns_no_delete BEFORE DELETE ON payment_returns BEGIN SELECT RAISE(ABORT, 'logs are never deleted'); END;

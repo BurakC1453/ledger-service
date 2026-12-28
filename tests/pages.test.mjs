@@ -457,3 +457,28 @@ pageTest('the first page asks if today is really today, and a yes needs the pass
   await page.press('Yes, it is', 'dialog');
   await page.until(`document.querySelector('#clock').innerText === '' && ${spoken}.includes('What waited happens')`);
 });
+
+pageTest('a payment is asked back in the history, and the other one keeps it', async (bank, page) => {
+  const ali = await bank.customer('ali', 1000);
+  const ayse = await bank.customer('ayse', 500);
+  await bank.transfer(ali, { receiverId: ayse.accountId, amount: 300, shownBalance: 1000 });
+  await logIn(page, 'ali', PASSWORD);
+  await page.until("location.pathname !== '/'");
+  await page.run("location.hash = '#/accounts'");
+  await page.press('History');
+  await page.press('Ask for it back');
+  await page.until("document.querySelector('dialog')?.innerText.includes('They decide')");
+  await page.press('Ask for it back', 'dialog');
+  await page.until("document.body.innerText.includes('Asked back')");
+  const other = await openPage(bank.url);
+  await logIn(other, 'ayse', PASSWORD);
+  await other.until("location.pathname !== '/'");
+  await other.run("location.hash = '#/send'");
+  await other.until("document.querySelector('#requests-for-me').innerText.includes('wants money back that came on')");
+  await other.press('Keep it');
+  await other.until(`${spoken}.includes('You keep it. No money moved.')`);
+  await page.run("location.hash = '#/send'");
+  await page.until("document.querySelector('#my-requests').innerText.includes('They keep it')");
+  assert.deepEqual(other.errors(), []);
+  await other.close();
+});
