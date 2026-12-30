@@ -174,3 +174,7 @@ Some useful commands:
 ## How it was made
 
 I decide the rules and design the database. The code is written with Claude, an AI by Anthropic. Then we try to break it together.
+
+## Licence
+
+[MIT](LICENSE): use the code for whatever you like, but keep the name in it.
