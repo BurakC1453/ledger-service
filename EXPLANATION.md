@@ -135,7 +135,8 @@ There is one login page for everybody. The bank looks in its own table who you a
 | `web/staff.html`, `web/staff.js` | the same for the staff | |
 | `web/style.css` | colors and sizes, also for a phone | |
 | `db/schema.sql` | every table of the database, with comments | you know SQL a bit already |
-| `tests/attack.test.mjs` | all the attacks. Their names read like a list of rules | you want to know if a rule is really tested |
+| `tests/*.test.mjs` | all the attacks, one file for each topic: thieves, customers, staff, night, restore, website, and the pages in a real browser. Their names read like a list of rules | you want to know if a rule is really tested |
+| `tests/helpers.mjs` | what the tests share | you write a new test |
 | `tests/pages.test.mjs` | opens the pages in a real browser and uses them | you change something in `web/` |
 | `README.md` | the short version: what the bank can do and how to start it | you want an overview |
 
@@ -172,7 +173,7 @@ What this does **not** prove: that there are no mistakes left. Tests only find w
 
 # The features, and the reason for each rule
 
-The number behind a title, like (#16), is the *case*: one question about the bank and its answer. The tests in `tests/attack.test.mjs` use the same numbers.
+The number behind a title, like (#16), is the *case*: one question about the bank and its answer. The tests in `tests/` use the same numbers.
 
 All interest rates, limits and fees are made up for this project. Most are one line at the top of their file.
 
