@@ -742,7 +742,7 @@ async function showAtms() {
     document.getElementById('atm-form').hidden = !boss;
     const here = thisAtm.get()?.id;
     document.getElementById('atm-list').replaceChildren(table(atms, [
-      ['ATM', (a) => el('strong', {}, `ATM ${a.id}`)],
+      ['ATM', (a) => el('strong', { class: 'whole' }, `ATM ${a.id}`)],
       ['Place', (a) => a.place],
       ['Since', (a) => when(a.date)],
       ['Last count', countLines],

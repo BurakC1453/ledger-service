@@ -71,6 +71,8 @@ Then open http://127.0.0.1:3000.
 - history, search, statements and receipts to print
 - freeze an account, set a daily limit, log out other devices, write to the bank
 
+![A customer says that a payment was not theirs: everything is frozen at once](pictures/wasnt-me.png)
+
 **Staff**
 - find customers and accounts, answer messages, decide about loans
 - money on hold after an ATM problem, investigations of unusual deposits, counting the cash in an ATM
@@ -80,6 +82,10 @@ Then open http://127.0.0.1:3000.
 - check each other: whatever can create money is shown to the others, and one of them says if it's right
 - the bank's own books: what it has, what it owes, and what it won or lost
 - a boss also sees a log of what the staff did, even who opened which account
+
+![Whatever can create money waits until somebody else says that it is right](pictures/checks.png)
+
+![The bank's own books, after the 50.000 lira of the cheating boss were found missing](pictures/books.png)
 
 **The bank by itself**
 - pays interest, instalments and standing orders on their day

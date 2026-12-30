@@ -131,6 +131,7 @@ tbody tr:last-child td { border-bottom: 0; }
 tbody tr:hover td { background: rgb(139 124 246 / 0.05); }
 th.num, td.num { text-align: right; }
 td.end { text-align: right; white-space: nowrap; }
+.whole { white-space: nowrap; }
 td.end > .muted { white-space: normal; } /* a sentence instead of buttons */
 .amount { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
 .amount.in { color: var(--good); }
